@@ -28,9 +28,10 @@ test("어빌리티 화면은 통합 블랙·카오스 방식과 잠금·반값·
     read("../../maple-core/src/ability.js"),
   ]);
 
-  assert.match(source, /for \(const id of \["honor", "advanced"\]\)/u);
-  assert.match(source, /toggleChip\("최적 전략 사용", optimal, \(\) => selectMethod\(optimal \? id : "optimal", id\)/u);
-  assert.match(source, /group\.append\(select, strategy\)/u);
+  assert.match(source, /\["honor", "advanced"\]\.map\(\(id\)/u);
+  assert.match(source, /selectMethod\(isOptimal \? "optimal" : id, id\)/u);
+  assert.match(source, /toggleChip\("최적 전략 사용", isOptimal, \(\) => selectMethod\(isOptimal \? family : "optimal", family\)/u);
+  assert.match(source, /options\.append\(chipRow\(useOptimal, useCirculator\)\)/u);
   assert.doesNotMatch(source, /"고급 재설정 사용"/u);
   assert.match(core, /label: "일반 재설정"/u);
   assert.match(core, /label: "블서큘\(카서큘\)"/u);
@@ -61,7 +62,7 @@ test("최적 전략은 재설정 방식별 보유량과 무제한 평균을 따�
   assert.match(core, /6개 이하의 순열/u);
   assert.match(core, /const STRATEGY_EXPECTED_CACHE = new Map/u);
   assert.match(core, /honor → value-only → honor/u);
-  assert.match(source, /toggleChip\("서큘레이터 사용", state\.useCirculator/u);
+  assert.match(source, /toggleChip\("서큘레이터 사용", isOptimal \? state\.useCirculator : state\.method === circulatorMethod/u);
   assert.doesNotMatch(source, /"미서큘 허용"|"블서큘 허용"|"카서큘 허용"|"심서큘 허용"|ability-strategy-stock/u);
   assert.match(source, /field\("명훈 가격 \(만 메소\)"[\s\S]*field\(state\.useAdvanced \? "심서큘 보유량" : "서큘 보유량"[\s\S]*field\("심서큘 가격 \(만 메소\)"/u);
   assert.match(css, /\.ability-strategy-prices \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/u);
@@ -158,7 +159,8 @@ test("어빌리티 목표 수치는 드롭다운 안에서 등급별 머리글�
 test("목표 초기화는 세 줄을 모두 선택 안 함으로 되돌린다", async () => {
   const source = await read("../src/pages/ability.js");
   assert.match(source, /targets:\s*\[\s*\{ type: "", minimum: 0, grade: "legendary"/u);
-  assert.match(source, /function resetTargets\(\)\s*\{\s*state\.targets = structuredClone\(defaults\.targets\)/u);
+  assert.match(source, /function resetTargets\(\)\s*\{[^}]*state\.targets = structuredClone\(defaults\.targets\)/u);
+  assert.match(source, /if \(family !== resetFamily\) resetTargets\(\);\s*else normalizeMethodTargets\(\);/u);
 });
 
 test("목표 옵션 해제 버튼은 목록을 열지 않고 해당 줄을 선택 안 함으로 바꾼다", async () => {

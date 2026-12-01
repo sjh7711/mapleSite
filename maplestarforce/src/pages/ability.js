@@ -312,6 +312,7 @@ function update(mutator) {
 }
 
 function resetTargets() {
+  pendingPresetPlacement = "";
   state.targets = structuredClone(defaults.targets);
   state.swapLower = true;
   state.presetMode = "";
@@ -628,44 +629,29 @@ function setupCard() {
     update(() => {
       state.method = method;
       state.useAdvanced = resetFamily === "advanced";
-      normalizeMethodTargets();
+      if (family !== resetFamily) resetTargets();
+      else normalizeMethodTargets();
     });
   }
 
-  const methods = element("div", "ability-reset-methods");
+  const methods = chipRow(...["honor", "advanced"].map((id) =>
+    chip(ABILITY_RESET_METHODS[id].label, family === id, () => selectMethod(isOptimal ? "optimal" : id, id), false, {
+      key: `ability-method-${id}`,
+    })));
   methods.setAttribute("role", "group");
   methods.setAttribute("aria-label", "재설정 방식");
-  for (const id of ["honor", "advanced"]) {
-    const method = ABILITY_RESET_METHODS[id];
-    const optimal = isOptimal && family === id;
-    const group = element("div", "ability-reset-method");
-    const select = chip(method.label, family === id, () => selectMethod(id, id), false, {
-      key: `ability-method-${id}`,
-    });
-    const strategy = toggleChip("최적 전략 사용", optimal, () => selectMethod(optimal ? id : "optimal", id), false, {
-      key: `ability-optimal-${id}`,
-    });
-    strategy.setAttribute("aria-label", `${method.label} 최적 전략 사용`);
-    group.append(select, strategy);
-    methods.append(group);
-  }
 
-  let circulatorMethods = null;
-  if (!isOptimal) {
-    const method = family === "honor" ? "black" : "abyss";
-    const button = chip("서큘레이터 사용", state.method === method,
-      () => selectMethod(state.method === method ? family : method, family));
-    button.dataset.key = `ability-method-${method}`;
-    circulatorMethods = element("div", "ability-circulator-methods");
-    circulatorMethods.append(chipRow(button));
-  }
-  const strategyOptions = isOptimal ? element("div", "ability-strategy-options") : null;
-  if (strategyOptions) {
-    const useCirculator = toggleChip("서큘레이터 사용", state.useCirculator, () => update(() => {
-      state.useCirculator = !state.useCirculator;
-    }));
-    useCirculator.dataset.key = "ability-use-circulator";
-    strategyOptions.append(chipRow(useCirculator));
+  const useOptimal = toggleChip("최적 전략 사용", isOptimal, () => selectMethod(isOptimal ? family : "optimal", family),
+    false, { key: "ability-use-optimal" });
+  const circulatorMethod = family === "honor" ? "black" : "abyss";
+  const useCirculator = toggleChip("서큘레이터 사용", isOptimal ? state.useCirculator : state.method === circulatorMethod, () => {
+    if (isOptimal) update(() => { state.useCirculator = !state.useCirculator; });
+    else selectMethod(state.method === circulatorMethod ? family : circulatorMethod, family);
+  }, false, { key: "ability-use-circulator" });
+  const options = element("div", isOptimal ? "ability-strategy-options" : "ability-reset-options");
+  options.append(chipRow(useOptimal, useCirculator));
+
+  if (isOptimal) {
     const inputs = element("div", "ability-strategy-prices");
     const honorPrice = numberInput(state.honorPriceMan, (next) => update(() => {
       state.honorPriceMan = Number.isFinite(Number(next)) ? Math.max(0, Number(next)) : defaults.honorPriceMan;
@@ -692,7 +678,7 @@ function setupCard() {
       abyssPrice.title = "심서큘 1개당 가격";
       inputs.append(field("심서큘 가격 (만 메소)", abyssPrice));
     }
-    strategyOptions.append(inputs);
+    options.append(inputs);
   }
   const resetStrategy = isOptimal ? resetAction("초기화", () => update(() => {
     for (const key of ["useCirculator", "normalCirculatorCount", "advancedCirculatorCount",
@@ -707,8 +693,7 @@ function setupCard() {
     "재설정 방식",
     resetStrategy,
     methods,
-    circulatorMethods,
-    strategyOptions,
+    options,
   );
   section.classList.add("ability-setup-card");
   return section;
