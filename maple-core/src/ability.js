@@ -1289,12 +1289,7 @@ function calculateOrderedAbilityPlan({
       expectedChaos = (
         partialAfterAcquire * black.failureProbability * chaos.expectedUses
       );
-      const target = targets[first.line];
-      const unit = OPTIONS_BY_ID.get(target.type)?.unit ?? "";
-      circulatorRefinement = {
-        goal: `${strategyTargetName(target)} ${target.minimum}${unit}`,
-        unlimitedAverage: 1 / first.valueProbability,
-      };
+      circulatorRefinement = { unlimitedAverage: 1 / first.valueProbability };
     }
   }
 

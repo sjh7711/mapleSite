@@ -1,5 +1,5 @@
 import { calculateGeometricMeanChance } from "maple-core/potential";
-import { calculatorStorage, isSharedResult, getSharedResultView, registerResultShare } from "../shared/result-share-state.js";
+import { calculatorStorage, isSharedResult, registerResultShare } from "../shared/result-share-state.js";
 import {
   ABILITY_GRADES,
   ABILITY_RESET_METHODS,
@@ -40,15 +40,13 @@ import { renderToolNav } from "../shared/shell.js";
 import { chip, field, numberInput, toggleChip } from "../shared/ui.js";
 import { formatHonorAmount } from "../shared/korean-large-number.js";
 
-import { abilityRouteBreakdownForChance, abilityRouteFinishCostForChance } from "maple-core/ability-route-reach";
+import { abilityRouteBreakdownForChance } from "maple-core/ability-route-reach";
 import { abilityChaosStageAverageMetric, abilityPracticalGuide, circulatorStageAverageMetric } from "../shared/ability-practical-guide.js";
 
 const STORAGE_KEY = "maplestarforce:ability:v2";
 const MAN_PER_EOK = 10_000;
 const PRACTICAL_ENABLED = import.meta.env.VITE_ABILITY_PRACTICAL_ENABLED === "true";
-let selectedComparison = null, selectedRouteId = "";
-let initialSharedRouteId = getSharedResultView().routeId ?? "";
-let routeComparisonCard = null;
+let abyssRouteCard = null;
 
 const TARGET_CHANCE_DEFAULT = 80;
 const TARGET_CHANCE_MIN = 0.01;
@@ -108,7 +106,6 @@ const defaults = {
   useAdvanced: false,
   useCirculator: false,
   normalCirculatorCount: 0,
-  advancedCirculatorCount: 0,
   honorPriceMan: 300,
   abyssPriceEok: 2.2,
   swapLower: true,
@@ -133,13 +130,13 @@ function safeLoad() {
     const useAdvanced = isSharedResult() ? saved?.useAdvanced === true : defaults.useAdvanced;
     const normalCirculatorCount = normalizeCirculatorCount(saved?.normalCirculatorCount ??
       (normalizeCirculatorCount(saved?.blackCount) + normalizeCirculatorCount(saved?.chaosCount)));
-    const advancedCirculatorCount = normalizeCirculatorCount(saved?.advancedCirculatorCount ?? saved?.abyssCount);
+    const legacyAbyssCount = normalizeCirculatorCount(saved?.advancedCirculatorCount ?? saved?.abyssCount);
     // Ordinary visits start in optimal strategy; shared links retain their chosen method.
     return saved && typeof saved === "object"
       ? { ...structuredClone(defaults), ...saved, method: isSharedResult() ? saved.method : defaults.method, useAdvanced,
-        normalCirculatorCount, advancedCirculatorCount,
+        normalCirculatorCount,
         useCirculator: typeof saved.useCirculator === "boolean" ? saved.useCirculator
-          : useAdvanced ? advancedCirculatorCount > 0 && saved.allowAbyss !== false
+          : useAdvanced ? legacyAbyssCount > 0 && saved.allowAbyss !== false
           : normalCirculatorCount > 0 && saved.allowBlackChaos !== false,
         // Migrate the old automatic 80% default once; retain later user choices.
         routeChanceAverage: saved.routeChanceDefaultVersion === 1 ? saved.routeChanceAverage !== false : true,
@@ -177,7 +174,7 @@ state.routeChancePercent = normalizeTargetChance(state.routeChancePercent ?? 80)
 state.routeChanceAverage = state.routeChanceAverage === true;
 for (const key of ["bossHonorPriceMan", "miraclePrice", "blackPrice", "chaosPrice",
   "allowMiracle", "allowBlack", "allowChaos", "allowBlackChaos", "allowAbyss",
-  "miracleCount", "blackCount", "chaosCount", "abyssCount"]) {
+  "miracleCount", "blackCount", "chaosCount", "abyssCount", "advancedCirculatorCount"]) {
   delete state[key];
 }
 state.targets = Array.from({ length: 3 }, (_, line) => {
@@ -658,13 +655,12 @@ function setupCard() {
     honorPrice.title = "명성치 5,000당 가격";
     inputs.append(field("명훈 가격 (만 메소)", honorPrice));
 
-    if (state.useCirculator) {
-      const key = state.useAdvanced ? "advancedCirculatorCount" : "normalCirculatorCount";
-      const count = numberInput(state[key], (value) => update(() => {
-        state[key] = normalizeCirculatorCount(value);
+    if (state.useCirculator && !state.useAdvanced) {
+      const count = numberInput(state.normalCirculatorCount, (value) => update(() => {
+        state.normalCirculatorCount = normalizeCirculatorCount(value);
       }), { min: 0, max: 9999, step: 1, inputMode: "numeric" });
       count.dataset.key = "ability-circulator-count";
-      inputs.append(field(state.useAdvanced ? "심서큘 보유량" : "서큘 보유량", count));
+      inputs.append(field("서큘 보유량", count));
     }
 
     if (state.useAdvanced && state.useCirculator) {
@@ -674,17 +670,14 @@ function setupCard() {
       }), { min: 0, step: 1, inputMode: "decimal" });
       abyssPrice.dataset.key = "ability-abyss-price";
       abyssPrice.title = "심서큘 1개당 가격";
-      inputs.append(field("심서큘 가격 (만 메소)", abyssPrice));
+      inputs.append(field("심서큘 가격 (만 메소)", abyssPrice, "ability-strategy-abyss-price"));
     }
     options.append(inputs);
   }
   const resetStrategy = isOptimal ? resetAction("초기화", () => update(() => {
-    for (const key of ["useCirculator", "normalCirculatorCount", "advancedCirculatorCount",
-      "honorPriceMan", "abyssPriceEok"]) {
+    for (const key of ["useCirculator", "normalCirculatorCount", "honorPriceMan", "abyssPriceEok"]) {
       state[key] = defaults[key];
     }
-    selectedComparison = null;
-    selectedRouteId = "";
     pendingPresetPlacement = "";
   }), { key: "reset-ability-strategy", title: "최적 전략 설정만 기본값으로 되돌립니다. 목표 옵션은 유지합니다." }) : null;
   const section = cardWithHead(
@@ -1446,113 +1439,66 @@ function economicAbilityGuide(guide, heading) {
   return section;
 }
 
-function abilityRouteComparison(comparison, selectedId, onSelect) {
-  const section = card("경로 비교");
+function abilityUnlimitedAbyssRoute(result) {
+  const section = card("심서큘 무제한 가정");
   section.classList.add("ability-route-comparison");
-  const list = element("div", "ability-route-comparison__list");
-  const entries = [];
-  const explanation = element("p", "ability-route-comparison__note");
-  for (const route of comparison.routes) {
-    const r = route.result, phase = r.phaseMetrics;
-    const guide = r.steps[0]?.economicGuide, unlimited = guide?.unlimited === true;
-    const item = element("article", "ability-route-option");
-    item.dataset.route = route.id; item.dataset.selected = String(route.id === selectedId);
-    const button = chip(route.label, route.id === selectedId, () => onSelect(route.id));
-    button.dataset.routeSelect = route.id;
-    button.setAttribute("aria-label", `${route.label} 진행 안내 보기`);
-    const head = element("div", "ability-route-option__head");
-    const badge = element("small", "ability-route-option__recommended");
-    head.append(button, badge);
-    const costLabel = element("small", "ability-route-option__cost-label");
-    const cost = element("strong", "ability-route-option__cost");
-    item.append(head, costLabel, cost);
-    const fields = element("dl", "ability-route-option__metrics");
-    const row = (label, value) => {
-      const nodes = [element("dt", "", label), element("dd", "", value)];
-      fields.append(...nodes);
-      return nodes;
-    };
-    const costFields = {};
-    for (const [label, key] of [["명성치 환산", "honorMeso"], ["재설정 메소", "resetMeso"], ["심서큘 가치", "abyssMeso"]]) {
-      const [, amount] = row(label, "");
-      amount.dataset.routeCostComponent = key;
-      costFields[key] = amount;
-    }
-    let finishValue = null;
-    if (!unlimited) {
-      row("심서큘 단계 성공 확률", phase?.phaseSuccessProbability == null ? "서큘레이터 사용 없음" : formatProbability(phase.phaseSuccessProbability, 2));
-      [, finishValue] = row("심서큘 소진 후 마무리 비용", "");
-      finishValue.dataset.routeFinishCost = "";
-    }
-    item.append(fields);
-    const details = element("div", "ability-route-option__details");
-    let finishExplanation = null;
-    if (unlimited) details.append(element("p", "", "심서큘 무제한 기준이며, 사용한 심서큘의 가치는 총비용에 포함합니다."));
-    else if (phase?.phaseSuccessProbability != null) {
-      const focus = guide.pairs[0]?.practical?.focusMask === 6 ? "아랫줄 두 목표" : "세 줄 목표";
-      finishExplanation = element("p");
-      details.append(element("p", "", `단계 성공은 사용 한도 안에서 ${focus}의 수치를 완성하는 기준입니다. 서큘레이터 사용 전에 충족한 경우도 포함합니다.`),
-        finishExplanation,
-        element("p", "", `소진 후 마무리 비용의 전체 평균 기여분: ${formatMeso(phase.exhaustionMesoContribution)}. 실패 확률을 곱한 금액이며 평균 총비용에 이미 포함되어 있습니다.`));
-    }
-    item.append(details); list.append(item);
-    entries.push({ route, cost, costLabel, badge, costFields, finishValue, finishExplanation });
-  }
-  const selected = comparison.routes.find((route) => route.id === selectedId) ?? comparison.routes[0];
-  const averageChance = () => Number(((selected.result.reach?.averageChance ?? .8) * 100).toFixed(2));
-  const paint = (percent, average) => {
-    const breakdowns = entries.map(({ route: { result } }) => average
-      ? { totalMeso: result.expectedTotalMeso, honorMeso: result.expectedHonorMeso, resetMeso: result.expectedMeso, abyssMeso: result.expectedAbyssMeso }
-      : abilityRouteBreakdownForChance(result.reach, percent / 100));
-    const amounts = breakdowns.map((breakdown) => breakdown?.totalMeso);
-    const minimum = Math.min(...amounts.filter(Number.isFinite));
-    entries.forEach(({ route, cost, costLabel, badge, costFields, finishValue, finishExplanation }, i) => {
-      cost.textContent = Number.isFinite(amounts[i]) ? formatMeso(amounts[i]) : "확률별 비용 계산 불가";
-      costLabel.textContent = average ? "총비용" : `${percent.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}% 도달 총비용 (추정)`;
-      for (const [key, node] of Object.entries(costFields)) {
-        const value = breakdowns[i]?.[key];
-        node.textContent = Number.isFinite(value) ? formatMeso(value) : "확률별 비용 계산 불가";
-      }
-      if (finishValue) {
-        const phase = route.result.phaseMetrics, failure = phase?.exhaustionProbability;
-        const finish = average
-          ? failure > 0 ? phase.exhaustionMesoContribution / failure : null
-          : abilityRouteFinishCostForChance(route.result.reach, percent / 100);
-        finishValue.textContent = !(failure > 0) ? "해당 없음"
-          : Number.isFinite(finish) ? formatMeso(finish) : "소진 사례 부족";
-        if (finishExplanation) finishExplanation.textContent = average
-          ? "소진 후 마무리 비용은 단계 목표를 달성하지 못하고 소진한 경우에만, 이후 명성치와 재설정으로 추가 지출하는 금액의 평균입니다. 소진 전 지출은 제외합니다."
-          : !(failure > 0) ? "이 경로는 단계 목표를 완성하지 못한 채 소진하는 경우가 없습니다."
-          : Number.isFinite(finish)
-            ? `심서큘을 모두 쓰고도 단계 목표가 남은 경우 중 ${percent.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}%가 표시된 마무리 비용 이내에 목표를 완성합니다. 소진 전 지출은 제외합니다.`
-            : "심서큘을 모두 쓰고도 단계 목표가 남은 사례가 부족해 확률별 마무리 비용을 추정할 수 없습니다.";
-      }
-      badge.hidden = !Number.isFinite(amounts[i]) || amounts[i] > minimum + 1;
-      badge.textContent = average ? "평균 최저" : "선택 확률 최저";
-    });
-    explanation.textContent = average
-      ? "각 경로의 평균 비용입니다. 확률 입력값은 선택한 경로의 평균 비용으로 목표를 완성할 확률입니다."
-      : `${percent.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}%가 표시된 총비용 이내에 세 줄 목표를 완성합니다. 낮은 확률은 운이 좋은 구간, 높은 확률은 더 넉넉한 예산입니다.`;
+
+  const costLabel = element("small", "ability-route-option__cost-label");
+  const cost = element("strong", "ability-route-option__cost");
+  const fields = element("dl", "ability-route-option__metrics");
+  const costs = [["명성치 환산", "honorMeso"], ["재설정 메소", "resetMeso"], ["심서큘 가치", "abyssMeso"]].map(([label, key]) => {
+    const amount = element("dd");
+    amount.dataset.routeCostComponent = key;
+    fields.append(element("dt", "", label), amount);
+    return { key, amount };
+  });
+  const item = element("article", "ability-route-option");
+  item.dataset.route = "reference";
+  item.append(costLabel, cost, fields);
+
+  const expectedCosts = {
+    totalMeso: result.expectedTotalMeso,
+    honorMeso: result.expectedHonorMeso,
+    resetMeso: result.expectedMeso,
+    abyssMeso: result.expectedAbyssMeso,
   };
-  section.append(createReachChanceControl({
-    id: "ability-route-chance-range", label: "목표 도달 확률", value: state.routeChanceAverage ? averageChance() : state.routeChancePercent,
-    min: TARGET_CHANCE_MIN, max: TARGET_CHANCE_MAX, average: state.routeChanceAverage, averageValue: averageChance,
-    rangeKey: "ability-route-chance-range", numberKey: "ability-route-chance-number", normalize: normalizeTargetChance,
-    onChange: (value, { average }) => { state.routeChancePercent = value; state.routeChanceAverage = average; paint(value, average); },
-    onCommit: () => safeSave(state),
-  }), explanation, list,
-  element("p", "ability-route-comparison__note", "확률별 비용은 경로당 10만 회 시뮬레이션 근사치입니다."));
-  if (comparison.unavailableReason) section.append(element("p", "ability-route-comparison__note", comparison.unavailableReason));
+  const explanation = element("p", "ability-route-comparison__note");
+  const paint = (percent, average) => {
+    const breakdown = average ? expectedCosts : abilityRouteBreakdownForChance(result.reach, percent / 100);
+    const percentLabel = percent.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+    costLabel.textContent = average ? "평균 총비용" : `${percentLabel}% 도달 총비용 (추정)`;
+    cost.textContent = formatMeso(breakdown?.totalMeso);
+    for (const { key, amount } of costs) amount.textContent = formatMeso(breakdown?.[key]);
+    explanation.textContent = average
+      ? "확률 입력값은 평균 총비용으로 목표를 완성할 확률입니다."
+      : `${percentLabel}%가 표시된 총비용 이내에 목표를 완성합니다.`;
+  };
+
+  if (result.reach) {
+    const averageChance = () => Number((result.reach.averageChance * 100).toFixed(2));
+    section.append(createReachChanceControl({
+      id: "ability-route-chance-range", label: "목표 도달 확률", value: state.routeChanceAverage ? averageChance() : state.routeChancePercent,
+      min: TARGET_CHANCE_MIN, max: TARGET_CHANCE_MAX, average: state.routeChanceAverage, averageValue: averageChance,
+      rangeKey: "ability-route-chance-range", numberKey: "ability-route-chance-number", normalize: normalizeTargetChance,
+      onChange: (value, { average }) => { state.routeChancePercent = value; state.routeChanceAverage = average; paint(value, average); },
+      onCommit: () => safeSave(state),
+    }), explanation, item, element("p", "ability-route-comparison__note", "확률별 비용은 10만 회 시뮬레이션 추정치입니다."));
+  } else {
+    paint(0, true);
+    section.append(item);
+  }
   return section;
 }
 
 function optimalResultCard() {
+  const unlimitedAbyss = state.useAdvanced && state.useCirculator;
   const request = requestOptimalStrategy({
     useAdvanced: state.useAdvanced,
     comparePlacements: state.useAdvanced,
     flexiblePlacement: state.useAdvanced,
-    includePractical: true,
-    includeRouteComparison: PRACTICAL_ENABLED && state.useAdvanced && state.useCirculator && state.advancedCirculatorCount > 0,
+    unlimitedCirculators: unlimitedAbyss,
+    includePractical: !unlimitedAbyss,
+    includeRouteComparison: PRACTICAL_ENABLED && unlimitedAbyss,
     targets: state.targets,
     swapLower: state.swapLower,
     halfHonor: state.halfHonor,
@@ -1561,9 +1507,8 @@ function optimalResultCard() {
     allowMiracle: false,
     allowBlack: false,
     allowChaos: state.useCirculator && !state.useAdvanced,
-    allowAbyss: state.useCirculator && state.useAdvanced,
+    allowAbyss: unlimitedAbyss,
     chaosCount: state.useCirculator && !state.useAdvanced ? state.normalCirculatorCount : 0,
-    abyssCount: state.useCirculator && state.useAdvanced ? state.advancedCirculatorCount : 0,
   });
   const section = createResultCard("기댓값");
   section.classList.add("ability-result-card", "ability-strategy-result");
@@ -1576,19 +1521,14 @@ function optimalResultCard() {
     return section;
   }
   const detailedResult = request.result;
-  const comparison = PRACTICAL_ENABLED ? detailedResult.routeComparison : null;
-  if (selectedComparison !== comparison) {
-    selectedComparison = comparison;
-    selectedRouteId = comparison?.routes.some((route) => route.id === initialSharedRouteId)
-      ? initialSharedRouteId : comparison?.routes.find((route) => route.id === "inventory")?.id ?? "";
-    if (comparison) initialSharedRouteId = "";
-  }
-  const selectedRoute = comparison?.routes.find((route) => route.id === selectedRouteId);
+  const unlimitedRoute = unlimitedAbyss
+    ? detailedResult.routeComparison?.routes.find((route) => route.id === "reference")?.result
+    : null;
   const practical = detailedResult.practicalStrategy;
   const preferSingleLine = !state.useAdvanced && detailedResult.strategyMode === "ordered-refinement" &&
     detailedResult.expectedCirculators.chaos > 0 && practical &&
     detailedResult.expectedTotalMeso < practical.expectedTotalMeso;
-  const result = selectedRoute?.result ?? (preferSingleLine ? detailedResult : practical ?? detailedResult);
+  const result = unlimitedRoute ?? (preferSingleLine ? detailedResult : practical ?? detailedResult);
   if (pendingPresetPlacement && state.useAdvanced && state.presetMode === "boss-legendary" &&
       pendingPresetPlacement === JSON.stringify(state.targets)) {
     pendingPresetPlacement = "";
@@ -1608,8 +1548,7 @@ function optimalResultCard() {
   if (result.advancedUnnecessary) section.append(note("이 목표는 일반 명성치 재설정 경로의 총비용이 더 낮습니다."));
   const hero = element("div", "result-hero");
   hero.append(
-    element("span", "result-hero__label", selectedRoute && selectedRoute.id !== comparison.recommendedId ? "선택 경로 평균 비용"
-      : result.placementRecommendation ? "추천 배치 평균 비용" : "추천 전략 평균 비용"),
+    element("span", "result-hero__label", result.placementRecommendation ? "추천 배치 평균 비용" : "추천 전략 평균 비용"),
     element("strong", "", formatMeso(result.expectedTotalMeso)),
   );
   const metrics = [
@@ -1628,19 +1567,19 @@ function optimalResultCard() {
       : null;
     const refinement = result.steps.find((step) => step.circulatorRefinement)?.circulatorRefinement;
     if (chaosStage) {
-      metrics.push(abilityChaosStageAverageMetric(chaosStage));
+      metrics.push(abilityChaosStageAverageMetric(chaosStage, { showGoals: false }));
     } else if (refinement) {
-      metrics.push(circulatorStageAverageMetric(refinement.unlimitedAverage, refinement.goal));
+      metrics.push(circulatorStageAverageMetric(refinement.unlimitedAverage));
     } else {
       metrics.push(metric(
         state.useAdvanced ? "평균 심서큘 사용" : "평균 서큘레이터 사용",
-        formatCirculatorCount(detailedResult.unlimitedCirculatorUses ?? 0),
-        state.useAdvanced ? "무제한 기준" : "전체 목표 · 무제한 기준",
+        formatCirculatorCount((unlimitedAbyss ? result.expectedCirculators.abyss : detailedResult.unlimitedCirculatorUses) ?? 0),
+        "무제한 기준",
       ));
     }
   }
   section.append(hero, metricGrid(...metrics));
-  if (comparison) routeComparisonCard = abilityRouteComparison(comparison, selectedRouteId, (id) => { selectedRouteId = id; render(); });
+  if (unlimitedAbyss) abyssRouteCard = abilityUnlimitedAbyssRoute(result);
   if (result.objective !== "meso" && result.honorSaved > 0.5) {
     section.append(resultLine(
       state.useAdvanced
@@ -1823,13 +1762,13 @@ function resultCard() {
 
 function render() {
   if (state.method !== "optimal") stopOptimalStrategyWorker();
-  routeComparisonCard = null;
+  abyssRouteCard = null;
   const grid = element("div", "calculator-grid calculator-grid--ability");
   const controls = element("div", "calculator-column");
   controls.append(setupCard(), targetsCard());
   const result = element("div", "calculator-result");
   result.append(resultCard());
-  if (routeComparisonCard) controls.append(routeComparisonCard);
+  if (abyssRouteCard) controls.append(abyssRouteCard);
   grid.append(controls, result);
   renderWithFocus(root, [grid]);
 }
@@ -1837,4 +1776,4 @@ function render() {
 render();
 window.addEventListener("pagehide", stopOptimalStrategyWorker, { once: true });
 
-registerResultShare(() => ({ local: { [STORAGE_KEY]: state }, view: { routeId: selectedRouteId } }));
+registerResultShare(() => ({ local: { [STORAGE_KEY]: state } }));

@@ -9,12 +9,13 @@ function chaosStageGoals(pair, mask) {
 
 export function circulatorStageAverageMetric(expected, goals) {
   const average = Number.isFinite(expected) ? `${expected.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개` : "도달 불가";
-  return metric("서큘레이터 단계 평균 사용량", average, `${goals} · 무제한 기준`);
+  return metric("서큘레이터 단계 평균 사용량", average, goals ? `${goals} · 무제한 기준` : "");
 }
 
-export function abilityChaosStageAverageMetric(pair) {
+export function abilityChaosStageAverageMetric(pair, { showGoals = true } = {}) {
   const focus = pair.practical.focusMask;
-  return circulatorStageAverageMetric(getAbilityChaosStageUnlimitedAverage(pair.full.states, focus), chaosStageGoals(pair, focus));
+  return circulatorStageAverageMetric(getAbilityChaosStageUnlimitedAverage(pair.full.states, focus),
+    showGoals ? chaosStageGoals(pair, focus) : "");
 }
 
 // Only milestone state is entered. The priced practical policy, including its

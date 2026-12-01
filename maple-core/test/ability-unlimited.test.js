@@ -53,6 +53,8 @@ test("고급 재설정의 심서큘 평균은 무제한 경로에서 보유량�
   assert.equal(zero.error, null);
   assert.deepEqual(zero.expectedCirculators, many.expectedCirculators);
   assert.ok(zero.expectedCirculators.abyss > 0);
+  assert.deepEqual(zero.routeComparison.routes.map(({ id }) => id), ["reference"]);
+  assert.equal(zero.routeComparison.routes[0].result.expectedTotalMeso, zero.expectedTotalMeso);
   assert.equal(zero.expectedTotalMeso, many.expectedTotalMeso);
   assert.ok(zero.steps.every(step => !Number.isFinite(step.maximumUses)));
   assert.equal(calculateAbilityOptimalStrategy({ ...settings, allowAbyss: false }).expectedCirculators.abyss ?? 0, 0);
@@ -84,7 +86,6 @@ test("레테의 서큘 10개는 보공 한 줄부터 맞추는 경로가 더 저
   assert.ok(result.expectedTotalMeso < result.practicalStrategy.expectedTotalMeso);
   const [step] = result.steps;
   assert.match(step.priority[0], /보공 5% 이상 \(유니크\) 확보/u);
-  assert.equal(step.circulatorRefinement.goal, "보공 10%");
   assert.ok(Math.abs(step.circulatorRefinement.unlimitedAverage - 10) < 1e-9);
 });
 
