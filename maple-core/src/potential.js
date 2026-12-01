@@ -2070,6 +2070,7 @@ export function getFixedFirstPotentialTables(tables, fixedFirstOption) {
 export function calculatePotentialExpected({
   tables,
   fixedFirstOption = null,
+  acceptedFirstOptions = null,
   lineTargets = null,
   lineTargetSets = null,
   ignoreFirstLine = false,
@@ -2143,7 +2144,8 @@ export function calculatePotentialExpected({
   let failureRepeatWeight = 0;
   let failureCollision = 0;
 
-  function visit(lineIndex, probability, state, restrictions, lineMatches = lineConditionSets?.map(() => true)) {
+  const requiredFirstOptions = acceptedFirstOptions === null ? null : new Set(acceptedFirstOptions);
+  function visit(lineIndex, probability, state, restrictions, firstMatches = true, lineMatches = lineConditionSets?.map(() => true)) {
     if (lineIndex === enriched.length) {
       totalProbability += probability;
       const success = lineConditionSets ? lineMatches.some(Boolean) : conditionSets.some((conditions) => {
@@ -2168,7 +2170,7 @@ export function calculatePotentialExpected({
           return scores.get(condition.targetType) + Number.EPSILON >= condition.target;
         });
       });
-      if (success) successProbability += probability;
+      if (firstMatches && success) successProbability += probability;
       else if (probability > 0 && probability < 1) {
         failureRepeatWeight += probability / (1 - probability);
         failureCollision += probability ** 2;
@@ -2198,6 +2200,7 @@ export function calculatePotentialExpected({
         probability * (option.probability / availableWeight),
         ignoreFirstLine && lineIndex === 0 ? state : addMetrics(state, option.metrics, option.name),
         nextRestrictions,
+        firstMatches && (lineIndex !== 0 || !requiredFirstOptions || requiredFirstOptions.has(option.name)),
         lineConditionSets?.map((conditions, index) => {
           const condition = conditions[lineIndex - 1];
           return lineMatches[index] && (!condition || getTargetScore({
@@ -2280,6 +2283,37 @@ export function calculatePrimePotentialExpected(options) {
     resets95: dependsOnFirstLine ? null : variants[0].resets95,
     variants,
   };
+}
+
+/** Compare the same three-line target with and without keeping the current first option. */
+export function calculatePrimePotentialCostComparison({
+  tables,
+  fixedFirstOption,
+  keepFirstOption = false,
+  ...options
+}) {
+  const prime = calculatePotentialExpected({ ...options, tables, resetMethod: "prime", fixedFirstOption });
+  // Prefer the signed amount so a fixed qualifier like "per 9 levels" stays part of the option name.
+  // Unsigned effects use their last value, and skill names without a value match exactly.
+  const optionValue = /(?<=[+-])\d+(?:\.\d+)?/u;
+  const lastValue = /\d+(?:\.\d+)?(?=\D*$)/u;
+  const numericValue = optionValue.test(fixedFirstOption) ? optionValue : lastValue;
+  const current = fixedFirstOption.match(numericValue);
+  const acceptedFirstOptions = keepFirstOption
+    ? tables[0].map(({ name }) => name).filter((name) => {
+        if (name === fixedFirstOption) return true;
+        const candidate = name.match(numericValue);
+        return current && candidate &&
+          name.replace(numericValue, "#") === fixedFirstOption.replace(numericValue, "#") &&
+          Number(candidate[0]) >= Number(current[0]);
+      })
+    : null;
+  const meso = calculatePotentialExpected({ ...options, tables, resetMethod: "meso", acceptedFirstOptions });
+  const breakEvenPrice = Number.isFinite(meso.expectedCost) &&
+    Number.isFinite(prime.expectedResets) && prime.expectedResets > 0 && prime.resetCost !== null
+    ? meso.expectedCost / prime.expectedResets - prime.resetCost
+    : null;
+  return { meso, prime, breakEvenPrice };
 }
 
 function enumeratePotentialScoreDistribution({

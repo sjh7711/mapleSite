@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculatePrimePotentialExpected, encodeExactPotentialTargetType, getPotentialResetCost } from "../src/potential.js";
+import { calculatePrimePotentialCostComparison, calculatePrimePotentialExpected, encodeExactPotentialTargetType, getPotentialResetCost } from "../src/potential.js";
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-10, `${a} != ${b}`);
 const str = { targetType: "str-percent", target: 9 };
@@ -33,6 +33,28 @@ for (const system of ["regular", "additional"]) {
     close(result.expectedResets, (1 - (0.6 ** 2 + 0.05 ** 2 + 0.15 ** 2) / 0.8) / 0.2);
     assert.equal(result.dependsOnFirstLine, false);
     assert.equal(calculatePrimePotentialExpected({ ...options, targets: [{ ...str, target: 30 }] }).expectedResets, Infinity);
+  });
+  test("prime cost comparison uses the same final target for both methods", () => {
+    const comparisonTables = [
+      [{ name: "STR +12%", probability: 0.2 }, { name: "STR +9%", probability: 0.3 }, { name: "DEX +12%", probability: 0.5 }],
+      ...tables.slice(1),
+    ];
+    const args = { ...options, tables: comparisonTables, targets: [{ ...str, target: 21 }] };
+    const freeFirst = calculatePrimePotentialCostComparison({ ...args, fixedFirstOption: "STR +12%" });
+    close(freeFirst.prime.rawProbability, 0.85);
+    close(freeFirst.meso.rawProbability, 0.23);
+    close((freeFirst.breakEvenPrice + freeFirst.prime.resetCost) * freeFirst.prime.expectedResets
+      / freeFirst.meso.expectedCost, 1);
+
+    const restricted = calculatePrimePotentialCostComparison({ ...args, fixedFirstOption: "STR +12%", keepFirstOption: true });
+    close(restricted.meso.rawProbability, 0.17);
+    close(restricted.prime.rawProbability, freeFirst.prime.rawProbability);
+    const allowHigher = calculatePrimePotentialCostComparison({ ...args, fixedFirstOption: "STR +9%", keepFirstOption: true });
+    close(allowHigher.meso.rawProbability, 0.23);
+
+    const impossible = calculatePrimePotentialCostComparison({ ...args, fixedFirstOption: "DEX +12%" });
+    assert.equal(impossible.prime.expectedResets, Infinity);
+    assert.equal(impossible.breakEvenPrice, null);
   });
   test(`${system}: aggregate conditions allow either line order and OR sets do not double count`, () => {
     close(calculatePrimePotentialExpected({ ...options, targets: [str, dex] }).rawProbability, 0.65);

@@ -1610,6 +1610,16 @@
   margin-top: 10px;
 }
 
+.page--calculator .potential-prime-controls {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.page--calculator .potential-prime-controls > .chip {
+  justify-self: start;
+}
+
 .page--calculator .potential-calculation-mode {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

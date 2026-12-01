@@ -7,6 +7,7 @@ import {
   calculateGeometricMeanChance,
   calculatePotentialRankUpReachForChance,
   calculatePotentialExpected,
+  calculatePrimePotentialCostComparison,
   calculatePrimePotentialExpected,
   calculateResetsForChance,
   convertPotentialTargetToEquivalents,
@@ -50,6 +51,7 @@ import {
 import { renderToolNav } from "./shell.js";
 import { chip, field, numberInput, toggleChip } from "./ui.js";
 import {
+  MAN,
   card,
   cardWithHead,
   chipRow,
@@ -170,6 +172,10 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     grade: "legendary",
     resetMethod: "meso",
     primeTargetSets: null,
+    primeCompare: false,
+    primeFirstOption: "",
+    primePriceMan: "",
+    primeKeepFirst: false,
     mainStat: "STR",
     subStat: "DEX",
     attackType: "attack",
@@ -272,7 +278,11 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
   delete state.targets;
   delete state.comparisonTargets;
   Object.assign(state, migratePotentialTargetChanceDefault(state));
-  Object.assign(state, loadSharedPotentialEquipment(state));
+  const sharedEquipment = loadSharedPotentialEquipment(state);
+  if (sharedEquipment.part !== state.part || sharedEquipment.itemLevel !== state.itemLevel) {
+    state.primeFirstOption = "";
+  }
+  Object.assign(state, sharedEquipment);
   if (state.emptyTargetsRevision !== EMPTY_TARGETS_REVISION) {
     // 장비·등급 설정은 유지하고, 새 빈 기본값은 기존 사용자에게도 한 번 적용한다.
     state.targetSets = structuredClone(defaults.targetSets);
@@ -371,6 +381,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   const root = document.querySelector("#tool");
   let tables = null;
+  let primeComparisonCache = null;
   let tableState = "loading";
   let tableMessage = "확률표를 읽는 중입니다…";
   let loadedKey = "";
@@ -413,6 +424,14 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function activeResetMethod() {
     return getPotentialResetMethod(system, state.resetMethod);
+  }
+
+  function isPrimeComparison() {
+    return activeResetMethod().fixedFirstLine && state.primeCompare === true;
+  }
+
+  function usesPrimeLowerTargets() {
+    return activeResetMethod().fixedFirstLine && !isPrimeComparison();
   }
 
   function rankUpContext() {
@@ -478,7 +497,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function targetTypesForRow(targets, index, { includeProfileTargets = false } = {}) {
     const hasProfile = includeProfileTargets || Boolean(getPotentialProfile());
-    if (activeResetMethod().fixedFirstLine) {
+    if (usesPrimeLowerTargets()) {
       if (index === 0) return [];
       const types = tables ? getAvailablePotentialTargetTypes(tables.slice(1), { part: Number(state.part), system }) : [];
       return getPotentialTargetTypesForRow({
@@ -501,7 +520,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     let changed = false;
     for (let index = 0; index < targetSet.targets.length; index += 1) {
       const target = targetSet.targets[index];
-      if (activeResetMethod().fixedFirstLine && index === 0) continue;
+      if (usesPrimeLowerTargets() && index === 0) continue;
       if (target.type === "") {
         if (target.value !== "") {
           target.value = "";
@@ -573,7 +592,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function targetControl(target, index, targetSet, { keyPrefix, groupLabel }) {
     const targets = targetSet.targets;
-    const firstLineDisabled = activeResetMethod().fixedFirstLine && index === 0;
+    const firstLineDisabled = usesPrimeLowerTargets() && index === 0;
     const allowedTypes = targetTypesForRow(targets, index);
     // 캐릭터 환산 목표도 목록에 표시하되, 정보가 없으면 선택할 수 없게 한다.
     const visibleTypes = targetTypesForRow(targets, index, { includeProfileTargets: true });
@@ -697,6 +716,36 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     );
   }
 
+  function primeComparisonControls() {
+    const panel = element("div", "potential-prime-controls");
+    panel.append(toggleChip("메소와 비교", isPrimeComparison(), () => update(() => {
+      state.primeCompare = !state.primeCompare;
+    }), false, { key: "prime-compare" }));
+    if (!isPrimeComparison()) return panel;
+
+    const options = [...new Set(tables?.[0]?.map(({ name }) => name))];
+    const firstOption = searchableSelect([
+      { value: "", label: "첫 줄 선택" },
+      ...options.map((name) => ({ value: name, label: name })),
+    ], options.includes(state.primeFirstOption) ? state.primeFirstOption : "", (value) => update(() => {
+      state.primeFirstOption = value;
+    }), { key: "prime-first-option", ariaLabel: "현재 첫 줄", placeholder: "옵션 검색", disabled: !options.length });
+    const price = numberControl("prime-price", state.primePriceMan, (value) => {
+      const amount = Number(value);
+      state.primePriceMan = value !== "" && Number.isFinite(amount) && amount >= 0 ? value : "";
+    }, { allowEmpty: true, allowDecimalDraft: true, placeholder: "큐브 1개 가격" });
+    const keepFirst = toggleChip("최종 첫 줄도 현재 옵션 이상", state.primeKeepFirst === true, () => update(() => {
+      state.primeKeepFirst = !state.primeKeepFirst;
+    }), !options.includes(state.primeFirstOption), { key: "prime-keep-first" });
+    keepFirst.title = "메소 재설정에서도 첫 줄이 같은 옵션이고 수치가 현재 이상일 때만 성공으로 셉니다.";
+    panel.append(
+      field("현재 첫 줄", firstOption),
+      field(`${activeResetMethod().shortLabel} 1개 가격 (만 메소)`, price),
+      keepFirst,
+    );
+    return panel;
+  }
+
   function equipmentCard() {
     const partOptions = Object.entries(POTENTIAL_PARTS)
       .map(([value, label]) => ({ value, label }))
@@ -705,11 +754,14 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       );
     const part = searchableSelect(partOptions, state.part, (value) => {
       update(() => {
+        if (Number(value) !== state.part) state.primeFirstOption = "";
         state.part = Number(value);
       }, { reload: true, normalizeTargets: true });
     }, { key: "part", ariaLabel: "장비 부위", placeholder: "부위 검색" });
     const level = numberControl("item-level", state.itemLevel, (value) => {
-      state.itemLevel = Math.max(0, Math.min(250, Math.round(value)));
+      const itemLevel = Math.max(0, Math.min(250, Math.round(value)));
+      if (itemLevel !== state.itemLevel) state.primeFirstOption = "";
+      state.itemLevel = itemLevel;
     }, { min: "0", max: "250", update: { reload: true, normalizeTargets: true } });
     const systemPicker = chipRow(
       chip("윗잠", system === "regular", () => {
@@ -839,6 +891,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         formatCost: (cost) => formatPotentialResetMeso(cost, methodInfo),
       }));
     }
+    if (activeResetMethod().fixedFirstLine) section.append(primeComparisonControls());
     return section;
   }
 
@@ -1125,6 +1178,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       "목표 옵션",
       targetActions,
       presetAction,
+      isPrimeComparison() ? note("비교할 최종 세 줄의 합계를 입력하세요.", "fine-print") : null,
       setList,
       ...extras,
       addSet,
@@ -1166,7 +1220,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return settings;
   }
 
-  function completeTargets(targets, prime = activeResetMethod().fixedFirstLine) {
+  function completeTargets(targets, prime = usesPrimeLowerTargets()) {
     return mergePotentialTargets(targets.flatMap((target, index) =>
       isCompletePotentialTarget(target) && (!prime || index > 0)
         ? [{ type: target.type, value: target.value }] : []));
@@ -1223,14 +1277,16 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       characterLevel: state.characterLevel,
     }, { capability: "potentialEquivalence" });
     try {
-      const result = calculateTargetSets(targetSets, profile);
+      const compare = isPrimeComparison();
+      const result = compare
+        ? primeComparisonResults(targetSets, profile).prime
+        : calculateTargetSets(targetSets, profile);
+      const expectedCost = compare ? primeTotalCost(result) : result.expectedCost;
       if (!Number.isFinite(result?.expectedResets) && !result?.dependsOnFirstLine) return null;
       return {
         expectedResetsRange: result.dependsOnFirstLine ? result.expectedResetsRange : null,
         expectedCostRange: result.dependsOnFirstLine ? result.expectedCostRange : null,
-        expectedCost: Number.isFinite(result.expectedCost)
-          ? result.expectedCost
-          : null,
+        expectedCost: Number.isFinite(expectedCost) ? expectedCost : null,
         expectedResets: result.expectedResets,
         probability: Number.isFinite(result.probability)
           ? result.probability
@@ -1295,7 +1351,12 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         itemLevel: Math.round(state.itemLevel),
         grade: state.grade,
         resetMethod: state.resetMethod,
-        ...(activeResetMethod().fixedFirstLine ? { primeTargetMode: "sum" } : {}),
+        ...(activeResetMethod().fixedFirstLine ? {
+          primeTargetMode: "sum",
+          primeCompare: isPrimeComparison(),
+          primeFirstOption: state.primeFirstOption,
+          primeKeepFirst: state.primeKeepFirst,
+        } : {}),
         mainStat: state.mainStat,
         subStat: state.subStat,
         attackType: state.attackType,
@@ -1336,7 +1397,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
             return getPotentialResetMethod(system, "meso");
           }
         })();
-        const summary = presetTargetSummary(preset.targetSets, Boolean(method.fixedFirstLine));
+        const summary = presetTargetSummary(preset.targetSets, method.fixedFirstLine && preset.primeCompare !== true);
         const item = element("article", "target-preset-library__item");
         const copy = element("div", "target-preset-library__copy");
         copy.append(
@@ -1364,8 +1425,11 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
           if (targetSets.length === 0) return;
           update(() => {
             preferredResetMethod = null;
-            state.part = Number(preset.part);
-            state.itemLevel = Math.max(0, Math.min(250, Math.round(preset.itemLevel)));
+            const part = Number(preset.part);
+            const itemLevel = Math.max(0, Math.min(250, Math.round(preset.itemLevel)));
+            if (part !== state.part || itemLevel !== state.itemLevel) state.primeFirstOption = "";
+            state.part = part;
+            state.itemLevel = itemLevel;
             state.grade = Object.hasOwn(POTENTIAL_GRADES, preset.grade)
               ? preset.grade
               : "legendary";
@@ -1374,6 +1438,13 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
               .some((candidate) => candidate.id === presetMethod)
                 ? presetMethod
                 : "meso";
+            if (state.resetMethod === "prime") {
+              state.primeCompare = preset.primeCompare === true;
+              if (state.primeCompare) {
+                state.primeFirstOption = preset.primeFirstOption ?? "";
+                state.primeKeepFirst = preset.primeKeepFirst === true;
+              }
+            }
             state.mainStat = preset.mainStat ?? state.mainStat;
             state.subStat = preset.subStat ?? state.subStat;
             state.attackType = preset.attackType ?? state.attackType;
@@ -1407,10 +1478,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return section;
   }
 
-  function calculateTargetSets(targetSets, profile) {
-    const calculate = activeResetMethod().fixedFirstLine ? calculatePrimePotentialExpected : calculatePotentialExpected;
-    return calculate({
-      tables,
+  function targetCalculationOptions(targetSets, profile) {
+    return {
       system,
       grade: state.grade,
       resetMethod: state.resetMethod,
@@ -1428,7 +1497,69 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       characterLevel: Math.round(profile.characterLevel),
       statEquivalence: { ...profile.statEquivalence },
       enemyDefense: Number(state.enemyDefense),
-    });
+    };
+  }
+
+  function calculateTargetSets(targetSets, profile) {
+    const calculate = activeResetMethod().fixedFirstLine ? calculatePrimePotentialExpected : calculatePotentialExpected;
+    return calculate({ ...targetCalculationOptions(targetSets, profile), tables });
+  }
+
+  function primeComparisonResults(targetSets, profile) {
+    const options = {
+      ...targetCalculationOptions(targetSets, profile),
+      fixedFirstOption: state.primeFirstOption,
+      keepFirstOption: state.primeKeepFirst === true,
+    };
+    const key = JSON.stringify([loadedKey, options]);
+    if (primeComparisonCache?.key === key) return primeComparisonCache.result;
+    const result = calculatePrimePotentialCostComparison({ ...options, tables });
+    primeComparisonCache = { key, result };
+    return result;
+  }
+
+  function primeTotalCost(prime) {
+    if (!Number.isFinite(prime.expectedResets)) return Infinity;
+    if (state.primePriceMan === "" || state.primePriceMan === null || prime.resetCost === null) return null;
+    const price = Number(state.primePriceMan) * MAN;
+    return Number.isFinite(price) && price >= 0 ? prime.expectedCost + prime.expectedResets * price : null;
+  }
+
+  function appendPrimeComparison(section, targetSets, profile, equipment) {
+    if (!tables[0].some(({ name }) => name === state.primeFirstOption)) {
+      section.append(element("div", "result-empty", "장비/등급에서 현재 첫 줄을 선택해 주세요."));
+      return;
+    }
+    const { meso, prime, breakEvenPrice } = primeComparisonResults(targetSets, profile);
+    const label = activeResetMethod().shortLabel;
+    const total = primeTotalCost(prime);
+    const costText = (cost) => cost === null ? "가격 입력 필요" : Number.isFinite(cost) ? formatMeso(cost) : "도달 불가";
+    const primeCount = Number.isFinite(prime.expectedResets)
+      ? `평균 ${prime.expectedResets.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개`
+      : "";
+    const mesoCount = Number.isFinite(meso.expectedResets) ? `평균 ${formatAttempts(meso.expectedResets)}` : "";
+    section.append(metricGrid(
+      metric("메소 재설정 평균 총비용", costText(meso.expectedCost), mesoCount),
+      metric(`${label} 평균 총비용`, costText(total), primeCount),
+    ));
+    if (Number.isFinite(meso.expectedCost) && Number.isFinite(total)) {
+      const difference = meso.expectedCost - total;
+      section.append(resultLine("평균 비용 비교", Math.abs(difference) < 1
+        ? "두 방식의 평균 비용이 같습니다."
+        : `${difference > 0 ? label : "메소 재설정"} · ${formatMeso(Math.abs(difference))} 절약`, true));
+    }
+    if (breakEvenPrice !== null) {
+      section.append(resultLine("손익분기 단가",
+        breakEvenPrice >= 0 ? `큐브 1개당 약 ${formatMesoPreciseMan(breakEvenPrice)}` : "큐브 가격이 0이어도 메소 재설정이 유리", true));
+    }
+    if (!Number.isFinite(prime.expectedResets)) {
+      section.append(note(`${label}로 현재 첫 줄을 유지하면 선택한 목표에 도달할 수 없습니다.`));
+    }
+    if (state.primeKeepFirst === true) section.append(note("메소 재설정의 성공 조건에 현재 첫 줄과 같은 옵션 및 그 이상의 수치를 포함했습니다.", "fine-print"));
+    section.append(
+      resultLine("장비", equipment),
+      note(`${label} 총비용은 큐브 가격과 1회 사용 메소를 포함합니다. 사용 메소는 장비 레벨별 기존 큐브 비용식으로 추정합니다.`, "fine-print"),
+    );
   }
 
   function formatOptionGrade(value) {
@@ -1724,7 +1855,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     }
 
     const incompatibleTarget = state.targetSets.some(({ targets }) => targets.some((target, index) =>
-      target.type && !(activeResetMethod().fixedFirstLine && index === 0) &&
+      target.type && !(usesPrimeLowerTargets() && index === 0) &&
       !targetTypesForRow(targets, index).includes(target.type)
     ));
     if (incompatibleTarget) {
@@ -1745,6 +1876,10 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
     let result;
     try {
+      if (isPrimeComparison()) {
+        appendPrimeComparison(section, targetSets, profile, equipment);
+        return section;
+      }
       result = calculateTargetSets(targetSets, profile);
     } catch (error) {
       section.append(element("div", "result-empty", error?.message || "계산할 수 없습니다."));
