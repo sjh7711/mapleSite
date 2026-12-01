@@ -75,6 +75,19 @@ test("레테 아랫줄 단계의 무제한 평균은 보유량과 첫 줄 수치
   }
 });
 
+test("레테의 서큘 10개는 보공 한 줄부터 맞추는 경로가 더 저렴하다", () => {
+  const result = calculateAbilityOptimalStrategy({
+    ...base, targets: normal, unlimitedCirculators: false, includePractical: true,
+    allowChaos: true, chaosCount: 10,
+  });
+  assert.equal(result.strategyMode, "ordered-refinement");
+  assert.ok(result.expectedTotalMeso < result.practicalStrategy.expectedTotalMeso);
+  const [step] = result.steps;
+  assert.match(step.priority[0], /보공 5% 이상 \(유니크\) 확보/u);
+  assert.equal(step.circulatorRefinement.goal, "보공 10%");
+  assert.ok(Math.abs(step.circulatorRefinement.unlimitedAverage - 10) < 1e-9);
+});
+
 test("서큘과 심서큘 보유량은 실전 예상 비용의 각 사용 한도를 결정한다", () => {
   for (const useAdvanced of [false, true]) {
     const family = useAdvanced ? "abyss" : "chaos";

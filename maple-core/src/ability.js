@@ -1254,7 +1254,7 @@ function calculateOrderedAbilityPlan({
   let expectedHonorResets = stages.reduce((sum, stage) => sum + stage.full.expectedResets, 0);
   let expectedBlack = 0;
   let expectedChaos = 0;
-  let refinedFirst = false;
+  let circulatorRefinement = null;
 
   // 이미 완성된 목표가 없는 첫 단계에서만 수치 서큘레이터를 사용한다.
   // 이렇게 하면 뒤에서 블랙·카오스를 쓸 때 앞서 완성한 줄의 수치가 무너지는
@@ -1289,7 +1289,12 @@ function calculateOrderedAbilityPlan({
       expectedChaos = (
         partialAfterAcquire * black.failureProbability * chaos.expectedUses
       );
-      refinedFirst = true;
+      const target = targets[first.line];
+      const unit = OPTIONS_BY_ID.get(target.type)?.unit ?? "";
+      circulatorRefinement = {
+        goal: `${strategyTargetName(target)} ${target.minimum}${unit}`,
+        unlimitedAverage: 1 / first.valueProbability,
+      };
     }
   }
 
@@ -1300,7 +1305,7 @@ function calculateOrderedAbilityPlan({
   const lockNotes = [];
   stages.forEach((stage, index) => {
     const target = describeStrategyTarget(targets[stage.line], stage.line, { swapLower });
-    if (index === 0 && refinedFirst) {
+    if (index === 0 && circulatorRefinement) {
       priority.push(
         `${describeStrategyTarget(stage.acquisitionTarget, stage.line, { swapLower, includeGrade: true })} 확보`,
         `${methodParts.join(" → ")}로 ${target} ${stages.length === 1 ? "맞추기" : "맞춘 뒤 잠금"}`,
@@ -1324,7 +1329,7 @@ function calculateOrderedAbilityPlan({
     priority,
     lockNotes,
     order,
-    refinedFirst,
+    circulatorRefinement,
   };
 }
 
@@ -1755,6 +1760,7 @@ function calculateAbilityOptimalStrategyOrdered({
       lockNotes: best.lockNotes,
       fallbackPriority: best.miracleLine >= 0 ? best.fallbackPriority : [],
       fallbackLockNotes: best.miracleLine >= 0 ? best.fallbackLockNotes : [],
+      ...(best.miracleLine < 0 && regular.circulatorRefinement ? { circulatorRefinement: regular.circulatorRefinement } : {}),
       expectedResets: best.expectedHonorResets,
       expectedHonor: best.expectedHonor,
     });

@@ -68,7 +68,9 @@ test("최적 전략은 재설정 방식별 보유량과 무제한 평균을 따�
   assert.match(css, /\.ability-strategy-prices \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/u);
   assert.match(source, /includePractical: true/u);
   assert.match(worker, /unlimitedCirculators: true/u);
-  assert.match(source, /metrics\.push\(chaosStage \? abilityChaosStageAverageMetric\(chaosStage\)/u);
+  assert.match(source, /metrics\.push\(abilityChaosStageAverageMetric\(chaosStage\)\)/u);
+  assert.match(source, /detailedResult\.expectedTotalMeso < practical\.expectedTotalMeso/u);
+  assert.match(source, /preferSingleLine \? detailedResult : practical \?\? detailedResult/u);
   assert.match(source, /allowMiracle: false,[\s\S]*?allowChaos: state\.useCirculator && !state\.useAdvanced,[\s\S]*?allowAbyss: state\.useCirculator && state\.useAdvanced/u);
   assert.match(source, /추천 전략 평균 비용/u);
   assert.match(source, /추천 진행 순서/u);

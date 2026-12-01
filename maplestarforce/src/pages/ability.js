@@ -41,7 +41,7 @@ import { chip, field, numberInput, toggleChip } from "../shared/ui.js";
 import { formatHonorAmount } from "../shared/korean-large-number.js";
 
 import { abilityRouteBreakdownForChance, abilityRouteFinishCostForChance } from "maple-core/ability-route-reach";
-import { abilityChaosStageAverageMetric, abilityPracticalGuide } from "../shared/ability-practical-guide.js";
+import { abilityChaosStageAverageMetric, abilityPracticalGuide, circulatorStageAverageMetric } from "../shared/ability-practical-guide.js";
 
 const STORAGE_KEY = "maplestarforce:ability:v2";
 const MAN_PER_EOK = 10_000;
@@ -1584,7 +1584,11 @@ function optimalResultCard() {
     if (comparison) initialSharedRouteId = "";
   }
   const selectedRoute = comparison?.routes.find((route) => route.id === selectedRouteId);
-  const result = selectedRoute?.result ?? detailedResult.practicalStrategy ?? detailedResult;
+  const practical = detailedResult.practicalStrategy;
+  const preferSingleLine = !state.useAdvanced && detailedResult.strategyMode === "ordered-refinement" &&
+    detailedResult.expectedCirculators.chaos > 0 && practical &&
+    detailedResult.expectedTotalMeso < practical.expectedTotalMeso;
+  const result = selectedRoute?.result ?? (preferSingleLine ? detailedResult : practical ?? detailedResult);
   if (pendingPresetPlacement && state.useAdvanced && state.presetMode === "boss-legendary" &&
       pendingPresetPlacement === JSON.stringify(state.targets)) {
     pendingPresetPlacement = "";
@@ -1622,11 +1626,18 @@ function optimalResultCard() {
     const chaosStage = !state.useAdvanced
       ? result.steps.find(({ economicGuide }) => economicGuide?.practical && economicGuide.chaosCount > 0)?.economicGuide.pairs[0]
       : null;
-    metrics.push(chaosStage ? abilityChaosStageAverageMetric(chaosStage) : metric(
-      state.useAdvanced ? "평균 심서큘 사용" : "평균 서큘레이터 사용",
-      formatCirculatorCount(detailedResult.unlimitedCirculatorUses ?? 0),
-      state.useAdvanced ? "무제한 기준" : "전체 목표 · 무제한 기준",
-    ));
+    const refinement = result.steps.find((step) => step.circulatorRefinement)?.circulatorRefinement;
+    if (chaosStage) {
+      metrics.push(abilityChaosStageAverageMetric(chaosStage));
+    } else if (refinement) {
+      metrics.push(circulatorStageAverageMetric(refinement.unlimitedAverage, refinement.goal));
+    } else {
+      metrics.push(metric(
+        state.useAdvanced ? "평균 심서큘 사용" : "평균 서큘레이터 사용",
+        formatCirculatorCount(detailedResult.unlimitedCirculatorUses ?? 0),
+        state.useAdvanced ? "무제한 기준" : "전체 목표 · 무제한 기준",
+      ));
+    }
   }
   section.append(hero, metricGrid(...metrics));
   if (comparison) routeComparisonCard = abilityRouteComparison(comparison, selectedRouteId, (id) => { selectedRouteId = id; render(); });
