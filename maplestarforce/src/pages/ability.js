@@ -557,6 +557,7 @@ function applyJobPreset(mode) {
 }
 
 function jobPresetPanel() {
+  const bossMode = state.method === "optimal" && state.useAdvanced ? "boss-legendary" : "boss";
   const jobSelect = searchableSelect(
     [
       { value: "", label: "직업 선택" },
@@ -565,7 +566,7 @@ function jobPresetPanel() {
     state.job,
     (next) => update(() => {
       state.job = next;
-      if (state.presetMode && next) applyJobPreset(state.presetMode);
+      if (state.presetMode && next) applyJobPreset(state.presetMode === "hunt" ? "hunt" : bossMode);
     }),
     {
       key: "ability-job",
@@ -576,21 +577,16 @@ function jobPresetPanel() {
     },
   );
 
-  const advancedOptimal = state.method === "optimal" && state.useAdvanced;
-  const modeButtons = (advancedOptimal
-    ? [["boss-legendary", "보스용1 적용", "legendary"], ["boss", "보스용2 적용", "unique"], ["hunt", "사냥용 적용"]]
-    : [["boss", "보스용 적용"], ["hunt", "사냥용 적용"]]
-  ).map(([mode, label, tone]) => {
+  const modeButtons = [[bossMode, "보스용 적용"], ["hunt", "사냥용 적용"]].map(([mode, label]) => {
     const button = chip(label, state.presetMode === mode, () => update(() => applyJobPreset(mode)), !state.job);
     button.dataset.key = `ability-preset-${mode}`;
-    if (tone) {
-      button.dataset.presetTone = tone;
-      button.title = tone === "legendary" ? "레전드리 · 레전드리 · 레전드리" : "레전드리 · 유니크 · 유니크";
+    if (mode === "boss-legendary") {
+      button.dataset.presetTone = "legendary";
+      button.title = "레전드리 · 레전드리 · 레전드리";
     }
     return button;
   });
   const controls = element("div", "ability-job-preset__controls");
-  controls.classList.toggle("ability-job-preset__controls--advanced", advancedOptimal);
   controls.append(jobSelect, ...modeButtons);
 
   const panel = element("section", "ability-job-preset");

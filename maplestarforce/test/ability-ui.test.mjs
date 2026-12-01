@@ -104,8 +104,9 @@ test("어빌리티 목표 선택지는 지정한 인기 순서를 적용한다",
     source,
     /"abnormal-damage",\s*"boss-damage",\s*"passive-level",\s*"buff-duration",\s*"critical",\s*"cooldown-skip",\s*"attack",\s*"magic",\s*"item-drop",\s*"meso-drop"/u,
   );
-  assert.match(source, /"보스용 적용"/u);
-  assert.match(source, /"사냥용 적용"/u);
+  assert.match(source, /const bossMode = state\.method === "optimal" && state\.useAdvanced \? "boss-legendary" : "boss"/u);
+  assert.match(source, /\[\[bossMode, "보스용 적용"\], \["hunt", "사냥용 적용"\]\]/u);
+  assert.doesNotMatch(source, /보스용\s*[12]\s+적용/u);
   assert.match(source, /applyJobPreset/u);
   assert.match(source, /sortedTargetOptions/u);
   assert.match(data, /"jobCount": 48/u);
