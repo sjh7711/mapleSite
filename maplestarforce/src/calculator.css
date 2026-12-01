@@ -371,6 +371,12 @@
   min-width: 0;
 }
 
+.page--ability .ability-strategy-prices .field > span {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 .page--ability .ability-target-list {
   display: flex;
   flex-direction: column;
