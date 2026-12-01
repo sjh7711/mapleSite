@@ -5110,16 +5110,6 @@
   white-space: normal;
 }
 
-.page--ability .ability-route-comparison { min-width: 0; }
-.page--ability .ability-route-comparison .reach-control { margin-top: 0; }
-.page--ability .ability-route-comparison .reach-control__metrics:empty { display: none; }
-.page--ability .ability-route-option__cost-label { display: block; color: var(--muted); }
-.page--ability .ability-route-comparison__note { color: var(--muted); font-size: .76rem; line-height: 1.6; }
-.page--ability .ability-route-option { padding: 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
-.page--ability .ability-route-option__cost { display: block; font-size: 1.1rem; margin: 10px 0; }
-.page--ability .ability-route-option__metrics { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; font-size: .76rem; align-items: start; }
-.page--ability .ability-route-option__metrics dt { color: var(--muted); }
-.page--ability .ability-route-option__metrics dd { margin: 0; text-align: right; }
 .page--ability .ability-abyss-guide__reason { font-size: .9rem; line-height: 1.6; }
 .page--ability .ability-abyss-guide__reason:empty { display: none; }
 .page--ability .ability-abyss-guide__costs { display: grid; grid-template-columns: var(--ability-comparison-columns); gap: 6px; align-items: center; margin: 14px 0 10px; padding-top: 12px; border-top: 1px solid var(--line); }

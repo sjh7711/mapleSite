@@ -65,11 +65,12 @@ test("최적 전략은 재설정 방식별 보유량과 무제한 평균을 따�
   assert.match(source, /toggleChip\("서큘레이터 사용", isOptimal \? state\.useCirculator : state\.method === circulatorMethod/u);
   assert.doesNotMatch(source, /"미서큘 허용"|"블서큘 허용"|"카서큘 허용"|"심서큘 허용"|ability-strategy-stock/u);
   assert.match(source, /field\("명훈 가격 \(만 메소\)"[\s\S]*field\("서큘 보유량"[\s\S]*field\("심서큘 가격 \(만 메소\)"/u);
-  assert.doesNotMatch(source, /"심서큘 보유량"|"심서큘 제한 가정"/u);
+  assert.doesNotMatch(source, /"심서큘 보유량"|"심서큘 제한 가정"|"심서큘 무제한 가정"|"무제한 기준"/u);
   assert.match(css, /\.ability-strategy-prices \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/u);
   assert.match(source, /unlimitedCirculators: unlimitedAbyss/u);
   assert.match(source, /includePractical: !unlimitedAbyss/u);
-  assert.match(source, /if \(unlimitedAbyss\) abyssRouteCard = abilityUnlimitedAbyssRoute\(result\)/u);
+  assert.doesNotMatch(source, /ability-route-chance-range|includeRouteComparison/u);
+  assert.doesNotMatch(worker, /calculateAbilityRouteReach/u);
   assert.match(worker, /unlimitedCirculators: true/u);
   assert.match(source, /metrics\.push\(abilityChaosStageAverageMetric\(chaosStage, \{ showGoals: false \}\)\)/u);
   assert.match(source, /detailedResult\.expectedTotalMeso < practical\.expectedTotalMeso/u);
