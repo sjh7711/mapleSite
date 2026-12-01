@@ -43,6 +43,7 @@ import { abilityChaosStageAverageMetric, abilityPracticalGuide, circulatorStageA
 
 const STORAGE_KEY = "maplestarforce:ability:v2";
 const MAN_PER_EOK = 10_000;
+const AVERAGE_NORMAL_RESETS_LABEL = "평균 일반 재설정";
 
 const TARGET_CHANCE_DEFAULT = 80;
 const TARGET_CHANCE_MIN = 0.01;
@@ -1488,8 +1489,11 @@ function optimalResultCard() {
   const metrics = [
     metric("평균 명성치", `${formatHonor(result.expectedHonor)} 명성치`),
     metric("명성치 환산 비용", formatMeso(result.expectedHonorMeso)),
-    metric("평균 명성치 재설정", formatAttempts(result.expectedNormalResets ?? result.expectedHonorResets)),
   ];
+  const expectedNormalResets = result.expectedNormalResets ?? result.expectedHonorResets;
+  if (!state.useAdvanced || expectedNormalResets > 0) {
+    metrics.push(metric(AVERAGE_NORMAL_RESETS_LABEL, formatAttempts(expectedNormalResets)));
+  }
   if (result.expectedAbyssMeso > 0) metrics.push(metric("심서큘 가치 합계", formatMeso(result.expectedAbyssMeso)));
   if (state.useAdvanced) metrics.push(
     metric("평균 고급 재설정", formatAttempts(result.expectedAdvancedResets)),
@@ -1594,7 +1598,9 @@ function abilityReachChanceControl(result) {
           : calculateAbilityAttemptsForChance(result.probability, chance);
     const resource = attempts * result.resourcePerReset;
     const label = averageMode ? "평균" : `${chancePercent.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}% 도달`;
-    attemptsMetric.querySelector("span").textContent = `${label} 재설정`;
+    attemptsMetric.querySelector("span").textContent = averageMode && state.method === "honor"
+      ? AVERAGE_NORMAL_RESETS_LABEL
+      : `${label} 재설정`;
     attemptsMetric.querySelector("strong").textContent = formatAttempts(attempts);
     resourceMetric.querySelector("span").textContent = `${label} ${["honor", "advanced"].includes(state.method) ? "명성치" : "서큘레이터"}`;
     resourceMetric.querySelector("strong").textContent = formatResource(resource);
@@ -1652,7 +1658,10 @@ function resultCard() {
     ),
   );
   const metrics = [
-    metric("평균 재설정", result.complete ? "0회" : formatAttempts(result.expectedResets)),
+    metric(
+      state.method === "honor" ? AVERAGE_NORMAL_RESETS_LABEL : "평균 재설정",
+      result.complete ? "0회" : formatAttempts(result.expectedResets),
+    ),
     metric(
       "1회 재화",
       result.complete ? "0" : formatResource(result.resourcePerReset),
