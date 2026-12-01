@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calculateAbilityExpected, calculateAbilityOptimalStrategy, getAbilityChaosStageUses } from "../src/ability.js";
+import { calculateAbilityExpected, calculateAbilityOptimalStrategy, getAbilityChaosStageUnlimitedAverage } from "../src/ability.js";
 import { calculateAbilityStationaryPolicy, compareAbilityVectors } from "../src/ability-economy.js";
 
 const normal = [
@@ -58,17 +58,21 @@ test("고급 재설정의 심서큘 평균은 무제한 경로에서 보유량�
   assert.equal(calculateAbilityOptimalStrategy({ ...settings, allowAbyss: false }).expectedCirculators.abyss ?? 0, 0);
 });
 
-test("레테 보스용 40개에서 사용 단계의 평균은 전체 전략 평균과 다르다", () => {
-  const result = calculateAbilityOptimalStrategy({
-    ...base, targets: normal, unlimitedCirculators: false, includePractical: true,
-    allowChaos: true, chaosCount: 40,
-  }).practicalStrategy;
-  const [pair] = result.steps[0].economicGuide.pairs;
-  const firstLineUnsecured = Object.values(pair.models)[0];
-  const average = getAbilityChaosStageUses(firstLineUnsecured, 0);
-  assert.equal(average.toFixed(1), "20.8");
-  assert.equal(result.expectedCirculators.chaos.toFixed(1), "20.3");
-  assert.equal(getAbilityChaosStageUses(firstLineUnsecured, pair.practical.focusMask), 0);
+test("레테 아랫줄 단계의 무제한 평균은 보유량과 첫 줄 수치에 관계없이 40개다", () => {
+  for (const chaosCount of [10, 40]) {
+    const result = calculateAbilityOptimalStrategy({
+      ...base, targets: normal, unlimitedCirculators: false, includePractical: true,
+      allowChaos: true, chaosCount,
+    }).practicalStrategy;
+    const [pair] = result.steps[0].economicGuide.pairs;
+    assert.equal(pair.practical.mode, "lower");
+    const withoutFirstLine = Object.values(pair.models)[0];
+    for (const model of [withoutFirstLine, pair.full]) {
+      const average = getAbilityChaosStageUnlimitedAverage(model.states, pair.practical.focusMask);
+      assert.ok(Math.abs(average - 40) < 1e-9);
+    }
+    assert.ok(Math.abs(getAbilityChaosStageUnlimitedAverage(pair.full.states, 7) - 400) < 1e-9);
+  }
 });
 
 test("서큘과 심서큘 보유량은 실전 예상 비용의 각 사용 한도를 결정한다", () => {

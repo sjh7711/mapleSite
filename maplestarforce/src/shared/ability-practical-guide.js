@@ -1,4 +1,4 @@
-import { ABILITY_GRADES, getAbilityOption, chooseAbilityEconomicAction, getAbilityChaosStageUses } from "maple-core/ability";
+import { ABILITY_GRADES, getAbilityOption, chooseAbilityEconomicAction, getAbilityChaosStageUnlimitedAverage } from "maple-core/ability";
 import { element, metric, searchableSelect } from "./calculator-ui.js";
 import { chip, field } from "./ui.js";
 
@@ -185,20 +185,16 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
     const stopMasks = [...new Set(model.states.filter((s, i) => band.actions[i] === "black").map((s) => s.mask))];
     const mask = completed(pair);
     title.textContent = "서큘레이터로 수치 맞추기";
-    const expected = getAbilityChaosStageUses(model, mask);
-    if (expected !== null) {
-      const average = expected.toLocaleString("ko-KR", { maximumFractionDigits: 1 });
-      const limit = remaining.toLocaleString("ko-KR");
-      const estimate = metric("이 단계 평균 서큘레이터 사용량", `${average}개`, `현재 수치 · 보유 한도 ${limit}개 기준`);
-      estimate.dataset.stepperAverage = "";
-      body.append(estimate);
-    }
-    body.append(element("p", "", "서큘레이터 사용 후 새 결과를 적용하고 위에 수치를 입력하세요."));
+    const goals = (m) => bits(m).map((i) => `${pair.names[i]} ${pair.targets[i].minimum}${getAbilityOption(pair.targets[i].type).unit ?? ""}`).join(" + ");
+    const expected = getAbilityChaosStageUnlimitedAverage(model.states, focus);
+    const average = Number.isFinite(expected) ? `${expected.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개` : "도달 불가";
+    const estimate = metric("이 단계 평균 서큘레이터 사용량", average, `${goals(focus)} · 무제한 기준`);
+    estimate.dataset.stepperAverage = "";
+    body.append(estimate, element("p", "", "서큘레이터 사용 후 새 결과를 적용하고 위에 수치를 입력하세요."));
     const list = element("ul", "ability-stepper-conditions");
     const minimal = stopMasks.filter((m) => !stopMasks.some((other) => other !== m && (m & other) === other));
     if (remaining) for (const m of minimal) {
-      const names = bits(m).map((i) => `${pair.names[i]} ${pair.targets[i].minimum}${getAbilityOption(pair.targets[i].type).unit ?? ""}`);
-      list.append(element("li", "", `${names.join(" + ") || "현재 수치"} → 사용 중단 후 다음 단계`));
+      list.append(element("li", "", `${goals(m) || "현재 수치"} → 사용 중단 후 다음 단계`));
     }
     body.append(list);
     const finishChaos = () => {

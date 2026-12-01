@@ -1,7 +1,7 @@
 import { calculateAbilityEconomicCandidate, calculateAbilityPracticalCandidate, calculateAbilityStationaryPolicy, calculateAbilityUnlimitedCandidate, abilityPhaseMetrics, compareAbilityVectors } from "./ability-economy.js";
 import { abilityResultApplies } from "./ability-result-preference.js";
 export { chooseAbilityEconomicAction } from "./ability-economy.js";
-export { getAbilityChaosStageUses } from "./ability-mixed-circulators.js";
+export { getAbilityChaosStageUnlimitedAverage } from "./ability-mixed-circulators.js";
 import { calculateFlexibleAbilityCandidate } from "./ability-flexible.js";
 export { chooseFlexibleAbilityStart } from "./ability-flexible.js";
 

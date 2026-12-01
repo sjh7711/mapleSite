@@ -1,5 +1,4 @@
 const add = (a, b, p = 1) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => (a[i] ?? 0) + (b[i] ?? 0) * p);
-const CHAOS_USES = 6;
 
 // Chaos replaces the entire tuple, including completed lines. Compare another
 // Chaos use with switching permanently to the reserved Black stock. This is a
@@ -9,7 +8,7 @@ export function chaosBeforeBlack(states, blackValues, count, compare, complete) 
   const actionBands = [{ remaining: 0, actions: states.map(() => "black") }];
   for (let remaining = 1; remaining <= count; remaining++) {
     const rolled = states.reduce((sum, s, i) => add(sum, values[i], s.probability), Array(9).fill(0));
-    rolled[CHAOS_USES]++;
+    rolled[6]++;
     const actions = states.map((s, i) => !complete(s) && compare(rolled, blackValues[i]) < 0 ? "chaos" : "black");
     values = actions.map((action, i) => {
       if (action === "chaos") return rolled;
@@ -24,10 +23,10 @@ export function chaosBeforeBlack(states, blackValues, count, compare, complete) 
   return { stateValues: values, actionBands, count };
 }
 
-export function getAbilityChaosStageUses(model, completedMask) {
-  // In the normal practical policy, states sharing a completion mask have the same cost.
-  const index = model.states.findIndex((state) => state.mask === completedMask);
-  return model.chaos.stateValues[index]?.[CHAOS_USES] ?? null;
+export function getAbilityChaosStageUnlimitedAverage(states, goalMask) {
+  // Each Chaos roll replaces the tuple, so the wait for these goals is geometric.
+  const chance = states.reduce((sum, state) => sum + ((state.mask & goalMask) === goalMask ? state.probability : 0), 0);
+  return chance > 0 ? 1 / chance : Infinity;
 }
 
 export function addPracticalChaosStock(pair, api) {
