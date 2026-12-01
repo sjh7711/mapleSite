@@ -44,6 +44,7 @@ import { abilityRouteBreakdownForChance, abilityRouteFinishCostForChance } from 
 import { abilityPracticalGuide } from "../shared/ability-practical-guide.js";
 
 const STORAGE_KEY = "maplestarforce:ability:v2";
+const MAN_PER_EOK = 10_000;
 const PRACTICAL_ENABLED = import.meta.env.VITE_ABILITY_PRACTICAL_ENABLED === "true";
 let selectedComparison = null, selectedRouteId = "";
 let initialSharedRouteId = getSharedResultView().routeId ?? "";
@@ -667,29 +668,34 @@ function setupCard() {
         }),
       ), useCirculator),
     );
+    const inputs = element("div", "ability-strategy-prices");
+    const honorPrice = numberInput(state.honorPriceMan, (next) => update(() => {
+      state.honorPriceMan = Number.isFinite(Number(next)) ? Math.max(0, Number(next)) : defaults.honorPriceMan;
+    }), { min: 0, step: 1, inputMode: "decimal" });
+    honorPrice.dataset.key = "ability-honor-price";
+    honorPrice.title = "명성치 5,000당 가격";
+    inputs.append(field("명훈 가격 (만 메소)", honorPrice));
+
     if (state.useCirculator) {
       const key = state.useAdvanced ? "advancedCirculatorCount" : "normalCirculatorCount";
       const count = numberInput(state[key], (value) => update(() => {
         state[key] = normalizeCirculatorCount(value);
       }), { min: 0, max: 9999, step: 1, inputMode: "numeric" });
       count.dataset.key = "ability-circulator-count";
-      strategyOptions.append(field(state.useAdvanced ? "심서큘 보유량" : "서큘 보유량", count));
+      if (state.useAdvanced) count.title = "심서큘 보유량";
+      inputs.append(field("서큘 보유량", count));
     }
-    const honorPrice = numberInput(state.honorPriceMan, (next) => update(() => {
-      state.honorPriceMan = Number.isFinite(Number(next)) ? Math.max(0, Number(next)) : defaults.honorPriceMan;
-    }), { min: 0, step: 1, inputMode: "decimal" });
-    honorPrice.dataset.key = "ability-honor-price";
-    const priceSection = element("div", "ability-honor-price");
-    priceSection.append(field("명성치 5,000당 가격 (만 메소)", honorPrice));
+
     if (state.useAdvanced && state.useCirculator) {
-      const abyssPrice = numberInput(state.abyssPriceEok, (next) => update(() => {
-        state.abyssPriceEok = Number.isFinite(Number(next)) ? Math.max(0, Number(next)) : defaults.abyssPriceEok;
-      }), { min: 0, step: 0.1, inputMode: "decimal" });
+      const priceMan = Number((state.abyssPriceEok * MAN_PER_EOK).toFixed(4));
+      const abyssPrice = numberInput(priceMan, (next) => update(() => {
+        state.abyssPriceEok = Number.isFinite(next) ? Math.max(0, next) / MAN_PER_EOK : defaults.abyssPriceEok;
+      }), { min: 0, step: 1, inputMode: "decimal" });
       abyssPrice.dataset.key = "ability-abyss-price";
-      priceSection.append(field("심서큘 1개의 가치 (억 메소)", abyssPrice));
-      priceSection.classList.add("ability-strategy-prices");
+      abyssPrice.title = "심서큘 1개당 가격";
+      inputs.append(field("심서큘 가격 (만 메소)", abyssPrice));
     }
-    strategyOptions.append(priceSection);
+    strategyOptions.append(inputs);
   }
   const resetStrategy = state.method === "optimal" ? resetAction("초기화", () => update(() => {
     for (const key of ["useAdvanced", "useCirculator", "normalCirculatorCount", "advancedCirculatorCount",

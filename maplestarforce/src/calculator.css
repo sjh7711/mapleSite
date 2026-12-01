@@ -357,14 +357,18 @@
   margin-top: 8px;
 }
 
-.page--ability .ability-honor-price {
+.page--ability .ability-strategy-prices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid rgba(148, 163, 184, 0.14);
 }
 
-.page--ability .ability-honor-price .field {
-  max-width: 300px;
+.page--ability .ability-strategy-prices .field {
+  min-width: 0;
 }
 
 .page--ability .ability-target-list {
@@ -5107,7 +5111,6 @@
   white-space: normal;
 }
 
-.page--ability .ability-strategy-prices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .page--ability .ability-route-comparison { min-width: 0; }
 .page--ability .ability-route-comparison .reach-control { margin-top: 0; }
 .page--ability .ability-route-comparison .reach-control__metrics:empty { display: none; }
@@ -5136,7 +5139,6 @@
 .page--ability .ability-abyss-guide .ability-strategy-lock-note,
 .page--ability .ability-abyss-guide__reason p { font-size: .9rem; line-height: 1.6; }
 .page--ability .ability-abyss-guide__reason small { display: block; color: var(--muted); font-size: .84rem; line-height: 1.6; }
-.page--ability .ability-strategy-prices .field { max-width: none; min-width: 0; }
 .page--ability .ability-stepper { display: grid; gap: 14px; min-width: 0; }
 .page--ability .ability-stepper-current { display: grid; gap: 7px; }
 .page--ability .ability-stepper-current__title { font-size: .8rem; }
@@ -5154,5 +5156,4 @@
 @media (max-width: 420px) {
  .page--ability .ability-stepper-row { grid-template-columns: 19px minmax(0, 1fr) 65px; }
  .page--ability .ability-stepper-lock { grid-column: 2 / 4; }
- .page--ability .ability-strategy-prices .field > span { min-height: 2.8em; }
 }
