@@ -268,6 +268,16 @@
   font-weight: 600;
 }
 
+.page--ability .chips.ability-reset-toggles {
+  flex-wrap: nowrap;
+}
+
+.page--ability .ability-reset-toggles > .chip {
+  min-width: 0;
+  white-space: normal;
+  word-break: keep-all;
+}
+
 .page--ability .ability-reset-options {
   margin-top: 12px;
   padding-top: 12px;

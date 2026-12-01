@@ -31,7 +31,7 @@ test("어빌리티 화면은 통합 블랙·카오스 방식과 잠금·반값·
   assert.match(source, /\["honor", "advanced"\]\.map\(\(id\)/u);
   assert.match(source, /selectMethod\(isOptimal \? "optimal" : id, id\)/u);
   assert.match(source, /toggleChip\("최적 전략 사용", isOptimal, \(\) => selectMethod\(isOptimal \? family : "optimal", family\)/u);
-  assert.match(source, /options\.append\(chipRow\(useOptimal, useCirculator\)\)/u);
+  assert.match(source, /const toggleRow = chipRow\(useOptimal, useCirculator\)/u);
   assert.doesNotMatch(source, /"고급 재설정 사용"/u);
   assert.match(core, /label: "일반 재설정"/u);
   assert.match(core, /label: "블서큘\(카서큘\)"/u);

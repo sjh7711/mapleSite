@@ -649,7 +649,9 @@ function setupCard() {
     else selectMethod(state.method === circulatorMethod ? family : circulatorMethod, family);
   }, false, { key: "ability-use-circulator" });
   const options = element("div", isOptimal ? "ability-strategy-options" : "ability-reset-options");
-  options.append(chipRow(useOptimal, useCirculator));
+  const toggleRow = chipRow(useOptimal, useCirculator);
+  toggleRow.classList.add("ability-reset-toggles");
+  options.append(toggleRow);
 
   if (isOptimal) {
     const inputs = element("div", "ability-strategy-prices");
