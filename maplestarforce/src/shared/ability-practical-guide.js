@@ -2,6 +2,18 @@ import { ABILITY_GRADES, getAbilityOption, chooseAbilityEconomicAction, getAbili
 import { element, metric, searchableSelect } from "./calculator-ui.js";
 import { chip, field } from "./ui.js";
 
+function chaosStageGoals(pair, mask) {
+  return pair.targets.flatMap((target, i) => mask & (1 << i)
+    ? [`${pair.names[i]} ${target.minimum}${getAbilityOption(target.type).unit ?? ""}`] : []).join(" + ");
+}
+
+export function abilityChaosStageAverageMetric(pair) {
+  const focus = pair.practical.focusMask;
+  const expected = getAbilityChaosStageUnlimitedAverage(pair.full.states, focus);
+  const average = Number.isFinite(expected) ? `${expected.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개` : "도달 불가";
+  return metric("서큘레이터 단계 평균 사용량", average, `${chaosStageGoals(pair, focus)} · 무제한 기준`);
+}
+
 // Only milestone state is entered. The priced practical policy, including its
 // fixed result ranking and inventory cap, comes from the calculation worker.
 export function abilityPracticalGuide(guide, heading, renderValueGuide) {
@@ -185,16 +197,13 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
     const stopMasks = [...new Set(model.states.filter((s, i) => band.actions[i] === "black").map((s) => s.mask))];
     const mask = completed(pair);
     title.textContent = "서큘레이터로 수치 맞추기";
-    const goals = (m) => bits(m).map((i) => `${pair.names[i]} ${pair.targets[i].minimum}${getAbilityOption(pair.targets[i].type).unit ?? ""}`).join(" + ");
-    const expected = getAbilityChaosStageUnlimitedAverage(model.states, focus);
-    const average = Number.isFinite(expected) ? `${expected.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개` : "도달 불가";
-    const estimate = metric("이 단계 평균 서큘레이터 사용량", average, `${goals(focus)} · 무제한 기준`);
+    const estimate = abilityChaosStageAverageMetric(pair);
     estimate.dataset.stepperAverage = "";
     body.append(estimate, element("p", "", "서큘레이터 사용 후 새 결과를 적용하고 위에 수치를 입력하세요."));
     const list = element("ul", "ability-stepper-conditions");
     const minimal = stopMasks.filter((m) => !stopMasks.some((other) => other !== m && (m & other) === other));
     if (remaining) for (const m of minimal) {
-      list.append(element("li", "", `${goals(m) || "현재 수치"} → 사용 중단 후 다음 단계`));
+      list.append(element("li", "", `${chaosStageGoals(pair, m) || "현재 수치"} → 사용 중단 후 다음 단계`));
     }
     body.append(list);
     const finishChaos = () => {
