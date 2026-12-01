@@ -682,8 +682,7 @@ function setupCard() {
         state[key] = normalizeCirculatorCount(value);
       }), { min: 0, max: 9999, step: 1, inputMode: "numeric" });
       count.dataset.key = "ability-circulator-count";
-      if (state.useAdvanced) count.title = "심서큘 보유량";
-      inputs.append(field("서큘 보유량", count));
+      inputs.append(field(state.useAdvanced ? "심서큘 보유량" : "서큘 보유량", count));
     }
 
     if (state.useAdvanced && state.useCirculator) {

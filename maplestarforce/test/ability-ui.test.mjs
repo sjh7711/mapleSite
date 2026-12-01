@@ -61,7 +61,7 @@ test("최적 전략은 재설정 방식별 보유량과 무제한 평균을 따�
   assert.match(core, /honor → value-only → honor/u);
   assert.match(source, /toggleChip\("서큘레이터 사용", state\.useCirculator/u);
   assert.doesNotMatch(source, /"미서큘 허용"|"블서큘 허용"|"카서큘 허용"|"심서큘 허용"|ability-strategy-stock/u);
-  assert.match(source, /field\("명훈 가격 \(만 메소\)"[\s\S]*field\("서큘 보유량"[\s\S]*field\("심서큘 가격 \(만 메소\)"/u);
+  assert.match(source, /field\("명훈 가격 \(만 메소\)"[\s\S]*field\(state\.useAdvanced \? "심서큘 보유량" : "서큘 보유량"[\s\S]*field\("심서큘 가격 \(만 메소\)"/u);
   assert.match(css, /\.ability-strategy-prices \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/u);
   assert.match(source, /includePractical: true/u);
   assert.match(worker, /unlimitedCirculators: true/u);
