@@ -1,6 +1,6 @@
 import { ABILITY_GRADES, getAbilityOption, chooseAbilityEconomicAction } from "maple-core/ability";
 import { element, searchableSelect } from "./calculator-ui.js";
-import { chip, numberInput, field } from "./ui.js";
+import { chip, field } from "./ui.js";
 
 // Only milestone state is entered. The priced practical policy, including its
 // fixed result ranking and inventory cap, comes from the calculation worker.
@@ -22,11 +22,9 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
     heading.classList.add("ability-stepper-heading");
     root.append(heading);
   }
-  if (guide.mixed) root.append(element("small", "ability-stepper-hint",
-    `블서큘 ${guide.blackCount}개 + 카서큘 ${guide.chaosCount}개 · 합계 ${guide.count}개`));
   root.append(nav, body, message);
   const method = guide.method === "advanced" ? "고급 재설정" : "명성치 재설정";
-  const item = guide.itemMethod === "abyss" ? "심서큘" : "블서큘";
+  const item = guide.itemMethod === "abyss" ? "심서큘" : "서큘레이터";
   const bits = (mask) => [0, 1, 2].filter((i) => mask & (1 << i));
   const goalIndex = (target) => guide.targets.findIndex((g) => g.type === target.type);
   const unit = (i) => guide.units[i];
@@ -181,32 +179,27 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
   function chaosStep(pair) {
     const f = frame(), focus = pair.practical.focusMask;
     const model = f.firstAvailable ? pair.full : Object.values(pair.models)[0];
-    const remaining = f.exhausted ? 0 : f.chaosRemaining ?? pair.chaosCount;
+    const remaining = pair.chaosCount;
     const bands = model.chaos.actionBands;
     const band = bands.findLast((b) => b.remaining <= remaining);
     const stopMasks = [...new Set(model.states.filter((s, i) => band.actions[i] === "black").map((s) => s.mask))];
     const mask = completed(pair);
-    title.textContent = "카서큘로 수치 맞추기";
-    body.append(element("p", "", `최대 ${pair.chaosCount}개까지 사용하세요. 수치가 낮아져도 새 결과가 적용됩니다.`));
-    // Only policies whose stop condition changes with stock need another input.
-    if (bands.filter((b) => b.remaining > 0).length > 1) body.append(field("남은 카서큘", numberInput(remaining, (v) => {
-      f.chaosRemaining = Math.min(pair.chaosCount, Math.max(0, Math.floor(Number(v) || 0)));
-      f.exhausted = f.chaosRemaining === 0; invalidate();
-    }, { min: 0, max: pair.chaosCount, inputMode: "numeric" })));
+    title.textContent = "서큘레이터로 수치 맞추기";
+    body.append(element("p", "", "서큘레이터 사용 후 새 결과를 적용하고 위에 수치를 입력하세요."));
     const list = element("ul", "ability-stepper-conditions");
     const minimal = stopMasks.filter((m) => !stopMasks.some((other) => other !== m && (m & other) === other));
     if (remaining) for (const m of minimal) {
       const names = bits(m).map((i) => `${pair.names[i]} ${pair.targets[i].minimum}${getAbilityOption(pair.targets[i].type).unit ?? ""}`);
-      list.append(element("li", "", `${names.join(" + ") || "현재 수치"} → 카서큘 중단 후 다음 단계`));
+      list.append(element("li", "", `${names.join(" + ") || "현재 수치"} → 사용 중단 후 다음 단계`));
     }
     body.append(list);
-    const exhausted = chip(`카서큘 ${pair.chaosCount}개를 모두 사용했어요`, Boolean(f.exhausted), () => { f.exhausted = !f.exhausted; invalidate(); });
-    exhausted.dataset.stepperExhausted = ""; body.append(exhausted);
-    if (!remaining || stopMasks.includes(mask)) {
-      const state = { ...structuredClone(f), exhausted: false };
-      nextState = (mask & focus) === focus || !pair.blackCount ? toFinish(state, pair) : { ...state, kind: "roll" };
-    }
-    message.textContent = "중단 조건이 되거나 모두 사용했다면 위 수치를 수정하고 > 버튼을 누르세요.";
+    const finishChaos = () => {
+      const state = structuredClone(f);
+      return (mask & focus) === focus || !pair.blackCount ? toFinish(state, pair) : { ...state, kind: "roll" };
+    };
+    body.append(exhaustionButton(() => move(finishChaos())));
+    if (stopMasks.includes(mask)) nextState = finishChaos();
+    message.textContent = "위에 현재 수치를 입력하세요. 중단 조건에 도달하면 > 버튼을 누르세요.";
   }
   function rollStep(pair) {
     const f = frame();
@@ -225,10 +218,9 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
       tbody.append(row);
     });
     table.append(tbody); body.append(table);
-    const exhausted = chip(`${count}개를 모두 사용했어요`, Boolean(f.exhausted), () => { f.exhausted = !f.exhausted; invalidate(); });
-    exhausted.dataset.stepperExhausted = ""; body.append(exhausted);
-    if ((completed(pair) & focus) === focus || f.exhausted) nextState = toFinish(structuredClone(f), pair);
-    message.textContent = "사용을 마쳤을 때 위 3줄을 현재 수치로 바꾸고 > 버튼을 누르세요.";
+    body.append(exhaustionButton(() => move(toFinish(structuredClone(f), pair))));
+    if ((completed(pair) & focus) === focus) nextState = toFinish(structuredClone(f), pair);
+    message.textContent = "위에 현재 수치를 입력하세요. 수치 목표에 도달하면 > 버튼을 누르세요.";
   }
   function honorStep(pair) {
     const f = frame(), mask = completed(pair), rule = pair.continuations[f.initialMask].lockRules.find((r) => r.lockedMask === f.kept);
@@ -251,16 +243,27 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
     if (matched && matched.keepMask !== f.kept) nextState = { ...structuredClone(f), kept: matched.keepMask, locked: globalMask(pair, matched.keepMask) };
     message.textContent = "다음 목표가 나오면 위 수치를 바꾸고 > 버튼을 누르세요.";
   }
+  function exhaustionButton(onClick) {
+    const button = chip("서큘레이터를 모두 사용했어요", false, onClick);
+    button.removeAttribute("aria-pressed");
+    button.dataset.stepperExhausted = "";
+    return button;
+  }
+
   function referenceStep(pair) {
     const f = frame(), firstType = f.slots[0].type ?? guide.targets[f.slots[0].goal]?.type ?? "";
     const entry = pair.firstOptions.find((o) => o.type === firstType);
     const values = [f.slots[0].value, ...pair.targets.slice(1).map((t) => slotFor(goalIndex(t))?.value)];
     const choice = entry && chooseAbilityEconomicAction(pair, firstType, values, f.remaining);
+    const exhausted = exhaustionButton(() => move(toFinish(structuredClone(f), pair)));
     title.textContent = "현재 옵션 확인";
-    if (!choice) { body.append(element("p", "", "위 현재 어빌리티에서 첫 줄 옵션과 수치를 선택하세요.")); return; }
+    if (!choice) {
+      body.append(element("p", "", "위 현재 어빌리티에서 첫 줄 옵션과 수치를 선택하세요."), exhausted);
+      return;
+    }
     if (choice.action === "direct") {
-      title.textContent = choice.mask === 7 ? "목표 완성" : "명성치로 마무리";
-      body.append(element("p", "", choice.mask === 7 ? "세 줄의 목표 수치가 완성되었습니다." : "완성한 옵션을 유지하고 명성치로 남은 목표를 맞추세요."));
+      title.textContent = choice.mask === 7 ? "목표 완성" : `${method}으로 마무리`;
+      body.append(element("p", "", choice.mask === 7 ? "세 줄의 목표 수치가 완성되었습니다." : `완성한 옵션을 유지하고 ${method}으로 남은 목표를 맞추세요.`));
       nextState = toFinish(structuredClone(f), pair);
       return;
     }
@@ -274,6 +277,10 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
       return;
     }
     title.textContent = `${item}로 수치 맞추기`;
+    if (guide.itemMethod === "chaos") {
+      body.append(element("p", "", "서큘레이터를 사용한 뒤 새 결과를 적용하고 위에 새 수치를 입력하세요."), exhausted);
+      return;
+    }
     if (!guide.unlimited) body.append(element("p", "", `남은 ${f.remaining}개 안에서 사용하세요. 아래에서 기존 결과와 새 결과를 비교할 수 있습니다.`));
     const same = firstType === pair.targets[0].type, model = choice.model;
     body.append(renderValueGuide({ ...model, itemMethod: guide.itemMethod, compact: true, initialValues: [...values],
@@ -288,9 +295,7 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
         move(state);
       },
     }));
-    const exhausted = chip("남은 심서큘을 모두 사용했어요", false, () => move({ ...structuredClone(f), remaining: 0 }));
-    exhausted.removeAttribute("aria-pressed"); exhausted.dataset.stepperExhausted = "";
-    if (!guide.unlimited) body.append(exhausted);
+    body.append(exhausted);
     message.textContent = "사용을 마쳤다면 위 3줄을 실제 수치로 수정하세요.";
   }
   function paint() {

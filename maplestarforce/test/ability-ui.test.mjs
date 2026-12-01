@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { matchesKoreanInitials } from "../src/shared/searchable-select.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -42,7 +43,7 @@ test("어빌리티 화면은 통합 블랙·카오스 방식과 잠금·반값·
   assert.match(source, /목표 도달 확률/u);
 });
 
-test("최적 전략은 허용할 서큘레이터를 따로 고르고 추천 순서와 기대 사용량을 보여준다", async () => {
+test("최적 전략은 재설정 방식별 보유량과 무제한 평균을 따로 계산한다", async () => {
   const [source, worker, core, css] = await Promise.all([
     read("../src/pages/ability.js"),
     read("../src/workers/ability-optimal.worker.js"),
@@ -58,19 +59,31 @@ test("최적 전략은 허용할 서큘레이터를 따로 고르고 추천 순�
   assert.match(core, /6개 이하의 순열/u);
   assert.match(core, /const STRATEGY_EXPECTED_CACHE = new Map/u);
   assert.match(core, /honor → value-only → honor/u);
-  assert.match(source, /"미서큘 허용"/u);
-  assert.match(source, /"블서큘\(카서큘\) 허용"/u);
-  assert.match(source, /"미서큘 보유량"/u);
-  assert.match(source, /"블서큘\(카서큘\) 보유량"/u);
-  assert.match(source, /miracleCount: state\.miracleCount/u);
-  assert.match(source, /미서큘 성공 시/u);
-  assert.match(source, /미서큘 소진 시/u);
+  assert.match(source, /toggleChip\("서큘레이터 사용", state\.useCirculator/u);
+  assert.doesNotMatch(source, /"미서큘 허용"|"블서큘 허용"|"카서큘 허용"|"심서큘 허용"|ability-strategy-stock/u);
+  assert.match(source, /"심서큘 보유량" : "서큘 보유량"/u);
+  assert.match(source, /includePractical: true/u);
+  assert.match(worker, /unlimitedCirculators: true/u);
+  assert.match(source, /allowMiracle: false,[\s\S]*?allowChaos: state\.useCirculator && !state\.useAdvanced,[\s\S]*?allowAbyss: state\.useCirculator && state\.useAdvanced/u);
   assert.match(source, /추천 전략 평균 비용/u);
   assert.match(source, /추천 진행 순서/u);
   assert.doesNotMatch(source, /"진행 순서"/u);
   assert.match(source, /자동 잠금/u);
   assert.match(css, /\.page--ability \.ability-strategy-options/u);
   assert.match(css, /\.page--ability \.ability-strategy-step/u);
+});
+
+test("직업 초성 검색과 수량 없이 서큘레이터 사용을 마치는 안내", async () => {
+  assert.ok(matchesKoreanInitials("나이트로드", "ㄴㅇㅌㄹㄷ"));
+  assert.ok(matchesKoreanInitials("나이트로드", "ᄅᄃ"));
+  assert.ok(matchesKoreanInitials("데몬 어벤져", "ㄷㅁ ㅇㅂㅈ"));
+  assert.ok(!matchesKoreanInitials("나이트워커", "ㄴㅇㅌㄹ"));
+  assert.ok(!matchesKoreanInitials("나이트로드", "로드"));
+  assert.match(await read("../src/pages/ability.js"), /ariaLabel: "직업 선택"[\s\S]*?matchInitials: true/u);
+  const guide = await read("../src/shared/ability-practical-guide.js");
+  assert.doesNotMatch(guide, /field\("남은 카서큘"|개를 모두 사용했어요/u);
+  assert.match(guide, /chip\("서큘레이터를 모두 사용했어요", false, onClick\)/u);
+  assert.match(guide, /exhaustionButton\(\(\) => move\(toFinish\(structuredClone\(f\), pair\)\)\)/u);
 });
 
 test("어빌리티 목표 선택지는 지정한 인기 순서를 적용한다", async () => {

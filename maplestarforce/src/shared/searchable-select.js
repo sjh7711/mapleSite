@@ -11,6 +11,17 @@ let openedSelect = null;
 
 const text = (value) => String(value ?? "");
 const searchText = (value) => text(value).normalize("NFKC").toLocaleLowerCase("ko-KR");
+const initials = "ᄀᄁᄂᄃᄄᄅᄆᄇᄈᄉᄊᄋᄌᄍᄎᄏᄐᄑᄒ";
+
+export function matchesKoreanInitials(value, query) {
+  const needle = searchText(query).replace(/\s+/gu, "");
+  if (!needle || ![...needle].every((letter) => initials.includes(letter))) return false;
+  const indexed = [...searchText(value).replace(/\s+/gu, "")].map((letter) => {
+    const syllable = letter.codePointAt(0) - 0xac00;
+    return syllable >= 0 && syllable < 11172 ? initials[Math.floor(syllable / 588)] : letter;
+  }).join("");
+  return indexed.includes(needle);
+}
 
 function normalizeOptions(options) {
   return (Array.isArray(options) ? options : [])
@@ -42,6 +53,7 @@ export function searchableSelect(options, value, onChange, {
   placeholder = "검색 또는 선택",
   emptyText = "검색 결과 없음",
   filterOptions,
+  matchInitials = false,
   anchorValue,
   columns = 0,
   optionState,
@@ -118,7 +130,8 @@ export function searchableSelect(options, value, onChange, {
       option.label,
       option.group,
       option.searchText,
-    ].some((candidate) => searchText(candidate).includes(needle)));
+    ].some((candidate) => searchText(candidate).includes(needle))
+      || (matchInitials && matchesKoreanInitials(option.label, query)));
   };
 
   const matchingOptions = () => {
@@ -295,6 +308,7 @@ export function searchableSelect(options, value, onChange, {
     setOpen(true);
   });
   input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (!open) openFullList();

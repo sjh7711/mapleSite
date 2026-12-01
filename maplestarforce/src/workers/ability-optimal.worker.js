@@ -5,6 +5,12 @@ self.onmessage = ({ data }) => {
   const { requestId, key, options } = data ?? {};
   try {
     const result = calculateAbilityOptimalStrategy(options);
+    if (!result.error && (options.allowChaos || options.allowAbyss)) {
+      const reference = calculateAbilityOptimalStrategy({
+        ...options, unlimitedCirculators: true, includePractical: false, includeRouteComparison: false,
+      });
+      result.unlimitedCirculatorUses = reference.expectedCirculators[options.useAdvanced ? "abyss" : "chaos"] ?? 0;
+    }
     for (const [index, route] of (result.routeComparison?.routes ?? []).entries()) {
       route.result.reach = calculateAbilityRouteReach(route.result, options, { seed: 0x20260920 + index });
     }
