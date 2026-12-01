@@ -597,7 +597,7 @@ function jobPresetPanel() {
   return panel;
 }
 
-function normalizeMethodTargets(previousMethod) {
+function normalizeMethodTargets() {
   const method = probabilityMethod();
   pendingPresetPlacement = "";
   state.presetMode = "";
@@ -621,53 +621,51 @@ function normalizeMethodTargets(previousMethod) {
 }
 
 function setupCard() {
-  const parentMethod = state.method === "black" ? "honor" : state.method === "abyss" ? "advanced" : state.method;
-  function selectMethod(method) {
-    if (state.method === method) return;
+  const isOptimal = state.method === "optimal";
+  const family = ["advanced", "abyss"].includes(probabilityMethod()) ? "advanced" : "honor";
+  function selectMethod(method, resetFamily) {
+    if (state.method === method && family === resetFamily) return;
     update(() => {
-      const previousMethod = probabilityMethod();
-      if (method === "optimal" && parentMethod === "advanced") state.useAdvanced = true;
       state.method = method;
-      normalizeMethodTargets(previousMethod);
+      state.useAdvanced = resetFamily === "advanced";
+      normalizeMethodTargets();
     });
   }
-  const methodButtons = Object.values(ABILITY_RESET_METHODS)
-    .filter((method) => ["optimal", "honor", "advanced"].includes(method.id))
-    .map((method) => {
-      const button = chip(method.label, parentMethod === method.id, () => selectMethod(method.id));
-      button.dataset.key = `ability-method-${method.id}`;
-      return button;
+
+  const methods = element("div", "ability-reset-methods");
+  methods.setAttribute("role", "group");
+  methods.setAttribute("aria-label", "재설정 방식");
+  for (const id of ["honor", "advanced"]) {
+    const method = ABILITY_RESET_METHODS[id];
+    const optimal = isOptimal && family === id;
+    const group = element("div", "ability-reset-method");
+    const select = chip(method.label, family === id, () => selectMethod(id, id), false, {
+      key: `ability-method-${id}`,
     });
+    const strategy = toggleChip("최적 전략 사용", optimal, () => selectMethod(optimal ? id : "optimal", id), false, {
+      key: `ability-optimal-${id}`,
+    });
+    strategy.setAttribute("aria-label", `${method.label} 최적 전략 사용`);
+    group.append(select, strategy);
+    methods.append(group);
+  }
+
   let circulatorMethods = null;
-  if (["honor", "advanced"].includes(parentMethod)) {
-    const method = parentMethod === "honor" ? "black" : "abyss";
+  if (!isOptimal) {
+    const method = family === "honor" ? "black" : "abyss";
     const button = chip("서큘레이터 사용", state.method === method,
-      () => selectMethod(state.method === method ? parentMethod : method));
+      () => selectMethod(state.method === method ? family : method, family));
     button.dataset.key = `ability-method-${method}`;
     circulatorMethods = element("div", "ability-circulator-methods");
     circulatorMethods.append(chipRow(button));
   }
-  const strategyOptions = state.method === "optimal"
-    ? element(
-      "div",
-      "ability-strategy-options",
-    )
-    : null;
+  const strategyOptions = isOptimal ? element("div", "ability-strategy-options") : null;
   if (strategyOptions) {
     const useCirculator = toggleChip("서큘레이터 사용", state.useCirculator, () => update(() => {
       state.useCirculator = !state.useCirculator;
     }));
     useCirculator.dataset.key = "ability-use-circulator";
-    strategyOptions.append(
-      chipRow(toggleChip(
-        "고급 재설정 사용",
-        state.useAdvanced,
-        () => update(() => {
-          state.useAdvanced = !state.useAdvanced;
-          pendingPresetPlacement = "";
-        }),
-      ), useCirculator),
-    );
+    strategyOptions.append(chipRow(useCirculator));
     const inputs = element("div", "ability-strategy-prices");
     const honorPrice = numberInput(state.honorPriceMan, (next) => update(() => {
       state.honorPriceMan = Number.isFinite(Number(next)) ? Math.max(0, Number(next)) : defaults.honorPriceMan;
@@ -696,8 +694,8 @@ function setupCard() {
     }
     strategyOptions.append(inputs);
   }
-  const resetStrategy = state.method === "optimal" ? resetAction("초기화", () => update(() => {
-    for (const key of ["useAdvanced", "useCirculator", "normalCirculatorCount", "advancedCirculatorCount",
+  const resetStrategy = isOptimal ? resetAction("초기화", () => update(() => {
+    for (const key of ["useCirculator", "normalCirculatorCount", "advancedCirculatorCount",
       "honorPriceMan", "abyssPriceEok"]) {
       state[key] = defaults[key];
     }
@@ -708,7 +706,7 @@ function setupCard() {
   const section = cardWithHead(
     "재설정 방식",
     resetStrategy,
-    chipRow(...methodButtons),
+    methods,
     circulatorMethods,
     strategyOptions,
   );

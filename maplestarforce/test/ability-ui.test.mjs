@@ -28,8 +28,10 @@ test("어빌리티 화면은 통합 블랙·카오스 방식과 잠금·반값·
     read("../../maple-core/src/ability.js"),
   ]);
 
-  assert.match(source, /Object\.values\(ABILITY_RESET_METHODS\)/u);
-  assert.match(source, /\.filter\(\(method\) => \["optimal", "honor", "advanced"\]\.includes\(method\.id\)\)/u);
+  assert.match(source, /for \(const id of \["honor", "advanced"\]\)/u);
+  assert.match(source, /toggleChip\("최적 전략 사용", optimal, \(\) => selectMethod\(optimal \? id : "optimal", id\)/u);
+  assert.match(source, /group\.append\(select, strategy\)/u);
+  assert.doesNotMatch(source, /"고급 재설정 사용"/u);
   assert.match(core, /label: "일반 재설정"/u);
   assert.match(core, /label: "블서큘\(카서큘\)"/u);
   assert.doesNotMatch(source, /서큘레이터 1개 \(억 메소\)/u);

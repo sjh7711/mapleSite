@@ -268,8 +268,22 @@
   font-weight: 600;
 }
 
-.page--ability .ability-setup-card .chips + .settings {
-  margin-top: 14px;
+.page--ability .ability-reset-methods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: max-content;
+  max-width: 100%;
+  gap: 8px;
+}
+
+.page--ability .ability-reset-method {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.page--ability .ability-reset-method > .chip {
+  white-space: normal;
 }
 
 .page--ability .ability-circulator-methods {
