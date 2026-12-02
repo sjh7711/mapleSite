@@ -96,12 +96,6 @@ const EMPTY_TARGETS_REVISION = 1;
 const STATS = ["STR", "DEX", "INT", "LUK"];
 const MAX_SAVED_TARGET_PRESETS = 20;
 
-function formatPotentialResetMeso(value, methodInfo) {
-  return methodInfo.usesMeso
-    ? formatMeso(value)
-    : formatMesoPreciseMan(value);
-}
-
 function safeLoad(key, fallback) {
   try {
     return { ...fallback, ...JSON.parse(calculatorStorage.getItem(key)) };
@@ -841,16 +835,14 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         : `${activeResetMethod().label}으로 더 높은 등급에 올릴 수 없습니다.`;
     }
 
+    const methodInfo = activeResetMethod();
     let resetCost = null;
-    try {
-      resetCost = getPotentialResetCost(
-        state.itemLevel,
-        state.grade,
-        system,
-        state.resetMethod,
-      );
-    } catch {
-      // 입력 중 범위를 벗어난 순간에는 표지만 유지한다.
+    if (methodInfo.usesMeso) {
+      try {
+        resetCost = getPotentialResetCost(state.itemLevel, state.grade, system, state.resetMethod);
+      } catch {
+        // 입력 중 범위를 벗어난 순간에는 표지만 유지한다.
+      }
     }
     const section = card(
       "장비/등급",
@@ -862,16 +854,10 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       calculationModeGroup,
     );
     if (resetCost !== null) {
-      const methodInfo = activeResetMethod();
       calculationModeGroup.after(potentialResetCostPanel([{
         label: system === "regular" ? "윗잠" : "아랫잠",
         cost: resetCost,
-      }], {
-        title: methodInfo.usesMeso
-          ? "1회 메소 재설정"
-          : "1회 큐브 사용 메소",
-        formatCost: (cost) => formatPotentialResetMeso(cost, methodInfo),
-      }));
+      }]));
     }
     return section;
   }
@@ -1280,12 +1266,12 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function savedExpectationText(expectation, method) {
     if (expectation?.expectedResetsRange) {
-      const cost = expectation.expectedCostRange
-        ? ` · ${formatRange(expectation.expectedCostRange.map((value) => value ?? Infinity), (value) => formatPotentialResetMeso(value, method))}`
+      const cost = method.usesMeso && expectation.expectedCostRange
+        ? ` · ${formatRange(expectation.expectedCostRange.map((value) => value ?? Infinity), formatMeso)}`
         : "";
       return `저장 당시 평균 큐브 · ${formatRange(expectation.expectedResetsRange.map((value) => value ?? Infinity), formatAttempts)}${cost}`;
     }
-    if (Number.isFinite(expectation?.expectedCost)) {
+    if (method.usesMeso && Number.isFinite(expectation?.expectedCost)) {
       return `저장 당시 기댓값 · ${formatMeso(expectation.expectedCost)}`;
     }
     if (Number.isFinite(expectation?.expectedResets)) {
@@ -1520,10 +1506,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       metric(`평균 ${label} 사용량`, averageCubeCount),
       metric(`${label} 1개 적정가`, price),
     ));
-    if (reachable) {
-      section.append(resultLine("1회 성공 확률", formatOneResetProbability(prime.probability)));
-      if (Number.isFinite(prime.expectedCost)) section.append(resultLine("평균 큐브 사용 메소", formatMesoPreciseMan(prime.expectedCost)));
-    }
     section.append(resultLine("메소 재설정 평균 비용", Number.isFinite(meso.expectedCost)
       ? formatMeso(meso.expectedCost) : "도달 불가"));
     if (equivalentTargetSets) {
@@ -1551,7 +1533,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     section.append(
       successConditions(successSets, profile, { fixedFirstOption: state.primeFirstOption, ignoreFirstLine }),
       resultLine("장비", equipment),
-      note("큐브 사용 메소는 장비 레벨별 기존 큐브 비용식으로 추정합니다.", "fine-print"),
     );
     section.append(note(basis === "options"
       ? "메소 재설정도 현재 첫 줄과 같은 옵션·수치 이상, 그리고 아래 두 줄 목표를 기준으로 비교합니다."
@@ -1679,7 +1660,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     let costLabel = null;
     let costValue = null;
     const metricItems = [attemptsMetric];
-    if (result.resetCost !== null) {
+    if (methodInfo.usesMeso && result.resetCost !== null) {
       const costMetric = metric("목표 도달 비용", "-");
       costLabel = costMetric.querySelector("span");
       costValue = costMetric.querySelector("strong");
@@ -1697,9 +1678,9 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       attemptsLabel.textContent = `${chanceLabel} ${methodInfo.usesMeso ? "재설정" : "큐브"}`;
       attemptsValue.textContent = formatRange(counts, formatAttempts);
       if (costLabel && costValue) {
-        costLabel.textContent = `${chanceLabel} ${methodInfo.usesMeso ? "비용" : "큐브 사용 메소"}`;
+        costLabel.textContent = `${chanceLabel} 비용`;
         costValue.textContent = formatRange(counts, (count) => Number.isFinite(count)
-          ? formatPotentialResetMeso(count * result.resetCost, methodInfo) : "도달 불가");
+          ? formatMeso(count * result.resetCost) : "도달 불가");
       }
     };
     const control = createReachChanceControl({
@@ -1709,7 +1690,9 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       average: state.targetChanceAverage,
       averageValue: averageChance,
       averagePlaceholder: "범위",
-      resetTitle: "실제 평균 횟수·비용으로 봅니다. 확률은 평균 비용 이내의 성공 확률입니다.",
+      resetTitle: methodInfo.usesMeso
+        ? "실제 평균 횟수·비용으로 봅니다. 확률은 평균 비용 이내의 성공 확률입니다."
+        : "평균 큐브 사용 횟수 기준으로 봅니다.",
       rangeKey: "target-chance-range", numberKey: "target-chance-number",
       metrics: metricItems,
       normalize: normalizePotentialTargetChance,
@@ -1720,22 +1703,29 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       },
       onCommit: persist,
     });
-    if (result.dependsOnFirstLine) control.append(note("첫 줄에 따라 평균이 달라 하나의 평균 도달 확률로 표시할 수 없습니다. 확률을 직접 입력하면 해당 확률의 횟수·비용 범위를 확인할 수 있습니다."));
+    if (result.dependsOnFirstLine) control.append(note(
+      methodInfo.usesMeso
+        ? "첫 줄에 따라 평균이 달라 하나의 평균 도달 확률로 표시할 수 없습니다. 확률을 직접 입력하면 횟수·비용 범위를 확인할 수 있습니다."
+        : "첫 줄에 따라 평균 도달 확률이 달라집니다. 확률을 직접 입력하면 큐브 사용 횟수 범위를 확인할 수 있습니다.",
+    ));
     return control;
   }
 
   function rankUpReachChanceSection(plan, methodInfo, onSelectionChange = () => {}) {
     const attemptsMetric = metric("평균 재설정", "-");
-    const costMetric = plan.expectedCost === null ? null : metric("평균 비용", "-");
+    const hasCost = methodInfo.usesMeso && plan.expectedCost !== null;
+    const costMetric = hasCost ? metric("평균 비용", "-") : null;
     const averageChance = calculatePotentialRankUpChanceWithinBudget(plan,
-      plan.expectedCost ?? plan.expectedAttempts, { attempts: plan.expectedCost === null }) * 100;
+      hasCost ? plan.expectedCost : plan.expectedAttempts, { attempts: !hasCost }) * 100;
     return createReachChanceControl({
       id: `${toolId}-rank-up-target-chance-range`,
       value: state.targetChancePercent,
       min: MIN_TARGET_CHANCE, max: MAX_TARGET_CHANCE,
       average: state.targetChanceAverage,
       averageValue: averageChance,
-      resetTitle: "실제 평균 횟수·비용으로 봅니다. 확률은 평균 비용 이내의 성공 확률입니다.",
+      resetTitle: methodInfo.usesMeso
+        ? "실제 평균 횟수·비용으로 봅니다. 확률은 평균 비용 이내의 성공 확률입니다."
+        : "평균 큐브 사용 횟수 기준으로 봅니다.",
       rangeKey: "rank-up-target-chance-range", numberKey: "rank-up-target-chance-number",
       metrics: [attemptsMetric, costMetric],
       normalize: normalizePotentialTargetChance,
@@ -1748,8 +1738,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         attemptsMetric.querySelector("span").textContent = `${label} ${methodInfo.usesMeso ? "재설정" : "큐브"}`;
         attemptsMetric.querySelector("strong").textContent = formatAttempts(reach.attempts);
         if (costMetric) {
-          costMetric.querySelector("span").textContent = `${label} ${methodInfo.usesMeso ? "비용" : "큐브 사용 메소"}`;
-          costMetric.querySelector("strong").textContent = formatPotentialResetMeso(reach.cost, methodInfo);
+          costMetric.querySelector("span").textContent = `${label} 비용`;
+          costMetric.querySelector("strong").textContent = formatMeso(reach.cost);
         }
         onSelectionChange({ chance: value / 100, average, label });
       },
@@ -1780,13 +1770,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
           formatAttempts(plan.expectedAttempts),
         ),
       ];
-      if (plan.expectedCost !== null) {
-        averageMetrics.push(
-          metric(
-            methodInfo.usesMeso ? "평균 총비용" : "평균 큐브 사용 메소",
-            formatPotentialResetMeso(plan.expectedCost, methodInfo),
-          ),
-        );
+      if (methodInfo.usesMeso && plan.expectedCost !== null) {
+        averageMetrics.push(metric("평균 총비용", formatMeso(plan.expectedCost)));
       }
       const stageDetails = details("단계별 기댓값");
       stageDetails.dataset.detailsKey = "rank-up";
@@ -1795,14 +1780,16 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         stageDetails.append(line);
         return { stage, line };
       });
-      const stageNote = note("각 단계에 선택한 확률을 각각 적용합니다. 단계별 비용의 합은 전체 목표 도달 비용과 다를 수 있습니다.");
+      const stageNote = note(methodInfo.usesMeso
+        ? "각 단계에 선택한 확률을 각각 적용합니다. 단계별 비용의 합은 전체 목표 도달 비용과 다를 수 있습니다."
+        : "각 단계에 선택한 확률을 따로 적용합니다.");
       stageDetails.append(stageNote);
       const updateStages = ({ chance, average, label }) => {
         for (const { stage, line } of stageRows) {
           const reach = average ? { attempts: stage.expectedAttempts, cost: stage.expectedCost }
             : calculatePotentialRankUpReachForChance({ stages: [stage] }, chance);
           line.lastElementChild.textContent = [label, formatAttempts(reach.attempts),
-            reach.cost === null ? null : formatPotentialResetMeso(reach.cost, methodInfo),
+            methodInfo.usesMeso && reach.cost !== null ? formatMeso(reach.cost) : null,
           ].filter(Boolean).join(" · ");
         }
         stageNote.hidden = average;
@@ -1828,7 +1815,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         note(
           methodInfo.usesMeso
             ? "각 등급의 현재 천장 진행과 등급별 재설정 비용을 따로 반영한 합산 기댓값입니다."
-            : "각 등급의 현재 천장 진행과 장비 레벨별 큐브 사용 메소를 반영했습니다. 큐브 자체 가치는 포함하지 않습니다.",
+            : "각 등급의 현재 천장 진행을 반영한 합산 기댓값입니다.",
           "fine-print",
         ),
       );
@@ -1883,14 +1870,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       section.append(element("div", "result-empty", error?.message || "계산할 수 없습니다."));
       return section;
     }
-    const oneResetProbability = resultLine(
-      "1회 재설정 확률",
-      result.dependsOnFirstLine
-        ? formatRange(result.probabilityRange, (probability) => formatProbability(probability, 8))
-        : formatOneResetProbability(result.probability),
-      true,
-    );
-    oneResetProbability.classList.add("result__line--probability");
     const methodInfo = activeResetMethod();
     const averageMetrics = [
       metric(
@@ -1900,20 +1879,31 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
           : formatAttempts(result.expectedResets),
       ),
     ];
-    if (result.resetCost !== null) {
+    if (methodInfo.usesMeso && result.resetCost !== null) {
       averageMetrics.push(metric(
-        methodInfo.usesMeso ? "평균 비용" : "평균 큐브 사용 메소",
+        "평균 비용",
         result.dependsOnFirstLine
-          ? formatRange(result.expectedCostRange, (cost) => formatPotentialResetMeso(cost, methodInfo))
-          : formatPotentialResetMeso(result.expectedCost, methodInfo),
+          ? formatRange(result.expectedCostRange, formatMeso)
+          : formatMeso(result.expectedCost),
       ));
     }
     section.append(
       metricGrid(...averageMetrics),
       reachChanceSection(result, methodInfo),
-      oneResetProbability,
+    );
+    if (methodInfo.usesMeso) {
+      const oneResetProbability = resultLine(
+        "1회 재설정 확률",
+        result.dependsOnFirstLine
+          ? formatRange(result.probabilityRange, (probability) => formatProbability(probability, 8))
+          : formatOneResetProbability(result.probability),
+        true,
+      );
+      oneResetProbability.classList.add("result__line--probability");
+      section.append(oneResetProbability);
+    }
+    section.append(
       resultLine("재설정 방식", methodInfo.label),
-      resultLine("성공 판정", `${targetSets.length}개 세트 중 하나`),
       successConditions(activeTargetSets, profile),
       resultLine("장비", equipment),
     );
@@ -1923,14 +1913,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       );
     }
 
-    if (!methodInfo.usesMeso) {
-      section.append(note(
-        methodInfo.revealCostBasis === "standard-cube-assumption"
-          ? "사용 메소는 기존 큐브와 같은 장비 레벨별 비용식으로 추정했습니다. 큐브 자체 가치는 포함하지 않습니다."
-          : "장비 레벨별 큐브 사용 메소를 반영했습니다. 큐브 자체 가치는 포함하지 않습니다.",
-        "fine-print",
-      ));
-    }
     return section;
   }
 
