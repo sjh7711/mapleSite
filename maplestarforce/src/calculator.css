@@ -2139,16 +2139,6 @@
   margin: 8px 0 0;
 }
 
-.page--calculator .result__line--probability {
-  gap: 8px;
-}
-
-.page--calculator .result__line--probability strong {
-  min-width: 0;
-  font-size: 0.9rem;
-  text-align: right;
-}
-
 .page--calculator .success-conditions {
   display: flex;
   flex-direction: column;

@@ -134,7 +134,7 @@ test("윗잠·아랫잠·통합 화면은 같은 재설정 메소 가격 패널�
   assert.match(potentialPage, /potentialResetCostPanel\(\[\{/u);
   assert.match(potentialPage, /system === "regular" \? "윗잠" : "아랫잠"/u);
   assert.doesNotMatch(potentialPage, /"1회 큐브 사용 메소"/u);
-  assert.doesNotMatch(potentialPage, /"평균 큐브 사용 메소"|"성공 판정"|"1회 성공 확률"/u);
+  assert.doesNotMatch(potentialPage, /"평균 큐브 사용 메소"|"성공 판정"|"1회 성공 확률"|"1회 재설정 확률"/u);
   assert.match(potentialPage, /methodInfo\.usesMeso && result\.resetCost !== null/u);
   assert.match(potentialPage, /method\.usesMeso && Number\.isFinite\(expectation\?\.expectedCost\)/u);
   assert.match(combinedPage, /potentialResetCostPanel\(\[/u);

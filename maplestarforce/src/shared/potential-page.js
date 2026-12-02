@@ -59,7 +59,6 @@ import {
   formatAttempts,
   formatMeso,
   formatMesoPreciseMan,
-  formatProbability,
   metric,
   metricGrid,
   searchableSelect,
@@ -1633,19 +1632,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     });
   }
 
-  function formatOneResetProbability(probability) {
-    if (!Number.isFinite(probability) || probability <= 0) {
-      return "1 / ∞ · 0%";
-    }
-    const odds = (1 / probability).toLocaleString("ko-KR", {
-      maximumFractionDigits: 2,
-    });
-    const percentage = probability * 100 < 0.00000001
-      ? "<0.00000001%"
-      : formatProbability(probability, 8);
-    return `1 / ${odds} · ${percentage}`;
-  }
-
   function formatRange(values, format) {
     const min = Math.min(...values);
     const max = Math.max(...values);
@@ -1890,20 +1876,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     section.append(
       metricGrid(...averageMetrics),
       reachChanceSection(result, methodInfo),
-    );
-    if (methodInfo.usesMeso) {
-      const oneResetProbability = resultLine(
-        "1회 재설정 확률",
-        result.dependsOnFirstLine
-          ? formatRange(result.probabilityRange, (probability) => formatProbability(probability, 8))
-          : formatOneResetProbability(result.probability),
-        true,
-      );
-      oneResetProbability.classList.add("result__line--probability");
-      section.append(oneResetProbability);
-    }
-    section.append(
-      resultLine("재설정 방식", methodInfo.label),
       successConditions(activeTargetSets, profile),
       resultLine("장비", equipment),
     );
