@@ -268,11 +268,17 @@
   font-weight: 600;
 }
 
-.page--ability .ability-setup-card .chips + .settings {
-  margin-top: 14px;
+.page--ability .chips.ability-reset-toggles {
+  flex-wrap: nowrap;
 }
 
-.page--ability .ability-circulator-methods {
+.page--ability .ability-reset-toggles > .chip {
+  min-width: 0;
+  white-space: normal;
+  word-break: keep-all;
+}
+
+.page--ability .ability-reset-options {
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid rgba(148, 163, 184, 0.14);
@@ -357,14 +363,28 @@
   margin-top: 8px;
 }
 
-.page--ability .ability-honor-price {
+.page--ability .ability-strategy-prices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid rgba(148, 163, 184, 0.14);
 }
 
-.page--ability .ability-honor-price .field {
-  max-width: 300px;
+.page--ability .ability-strategy-prices .field {
+  min-width: 0;
+}
+
+.page--ability .ability-strategy-abyss-price {
+  grid-column: 3;
+}
+
+.page--ability .ability-strategy-prices .field > span {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .page--ability .ability-target-list {
@@ -396,22 +416,9 @@
   width: 100%;
 }
 
-.page--ability .ability-job-preset__controls--advanced {
-  grid-template-columns: minmax(150px, 1fr) repeat(3, auto);
-}
-
-.page--ability .ability-job-preset__controls--advanced .chip {
-  word-break: keep-all;
-}
-
 .page--ability [data-preset-tone="legendary"] {
   --ability-preset-color: var(--text-green, #62d98b);
   --ability-preset-background: rgba(98, 217, 139, 0.12);
-}
-
-.page--ability [data-preset-tone="unique"] {
-  --ability-preset-color: var(--text-gold, #f6cc62);
-  --ability-preset-background: rgba(246, 204, 98, 0.12);
 }
 
 .page--ability [data-preset-tone]:is([aria-pressed="true"], :hover, :focus-visible):not(:disabled) {
@@ -4531,10 +4538,6 @@
     grid-column: 1 / -1;
   }
 
-  .page--ability .ability-job-preset__controls--advanced {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .page--ability .ability-target-row[data-mode="value"] {
     grid-template-columns: 70px minmax(180px, 1fr) minmax(108px, 0.42fr);
   }
@@ -5115,26 +5118,6 @@
   white-space: normal;
 }
 
-.page--ability .ability-strategy-prices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.page--ability .ability-route-comparison { min-width: 0; }
-.page--ability .ability-route-comparison .reach-control { margin-top: 0; }
-.page--ability .ability-route-comparison .reach-control__metrics:empty { display: none; }
-.page--ability .ability-route-option__cost-label { display: block; color: var(--muted); margin-top: 14px; }
-.page--ability .ability-route-comparison__list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 1100px) { .page--ability .ability-route-comparison__list { grid-template-columns: 1fr; } }
-.page--ability .ability-route-comparison__note { color: var(--muted); font-size: .76rem; line-height: 1.6; }
-.page--ability .ability-route-option { padding: 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
-.page--ability .ability-route-option[data-selected="true"] { border-color: var(--accent); }
-.page--ability .ability-route-option__head { display: flex; align-items: center; gap: 8px; }
-.page--ability .ability-route-option__head button { min-width: 0; white-space: normal; text-align: left; }
-.page--ability .ability-route-option__recommended { color: var(--accent); white-space: nowrap; }
-.page--ability .ability-route-option__cost { display: block; font-size: 1.1rem; margin: 10px 0; }
-.page--ability .ability-route-option__metrics { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; font-size: .76rem; align-items: start; }
-.page--ability .ability-route-option__metrics dt { color: var(--muted); }
-.page--ability .ability-route-option__metrics dd { margin: 0; text-align: right; }
-.page--ability .ability-route-option__metrics .ability-route-option__uses { color: var(--text); font-size: .9rem; font-weight: 600; }
-.page--ability .ability-route-option__details { padding-top: 10px; border-top: 1px solid var(--line); font-size: .75rem; }
-.page--ability .ability-route-option__details p { line-height: 1.6; color: var(--muted); }
 .page--ability .ability-abyss-guide__reason { font-size: .9rem; line-height: 1.6; }
 .page--ability .ability-abyss-guide__reason:empty { display: none; }
 .page--ability .ability-abyss-guide__costs { display: grid; grid-template-columns: var(--ability-comparison-columns); gap: 6px; align-items: center; margin: 14px 0 10px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -5144,7 +5127,6 @@
 .page--ability .ability-abyss-guide .ability-strategy-lock-note,
 .page--ability .ability-abyss-guide__reason p { font-size: .9rem; line-height: 1.6; }
 .page--ability .ability-abyss-guide__reason small { display: block; color: var(--muted); font-size: .84rem; line-height: 1.6; }
-.page--ability .ability-strategy-prices .field { max-width: none; min-width: 0; }
 .page--ability .ability-stepper { display: grid; gap: 14px; min-width: 0; }
 .page--ability .ability-stepper-current { display: grid; gap: 7px; }
 .page--ability .ability-stepper-current__title { font-size: .8rem; }
@@ -5162,5 +5144,4 @@
 @media (max-width: 420px) {
  .page--ability .ability-stepper-row { grid-template-columns: 19px minmax(0, 1fr) 65px; }
  .page--ability .ability-stepper-lock { grid-column: 2 / 4; }
- .page--ability .ability-strategy-prices .field > span { min-height: 2.8em; }
 }

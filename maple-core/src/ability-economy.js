@@ -64,7 +64,7 @@ function tuples(distributions, match) {
   visit(0, [], 1); return states;
 }
 function policyModel(states, count, api, stopping, complete = () => false) {
-  if (api.stationary) return stationaryPolicyModel(states, api, stopping, complete);
+  if (api.stationary) return calculateAbilityStationaryPolicy(states, api, stopping, complete);
   const levels = [], policyBands = [], actionBands = [];
   for (let n = 0; n <= count; n++) {
     const stops = states.map((s, i) => stopping(s, i, n));
@@ -81,8 +81,24 @@ function policyModel(states, count, api, stopping, complete = () => false) {
   return { states, stateValues: levels.at(-1), policyBands, actionBands, levels, computedUses: count };
 }
 // Solve the unlimited policy itself; no arbitrarily large inventory is used.
-function stationaryPolicyModel(states, api, stopping, complete) {
+export function calculateAbilityStationaryPolicy(states, api, stopping, complete) {
   const stops = states.map((s, i) => stopping(s, i, 0));
+  if (api.itemMethod === "chaos") {
+    // A Chaos roll always replaces the tuple. The value of continuing is the
+    // same from every state, so solve it by admitting stopping states in order.
+    const order = states.map((_, i) => i).sort((a, b) => api.compare(stops[a].vector, stops[b].vector));
+    const item = zero(); item[api.itemIndex] = 1;
+    let mass = 0, total = item, rolled = null;
+    for (const i of order) {
+      if (rolled && api.compare(rolled, stops[i].vector) < 0) break;
+      mass += states[i].probability;
+      total = add(total, stops[i].vector, states[i].probability);
+      rolled = total.map((v) => v / mass);
+    }
+    const actions = stops.map((stop, i) => !complete(states[i]) && api.compare(rolled, stop.vector) < 0 ? "roll" : stop.action);
+    const values = stops.map((stop, i) => actions[i] === "roll" ? rolled : stop.vector);
+    return { states, stateValues: values, levels: [values], computedUses: 0, actionBands: [{ remaining: 0, actions }] };
+  }
   let values = stops.map((s) => s.vector), actions = stops.map((s) => s.action), iteration = 0;
   const item = zero(); item[api.itemIndex] = 1;
   for (; iteration < 1000; iteration++) {

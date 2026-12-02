@@ -23,6 +23,12 @@ export function chaosBeforeBlack(states, blackValues, count, compare, complete) 
   return { stateValues: values, actionBands, count };
 }
 
+export function getAbilityChaosStageUnlimitedAverage(states, goalMask) {
+  // Each Chaos roll replaces the tuple, so the wait for these goals is geometric.
+  const chance = states.reduce((sum, state) => sum + ((state.mask & goalMask) === goalMask ? state.probability : 0), 0);
+  return chance > 0 ? 1 / chance : Infinity;
+}
+
 export function addPracticalChaosStock(pair, api) {
   const count = api.chaosCount;
   if (!count || !pair.practical || pair.method !== "honor") return pair;

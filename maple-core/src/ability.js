@@ -1,6 +1,7 @@
-import { calculateAbilityEconomicCandidate, calculateAbilityPracticalCandidate, calculateAbilityUnlimitedCandidate, abilityPhaseMetrics, compareAbilityVectors } from "./ability-economy.js";
+import { calculateAbilityEconomicCandidate, calculateAbilityPracticalCandidate, calculateAbilityStationaryPolicy, calculateAbilityUnlimitedCandidate, abilityPhaseMetrics, compareAbilityVectors } from "./ability-economy.js";
 import { abilityResultApplies } from "./ability-result-preference.js";
 export { chooseAbilityEconomicAction } from "./ability-economy.js";
+export { getAbilityChaosStageUnlimitedAverage } from "./ability-mixed-circulators.js";
 import { calculateFlexibleAbilityCandidate } from "./ability-flexible.js";
 export { chooseFlexibleAbilityStart } from "./ability-flexible.js";
 
@@ -1111,15 +1112,19 @@ function normalizeInventory(value) {
   return Number.isFinite(numeric) ? Math.max(0, Math.floor(numeric)) : 0;
 }
 
+function availableCirculators(allowed, stock, unlimited) {
+  return allowed === false ? 0 : unlimited ? Infinity : normalizeInventory(stock);
+}
+
 function limitedAttemptStats(probability, limit) {
-  const count = normalizeInventory(limit);
+  const count = limit === Infinity ? Infinity : normalizeInventory(limit);
   if (count <= 0 || !Number.isFinite(probability) || probability <= 0) {
     return { successProbability: 0, failureProbability: 1, expectedUses: 0 };
   }
   if (probability >= 1) {
     return { successProbability: 1, failureProbability: 0, expectedUses: 1 };
   }
-  const failureProbability = (1 - probability) ** count;
+  const failureProbability = count === Infinity ? 0 : (1 - probability) ** count;
   return {
     successProbability: 1 - failureProbability,
     failureProbability,
@@ -1249,7 +1254,7 @@ function calculateOrderedAbilityPlan({
   let expectedHonorResets = stages.reduce((sum, stage) => sum + stage.full.expectedResets, 0);
   let expectedBlack = 0;
   let expectedChaos = 0;
-  let refinedFirst = false;
+  let circulatorRefinement = null;
 
   // 이미 완성된 목표가 없는 첫 단계에서만 수치 서큘레이터를 사용한다.
   // 이렇게 하면 뒤에서 블랙·카오스를 쓸 때 앞서 완성한 줄의 수치가 무너지는
@@ -1284,23 +1289,24 @@ function calculateOrderedAbilityPlan({
       expectedChaos = (
         partialAfterAcquire * black.failureProbability * chaos.expectedUses
       );
-      refinedFirst = true;
+      circulatorRefinement = { unlimitedAverage: 1 / first.valueProbability };
     }
   }
 
   const methodParts = [];
-  if (blackCount > 0) methodParts.push(`블서큘 최대 ${blackCount.toLocaleString("ko-KR")}개`);
-  if (chaosCount > 0) methodParts.push(`카서큘 최대 ${chaosCount.toLocaleString("ko-KR")}개`);
+  if (blackCount > 0) methodParts.push(blackCount === Infinity ? "서큘레이터" : `블서큘 최대 ${blackCount.toLocaleString("ko-KR")}개`);
+  if (chaosCount > 0 && blackCount !== Infinity) methodParts.push(chaosCount === Infinity ? "서큘레이터" : `카서큘 최대 ${chaosCount.toLocaleString("ko-KR")}개`);
   const priority = [];
   const lockNotes = [];
   stages.forEach((stage, index) => {
     const target = describeStrategyTarget(targets[stage.line], stage.line, { swapLower });
-    if (index === 0 && refinedFirst) {
+    if (index === 0 && circulatorRefinement) {
       priority.push(
         `${describeStrategyTarget(stage.acquisitionTarget, stage.line, { swapLower, includeGrade: true })} 확보`,
         `${methodParts.join(" → ")}로 ${target} ${stages.length === 1 ? "맞추기" : "맞춘 뒤 잠금"}`,
       );
-      lockNotes.push("", "목표 수치 미달일 때만 사용하세요. 소진 후에도 미달이면 명성치로 맞추세요.");
+      lockNotes.push("", blackCount === Infinity || chaosCount === Infinity ? "목표 수치에 도달하면 사용을 멈추세요."
+        : "목표 수치 미달일 때만 사용하세요. 소진 후에도 미달이면 명성치로 맞추세요.");
     } else {
       priority.push(`${target} ${index === stages.length - 1 ? "맞추기" : "잠금"}`);
       lockNotes.push("");
@@ -1318,7 +1324,7 @@ function calculateOrderedAbilityPlan({
     priority,
     lockNotes,
     order,
-    refinedFirst,
+    circulatorRefinement,
   };
 }
 
@@ -1361,6 +1367,7 @@ function calculateAbilityOptimalStrategyLegacy({
   miracleCount = 0,
   blackCount = 0,
   chaosCount = 0,
+  unlimitedCirculators = false,
   honorPricePer5000,
 } = {}) {
   const normalizedTargets = normalizeStrategyTargets(targets);
@@ -1375,9 +1382,9 @@ function calculateAbilityOptimalStrategyLegacy({
   }
 
   const inventory = {
-    miracle: allowMiracle ? normalizeInventory(miracleCount) : 0,
-    black: allowBlack ? normalizeInventory(blackCount) : 0,
-    chaos: allowChaos ? normalizeInventory(chaosCount) : 0,
+    miracle: availableCirculators(allowMiracle, miracleCount, unlimitedCirculators),
+    black: availableCirculators(allowBlack, blackCount, unlimitedCirculators),
+    chaos: availableCirculators(allowChaos, chaosCount, unlimitedCirculators),
   };
   const valueMethods = ["black", "chaos"].filter((method) => inventory[method] > 0);
   const refinement = refinementPlanTargets(normalizedTargets);
@@ -1547,7 +1554,7 @@ function calculateAbilityOptimalStrategyLegacy({
       ),
       expectedResets: best.expectedCirculators.miracle,
       maximumUses: inventory.miracle,
-      successProbability: best.miracleSuccessProbability,
+      ...(unlimitedCirculators ? {} : { successProbability: best.miracleSuccessProbability }),
     });
   }
   if (best.expectedHonorResets > 0) {
@@ -1611,6 +1618,7 @@ function calculateAbilityOptimalStrategyOrdered({
   miracleCount = 0,
   blackCount = 0,
   chaosCount = 0,
+  unlimitedCirculators = false,
 } = {}) {
   const normalizedTargets = normalizeStrategyTargets(targets);
   const active = normalizedTargets
@@ -1624,9 +1632,9 @@ function calculateAbilityOptimalStrategyOrdered({
   }
 
   const inventory = {
-    miracle: allowMiracle ? normalizeInventory(miracleCount) : 0,
-    black: allowBlack ? normalizeInventory(blackCount) : 0,
-    chaos: allowChaos ? normalizeInventory(chaosCount) : 0,
+    miracle: availableCirculators(allowMiracle, miracleCount, unlimitedCirculators),
+    black: availableCirculators(allowBlack, blackCount, unlimitedCirculators),
+    chaos: availableCirculators(allowChaos, chaosCount, unlimitedCirculators),
   };
   // 한 번의 최적화 안에서는 여러 순서가 같은 확률 상태를 반복해서 방문한다.
   // 보유량은 유한시도 폐쇄식으로 처리하고, 목표/잠금 상태별 확률만 공유한다.
@@ -1736,7 +1744,7 @@ function calculateAbilityOptimalStrategyOrdered({
       ),
       expectedResets: best.expectedCirculators.miracle,
       maximumUses: inventory.miracle,
-      successProbability: best.miracleSuccessProbability,
+      ...(unlimitedCirculators ? {} : { successProbability: best.miracleSuccessProbability }),
     });
   }
   if (best.expectedHonorResets > 0) {
@@ -1747,6 +1755,7 @@ function calculateAbilityOptimalStrategyOrdered({
       lockNotes: best.lockNotes,
       fallbackPriority: best.miracleLine >= 0 ? best.fallbackPriority : [],
       fallbackLockNotes: best.miracleLine >= 0 ? best.fallbackLockNotes : [],
+      ...(best.miracleLine < 0 && regular.circulatorRefinement ? { circulatorRefinement: regular.circulatorRefinement } : {}),
       expectedResets: best.expectedHonorResets,
       expectedHonor: best.expectedHonor,
     });
@@ -1916,8 +1925,7 @@ function calculateAbilityAdvancedOptimalStrategy(options) {
   const swapLower = options.swapLower !== false;
   const inventory = Object.fromEntries(["miracle", "black", "chaos"].map((method) => [
     method,
-    options[`allow${method[0].toUpperCase()}${method.slice(1)}`] !== false
-      ? normalizeInventory(options[`${method}Count`]) : 0,
+    availableCirculators(options[`allow${method[0].toUpperCase()}${method.slice(1)}`], options[`${method}Count`], options.unlimitedCirculators),
   ]));
   const completion = calculateHonorCompletionPlan({ targets, method: "advanced", swapLower, halfHonor: options.halfHonor, honorPricePer5000: options.honorPricePer5000 });
   if (!Number.isFinite(completion.expectedHonor)) {
@@ -2177,7 +2185,8 @@ export function chooseAbilityAbyssResult(guide, oldValues, newValues, remainingC
 }
 
 function withAbyssCompletionStrategy(options, current) {
-  const count = options.allowAbyss === false ? 0 : normalizeInventory(options.abyssCount);
+  const count = availableCirculators(options.allowAbyss, options.abyssCount, options.unlimitedCirculators);
+  const unlimited = count === Infinity;
   if (!count) return current;
   const baseline = { ...current, inventory: { ...current.inventory, abyss: count },
     expectedCirculators: { ...current.expectedCirculators, abyss: 0 } };
@@ -2227,15 +2236,16 @@ function withAbyssCompletionStrategy(options, current) {
       const branches = [{ label: `${strategyTargetName(target)} 목표 수치 달성`,
         description: `${description} 잠금`,
         steps: [{ method, title: `${methodName} 진행 순서`, ...continuation }] },
-      { label: `${strategyTargetName(target)} 목표 수치 미달`, steps: current.steps }];
+      ...(unlimited ? [] : [{ label: `${strategyTargetName(target)} 목표 수치 미달`, steps: current.steps }])];
       addCandidate("abyss-single-line", vector, [
         { method: acquisitionMethod, title: "한 줄의 종류·등급 먼저 확보",
           priority: [describeStrategyTarget(acquired[line], line, { swapLower, includeGrade: true }) + " 확보"],
           expectedResets: acquisition.expectedResets, expectedMeso: acquisition.expectedMeso },
         { method: "abyss", title: `${strategyTargetName(target)} 목표 수치 맞추기`,
           description: `${description}을 만족한 결과를 적용하세요. 미달이면 기존 결과를 유지하세요.`,
-          maximumUses: count, expectedResets: stats.uses, successProbability: 1 - stats.failure,
-          successLabel: "이 한 줄을 보유량 안에서 완성할 확률",
+          expectedResets: stats.uses,
+          ...(unlimited ? {} : { maximumUses: count, successProbability: 1 - stats.failure,
+            successLabel: "이 한 줄을 보유량 안에서 완성할 확률" }),
           after: `${description} 완성 후 잠그고 ${methodName}로 나머지 목표를 맞추세요.` },
         { method, title: "심서큘 사용 후 나머지 목표 맞추기", branches,
           expectedResets: vector[2] + vector[3] - acquisition.expectedResets,
@@ -2244,7 +2254,10 @@ function withAbyssCompletionStrategy(options, current) {
     }
   }
 
-  if (targets.every((target) => target.type)) {
+  // The flexible unlimited route handles unrestricted lower-line ordering.
+  if (targets.every((target) => target.type) && (!unlimited || !swapLower ||
+      options.honorPricePer5000 === undefined || options.comparePlacements === false ||
+      options.targets?.some((target) => target?.locked))) {
     const states = abyssValueStates(targets);
     const fullChance = states.reduce((sum, state) => sum + (state.mask === 7 ? state.probability : 0), 0);
     if (fullChance > 0 && fullChance < 1 - 1e-12) {
@@ -2265,7 +2278,16 @@ function withAbyssCompletionStrategy(options, current) {
           best[8] = mask === 7 ? 0 : 1;
           return best;
         });
-        const policy = abyssFinitePolicy(states, terminal, count, { score: (v) => abilityVectorScore(options, v) });
+        let policy;
+        if (unlimited) {
+          const model = calculateAbilityStationaryPolicy(states, {
+            method, itemMethod: "abyss", itemIndex: 7,
+            compare: (a, b) => compareAbilityVectors(a, b, options.honorPricePer5000 ?? 5000, options.abyssPrice),
+          }, (s) => ({ vector: terminal[s.mask], action: "direct" }), (s) => s.mask === 7);
+          const average = Array(9).fill(0);
+          states.forEach((s, i) => model.stateValues[i].forEach((v, k) => { average[k] += s.probability * v; }));
+          policy = { ...model, average };
+        } else policy = abyssFinitePolicy(states, terminal, count, { score: (v) => abilityVectorScore(options, v) });
         const vector = abyssPlanVector(acquisition, 0, method).map((value, i) => value + policy.average[i]);
         const maskLabel = (mask) => targets.filter((_, i) => mask & (1 << i)).map(strategyTargetName).join("·");
         const branches = Array.from({ length: 7 }, (_, mask) => {
@@ -2284,13 +2306,15 @@ function withAbyssCompletionStrategy(options, current) {
             expectedResets: acquisition.expectedResets, expectedMeso: acquisition.expectedMeso },
           { method: "abyss", title: "심서큘로 목표 수치 맞추기",
             description: "일부만 완성된 결과도 다음 진행에 유리하면 적용하세요. 아래 도우미로 기존 결과와 새 결과를 비교할 수 있습니다.",
-            maximumUses: count, expectedResets: vector[7], successProbability: 1 - policy.average[8],
-            successLabel: "세 줄을 보유량 안에서 완성할 확률",
-            abyssGuide: { targets, states, policyBands: policy.policyBands, keepMasks, maximumUses: count,
+            expectedResets: vector[7],
+            ...(unlimited ? {} : { maximumUses: count, successProbability: 1 - policy.average[8],
+              successLabel: "세 줄을 보유량 안에서 완성할 확률" }),
+            abyssGuide: { targets, states, policyBands: policy.policyBands, keepMasks, maximumUses: count, unlimited,
+              ...(unlimited ? { stateValues: policy.stateValues, actionBands: policy.actionBands } : {}),
               labels: targets.map((target, line) => describeStrategyTarget(target, line, { swapLower, includeGrade: true })),
               computedUses: policy.computedUses },
             after: "심서큘은 세 줄의 수치가 함께 바뀝니다. 기존 결과와 새 결과 중 하나를 선택하세요." },
-          { method, title: "심서큘 소진 후 남은 목표 맞추기", branches,
+          { method, title: unlimited ? "심서큘 사용 후 남은 목표 맞추기" : "심서큘 소진 후 남은 목표 맞추기", branches,
             description: "목표 수치에 도달한 옵션을 선택하면 잠글 줄과 이후 순서를 확인할 수 있습니다.",
             expectedResets: policy.average[2] + policy.average[3], expectedMeso: policy.average[1] },
         ]);
@@ -2411,12 +2435,13 @@ function withFlexibleAbilityStrategy(options, current) {
  * 가격이 있으면 명성치 환산액 + 재설정 메소, 없으면 기대 명성치로 비교한다.
  */
 export function calculateAbilityOptimalStrategy(options = {}) {
+  if (!options.useAdvanced && (options.unlimitedCirculators || options.honorPricePer5000 !== undefined))
+    options = { ...options, allowAbyss: false, abyssCount: 0 };
   if (options.honorPricePer5000 !== undefined) {
     const price = Math.max(0, Number(options.honorPricePer5000));
     const abyssPrice = Number(options.abyssPrice ?? 0);
     options = { ...options, honorPricePer5000: Number.isFinite(price) ? price : 3000000,
       abyssPrice: Number.isFinite(abyssPrice) ? Math.max(0, abyssPrice) : 0 };
-    if (!options.useAdvanced) options = { ...options, allowAbyss: false, abyssCount: 0 };
   }
   const result = calculateAbilityOptimalStrategyInternal(options);
   return options.honorPricePer5000 === undefined ? result : withEconomicAbilityStrategy(options, result);
@@ -2455,6 +2480,27 @@ function withEconomicAbilityStrategy(options, current) {
       : describeStrategyTarget(target, line, { swapLower: true, includeGrade: true }),
     guide: (ordered, plan, mask) => describeAbilityLockGuide({ targets: ordered, plan, initialMask: mask, swapLower: true }),
   };
+  if (options.unlimitedCirculators) {
+    let best = priced(current);
+    const methods = method === "advanced" ? [["abyss", options.allowAbyss, 7]]
+      : [["black", options.allowBlack, 5], ["chaos", options.allowChaos, 6]];
+    for (const [itemMethod, allowed, itemIndex] of methods) {
+      if (allowed === false) continue;
+      const candidate = calculateAbilityUnlimitedCandidate({ ...options, targets }, { ...api, itemMethod, itemIndex });
+      if (!candidate) continue;
+      const metrics = abyssResultMetrics(candidate.vector);
+      const vector = [...abyssMetricVector(best, method)];
+      vector[7] = best.expectedCirculators.abyss ?? 0;
+      if (api.compare(candidate.vector, vector) >= 0) continue;
+      const { placementRecommendation, ...base } = current;
+      best = priced({ ...base, ...metrics, strategyMode: "unlimited-reference",
+        honorSaved: Math.max(0, current.baselineHonor - metrics.expectedHonor),
+        steps: [{ method, title: "단계별 진행 안내", economicGuide: candidate.guide }] });
+    }
+    if (!options.includeRouteComparison || best.steps[0]?.economicGuide?.itemMethod !== "abyss") return best;
+    return { ...best, routeComparison: { availableCount: null, recommendedId: "reference",
+      routes: [{ id: "reference", label: "심서큘 무제한 가정", result: best }] } };
+  }
   const candidate = calculateAbilityEconomicCandidate({ ...options, targets }, api);
   if (!candidate) return priced(current);
   const metrics = abyssResultMetrics(candidate.vector);
