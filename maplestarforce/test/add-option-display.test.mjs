@@ -30,7 +30,12 @@ test("추가옵션 화면의 시세·결과 문구와 카드 순서를 유지한
 
   assert.match(source, /"환불 시세"/);
   assert.match(source, /"검환불\(메소\) 1회 비용"/);
-  assert.match(source, /\["환불", "확률", "평균 개수", "평균 비용"\]/);
+  assert.match(source, /headRow\.append\(element\("th", "", "환불"\), element\("th", "", "평균"\), chanceHeading\)/);
+  assert.doesNotMatch(source, /"1회 확률"/);
+  assert.match(source, /averageValue: null,\s*enableRangeWithoutAverage: true/);
+  assert.match(source, /chanceHeading\.hidden = average/);
+  assert.match(source, /chanceHeading\.textContent = `\$\{formatReachChancePercent\(chancePercent\)\} 기대`/);
+  assert.match(source, /calculateResetsForChance\(probability, chancePercent \/ 100\)/);
   assert.match(source, /function setupCard\(\)/);
   assert.match(
     source,

@@ -35,5 +35,22 @@ test("mean endpoints remain exact; moving the slider selects a finite manual qua
       average: true, averageValue: null });
     assert.equal(descendants(pending).find((n) => n.type === "number").value, "");
     assert.equal(descendants(pending).find((n) => n.type === "range").disabled, true);
+
+    const comparison = createReachChanceControl({ id: "comparison", value: 65.19, min: .01, max: 99.99,
+      average: true, averageValue: null, enableRangeWithoutAverage: true,
+      onChange: (value, { average }) => { selected = { value, average }; } });
+    const comparisonNodes = descendants(comparison);
+    const comparisonRange = comparisonNodes.find((n) => n.type === "range");
+    const comparisonNumber = comparisonNodes.find((n) => n.type === "number");
+    assert.equal(comparisonRange.disabled, false);
+    assert.equal(comparisonRange.value, "65.19");
+    comparisonNumber.dispatchEvent(new Event("change"));
+    assert.deepEqual(selected, { value: null, average: true });
+    comparisonRange.value = "72.5";
+    comparisonRange.dispatchEvent(new Event("input"));
+    assert.deepEqual(selected, { value: 72.5, average: false });
+    comparisonNodes.find((n) => n.textContent === "평균으로 보기").dispatchEvent(new Event("click"));
+    assert.deepEqual(selected, { value: null, average: true });
+    assert.equal(comparisonRange.value, "72.5");
   } finally { globalThis.document = original; }
 });

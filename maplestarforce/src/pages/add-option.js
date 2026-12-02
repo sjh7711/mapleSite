@@ -1,4 +1,5 @@
 import { calculatorStorage, registerResultShare } from "../shared/result-share-state.js";
+import { calculateResetsForChance } from "maple-core/potential";
 import {
   ADD_OPTION_TABLES_SNAPSHOT,
   BLACK_FLAME_MESO,
@@ -16,17 +17,23 @@ import {
   normalizeAddOptionDamageEquivalence,
   statEquivalenceToDamageEquivalence,
 } from "../shared/add-option-equivalence.js";
+import {
+  MAX_TARGET_CHANCE_PERCENT,
+  MIN_TARGET_CHANCE_PERCENT,
+  normalizePotentialTargetChance,
+} from "../shared/potential-target-ui.js";
 import { renderToolNav } from "../shared/shell.js";
 import { chip, field, numberInput, toggleChip } from "../shared/ui.js";
 import {
   MAN,
   card,
   chipRow,
+  createReachChanceControl,
   details,
   element,
   formatAttempts,
   formatMeso,
-  formatProbability,
+  formatReachChancePercent,
   searchableSelect,
   note,
   renderWithFocus,
@@ -78,6 +85,8 @@ const defaults = {
   demonAvengerAllStatToDamagePercent: 0,
   abyssPrice: 0,
   strongPrice: 0,
+  targetChancePercent: 80,
+  targetChanceAverage: true,
 };
 
 function loadState() {
@@ -88,7 +97,12 @@ function loadState() {
       ...defaults,
       ...stored,
       ...normalizeAddOptionDamageEquivalence(stored),
+      targetChancePercent: normalizePotentialTargetChance(stored.targetChancePercent, defaults.targetChancePercent),
+      targetChanceAverage: typeof stored.targetChanceAverage === "boolean"
+        ? stored.targetChanceAverage
+        : stored.targetChancePercent == null,
     };
+
     delete next.bossDamageToMainPercent;
     return next;
   } catch {
@@ -580,7 +594,7 @@ function marketSection() {
       field("강환불 1개 (만 메소)", num("strongPrice", { min: "0", step: "1" })),
     ),
     resultLine("검환불(메소) 1회 비용", formatMeso(BLACK_FLAME_MESO)),
-    note("0원으로 둔 환불은 평균 비용을 계산하지 않고 평균 개수만 표시합니다."),
+    note("시세가 0인 환불은 사용 개수만 표시합니다."),
   );
 }
 
@@ -593,13 +607,17 @@ function setupCard() {
   return section;
 }
 
-function sourceCost(source) {
-  if (source.expectedMeso !== null && source.expectedMeso !== undefined) {
-    return source.expectedMeso;
-  }
+function sourcePrice(key) {
+  if (key === "black") return BLACK_FLAME_MESO;
   const prices = { abyss: state.abyssPrice, strong: state.strongPrice };
-  const each = Number(prices[source.key] ?? 0) * MAN;
-  return each > 0 ? source.expectedAttempts * each : null;
+  const price = Number(prices[key]) * MAN;
+  return Number.isFinite(price) && price > 0 ? price : null;
+}
+
+function paintSourceEstimate(cell, count, price) {
+  cell.firstElementChild.textContent = formatAttempts(count);
+  cell.lastElementChild.textContent = !Number.isFinite(count) ? ""
+    : price === null ? "시세 입력 시 계산" : formatMeso(count * price);
 }
 
 function resultCard() {
@@ -664,25 +682,49 @@ function resultCard() {
   const table = element("table", "source-table");
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
-  for (const heading of ["환불", "확률", "평균 개수", "평균 비용"]) {
-    headRow.append(element("th", "", heading));
-  }
+  const chanceHeading = element("th", "");
+  headRow.append(element("th", "", "환불"), element("th", "", "평균"), chanceHeading);
   thead.append(headRow);
   const tbody = document.createElement("tbody");
-  for (const source of orderAddOptionSources(result.sources)) {
-    const tr = document.createElement("tr");
-    const cost = sourceCost(source);
-    for (const value of [
-      getAddOptionSourceLabel(source.key),
-      formatProbability(source.probability, 5),
-      formatAttempts(source.expectedAttempts),
-      cost === null ? "시세 입력 시 계산" : formatMeso(cost),
-    ]) tr.append(element("td", "", value));
-    tbody.append(tr);
-  }
+  const chanceRows = orderAddOptionSources(result.sources).map((source) => {
+    const row = document.createElement("tr");
+    const name = element("th", "", getAddOptionSourceLabel(source.key));
+    name.scope = "row";
+    const average = element("td", "add-option-estimate");
+    const selected = element("td", "add-option-estimate");
+    for (const cell of [average, selected]) cell.append(element("strong", ""), element("small", ""));
+    const price = sourcePrice(source.key);
+    paintSourceEstimate(average, source.expectedAttempts, price);
+    row.append(name, average, selected);
+    tbody.append(row);
+    return { probability: source.probability, price, cell: selected };
+  });
   table.append(thead, tbody);
   wrap.append(table);
-  section.append(wrap);
+  section.append(createReachChanceControl({
+    id: "add-option-target-chance-range",
+    rangeKey: "add-option-target-chance-range",
+    numberKey: "add-option-target-chance-number",
+    value: state.targetChancePercent,
+    min: MIN_TARGET_CHANCE_PERCENT,
+    max: MAX_TARGET_CHANCE_PERCENT,
+    average: state.targetChanceAverage,
+    averageValue: null,
+    enableRangeWithoutAverage: true,
+    resetTitle: "환불별 평균 개수와 비용을 표시합니다.",
+    normalize: normalizePotentialTargetChance,
+    onChange: (chancePercent, { average }) => {
+      state.targetChanceAverage = average;
+      if (chancePercent !== null) state.targetChancePercent = chancePercent;
+      chanceHeading.hidden = average;
+      if (!average) chanceHeading.textContent = `${formatReachChancePercent(chancePercent)} 기대`;
+      for (const { probability, price, cell } of chanceRows) {
+        cell.hidden = average;
+        if (!average) paintSourceEstimate(cell, calculateResetsForChance(probability, chancePercent / 100), price);
+      }
+    },
+    onCommit: save,
+  }), wrap);
   return section;
 }
 

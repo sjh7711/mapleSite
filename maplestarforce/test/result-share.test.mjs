@@ -185,7 +185,7 @@ test("round trip all calculators, nested settings, missing fields, null, zero an
     snapshot("potential", "combined-potential:v1", { targets: [target] }, { routeId: "", system: "combined" }),
     snapshot("ability", "ability:v2", { method: "optimal", useAdvanced: true, abyssCount: 50, honorPriceMan: 300, abyssPriceEok: 2.2,
       targets: [{ type: "critical", minimum: 30, grade: "legendary", locked: false }] }, { routeId: "inventory" }),
-    snapshot("add-option", "add-option:v2", { target: 140, flatMainStatToDamagePercent: 0.000125, damagePercent: null }),
+    snapshot("add-option", "add-option:v2", { target: 140, flatMainStatToDamagePercent: 0.000125, damagePercent: null, targetChancePercent: 87.65, targetChanceAverage: false }),
     snapshot("scroll", "scroll:v2", { method: "return", stats: { STR: 0, DEX: 1, INT: null }, tracePrice: 5000 }),
     snapshot("pet", "pet:v3", { wonderBlackEvent: false, wonderBlackEventIncreasePercent: 20, auctionFeeRate: 0.03 }),
     snapshot("soul", "soul:v1", { currentStage: 0, etherPrices: [1.1, 2.2, 3.3, 4.4], chanceAverage: false, chance: 63.21409908800195, targets: [target] }),

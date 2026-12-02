@@ -4416,6 +4416,20 @@
   margin-bottom: 10px;
 }
 
+.page--calculator .add-option-result-table th[scope="row"] {
+  color: var(--text);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.page--calculator .add-option-estimate > small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  white-space: normal;
+}
+
 .page--calculator .callout {
   padding: 9px 10px;
   background: rgba(255, 193, 7, 0.07);
