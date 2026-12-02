@@ -1,5 +1,5 @@
 import { calculateHexaStat, createHexaStatBudget, maxGrade, maxLevel, minResetGrade } from "maple-core/hexa-stat";
-import { createReachChanceControl, element, formatProbability, metric } from "../shared/calculator-ui.js";
+import { createReachChanceControl, createReachComparison, element, formatProbability } from "../shared/calculator-ui.js";
 import { calculatorStorage, registerResultShare } from "../shared/result-share-state.js";
 import { renderToolNav } from "../shared/shell.js";
 
@@ -82,7 +82,7 @@ function render() {
   error.textContent = valid ? "" : `세 줄의 레벨 합계는 ${maxGrade} 이하여야 합니다.`;
   reach.hidden = !valid;
   if (!valid) {
-    for (const name of ["fragments", "optimal", "chance"]) outputs[name].textContent = "—";
+    for (const name of ["fragments", "chance"]) outputs[name].textContent = "—";
     return;
   }
 
@@ -90,12 +90,11 @@ function render() {
   const average = result.total[grade][main];
   outputs.chance.textContent = formatProbability(chance, chance > 0 && chance < 0.00001 ? 7 : 3);
   outputs.fragments.textContent = formatFragments(result.fragments[grade][main]);
-  outputs.optimal.textContent = formatFragments(average);
 
   const budget = createHexaStatBudget(result, grade, main);
-  const budgetMetric = metric("필요 솔 에르다 조각", "");
-  const budgetValue = budgetMetric.querySelector("strong");
-  budgetValue.setAttribute("aria-live", "polite");
+  const comparison = createReachComparison([
+    { label: "필요 솔 에르다 조각", average: formatFragments(average) },
+  ]);
   reach.replaceChildren(createReachChanceControl({
     id: "hexa-goal-probability",
     min: 0,
@@ -104,10 +103,10 @@ function render() {
     average: goalProbability === null,
     averageValue: () => budget.probabilityAt(average) * 100,
     normalize: percentInput,
-    metrics: [budgetMetric],
+    comparison: comparison.node,
     onChange(value, { average: showAverage }) {
       state.goalProbability = showAverage ? null : value;
-      budgetValue.textContent = formatFragments(showAverage ? average : budget.requiredFragments(value / 100));
+      comparison.update(state.goalProbability, showAverage ? null : formatFragments(budget.requiredFragments(value / 100)));
     },
     onCommit: save,
   }));

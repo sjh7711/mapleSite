@@ -321,7 +321,8 @@ test("잠재와 에디셔널 목표 도달 확률은 평균으로 보기로 되�
   assert.match(control, /createReachChanceControl\(\{/u);
   assert.match(control, /averageValue: averageChance/u);
   assert.match(control, /average: state.targetChanceAverage/u);
-  assert.match(control, /average \? \{ attempts: plan.expectedAttempts, cost: plan.expectedCost \}/u);
+  assert.match(control, /average: formatAttempts\(plan\.expectedAttempts\)/u);
+  assert.match(control, /if \(average\) comparison\.update\(null\)/u);
   assert.match(component, /"평균으로 보기"/u);
   assert.doesNotMatch(component, /"초기화"/u);
   assert.match(component, /modeStatus\.hidden = !averageMode/u);

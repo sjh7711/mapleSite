@@ -24,6 +24,7 @@ import {
   cardWithHead,
   chipRow,
   createReachChanceControl,
+  createReachComparison,
   element,
   formatAttempts,
   formatMeso,
@@ -1440,27 +1441,29 @@ function economicAbilityGuide(guide, heading) {
 function optimalReachChanceControl(reach, expectedCost) {
   if (!reach) return null;
   const averageChance = () => Number((reach.averageChance * 100).toFixed(2));
-  const budget = resultHero("목표 도달 예상 비용", "-");
-  budget.classList.add("result-hero--reach");
+  const comparison = createReachComparison([
+    { label: "비용", average: formatMeso(expectedCost), highlight: true },
+  ]);
   return createReachChanceControl({
     id: "ability-optimal-target-chance-range",
     className: "ability-reach-control",
     rangeKey: "ability-optimal-target-chance-range",
     numberKey: "ability-optimal-target-chance-number",
-    value: state.targetChanceAverage ? averageChance() : state.targetChancePercent,
+    value: state.targetChancePercent,
     min: TARGET_CHANCE_MIN,
     max: TARGET_CHANCE_MAX,
     average: state.targetChanceAverage,
     averageValue: averageChance,
     resetTitle: "추천 전략의 평균 비용 기준으로 봅니다.",
-    metrics: [budget],
+    comparison: comparison.node,
     normalize: normalizeTargetChance,
     onChange: (value, { average }) => {
-      state.targetChancePercent = value;
       state.targetChanceAverage = average;
-      budget.querySelector("strong").textContent = formatMeso(
-        average ? expectedCost : abilityRouteCostForChance(reach, value / 100),
-      );
+      if (average) comparison.update(null);
+      else {
+        state.targetChancePercent = value;
+        comparison.update(value, formatMeso(abilityRouteCostForChance(reach, value / 100)));
+      }
     },
     onCommit: () => safeSave(state),
   });
@@ -1513,17 +1516,13 @@ function optimalResultCard() {
     return section;
   }
 
-  if (result.advancedUnnecessary) section.append(note("이 목표는 일반 명성치 재설정 경로의 총비용이 더 낮습니다."));
   const reachControl = optimalReachChanceControl(detailedResult.goalReach, result.expectedTotalMeso);
   section.append(reachControl ?? resultHero(
     result.placementRecommendation ? "추천 배치 평균 비용" : "추천 전략 평균 비용",
     formatMeso(result.expectedTotalMeso),
   ));
-  if (reachControl) section.append(note("확률별 비용은 추천 전략을 10만 회 시뮬레이션한 추정값입니다.", "fine-print"));
-  const metrics = [
-    metric("평균 명성치", `${formatHonor(result.expectedHonor)} 명성치`),
-    metric("명성치 환산 비용", formatMeso(result.expectedHonorMeso)),
-  ];
+  if (result.advancedUnnecessary) section.append(note("이 목표는 일반 명성치 재설정 경로의 총비용이 더 낮습니다."));
+  const metrics = [metric("평균 명성치", `${formatHonor(result.expectedHonor)} 명성치`)];
   const expectedNormalResets = result.expectedNormalResets ?? result.expectedHonorResets;
   if (!state.useAdvanced || expectedNormalResets > 0) {
     metrics.push(metric(AVERAGE_NORMAL_RESETS_LABEL, formatAttempts(expectedNormalResets)));
@@ -1603,10 +1602,10 @@ function optimalResultCard() {
   section.append(
     element("h3", "ability-strategy-title", "추천 진행 순서"),
     strategy,
-    note(state.useAdvanced && state.useCirculator
-      ? "명성치 환산 비용·재설정 메소·평균 사용한 심서큘의 가치를 합산합니다."
-      : "명성치 환산 비용과 재설정 메소를 합산합니다."),
   );
+  if (state.useAdvanced && state.useCirculator) {
+    section.append(note("명성치 환산 비용·재설정 메소·평균 사용한 심서큘의 가치를 합산합니다."));
+  }
   return section;
 }
 
@@ -1614,49 +1613,44 @@ function abilityReachChanceControl(result) {
   const averageChance = () => result.complete ? 100 : state.method === "abyss"
     ? Number((calculateAbilityAbyssChanceWithin(result, result.expectedResets) * 100).toFixed(2))
     : averageEquivalentTargetChancePercent(result.probability);
-  const initialChancePercent = state.targetChanceAverage
-    ? averageChance()
-    : state.targetChancePercent;
-
-  const attemptsMetric = metric("목표 도달 재설정", "-");
-  const resourceMetric = metric(
-    ["honor", "advanced"].includes(state.method) ? "목표 도달 명성치" : "목표 도달 서큘레이터",
-    "-",
-  );
-  const paint = (chancePercent, averageMode) => {
-    const chance = chancePercent / 100;
-    const attempts = result.complete
-      ? 0
-      : averageMode
-        ? result.expectedResets
-        : state.method === "abyss" ? calculateAbilityAbyssAttemptsForChance(result, chance)
-          : calculateAbilityAttemptsForChance(result.probability, chance);
-    const resource = attempts * result.resourcePerReset;
-    const label = averageMode ? "평균" : `${chancePercent.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}% 도달`;
-    attemptsMetric.querySelector("span").textContent = averageMode && state.method === "honor"
-      ? AVERAGE_NORMAL_RESETS_LABEL
-      : `${label} 재설정`;
-    attemptsMetric.querySelector("strong").textContent = formatAttempts(attempts);
-    resourceMetric.querySelector("span").textContent = `${label} ${["honor", "advanced"].includes(state.method) ? "명성치" : "서큘레이터"}`;
-    resourceMetric.querySelector("strong").textContent = formatResource(resource);
-  };
+  const advanced = state.method === "advanced";
+  const resourceLabel = ["honor", "advanced"].includes(state.method) ? "명성치" : "서큘레이터";
+  const comparison = createReachComparison([
+    { label: state.method === "honor" ? "일반 재설정 횟수" : "재설정 횟수", average: formatAttempts(result.expectedResets) },
+    { label: resourceLabel, average: formatResource(result.expectedResource) },
+    ...(advanced ? [{ label: "비용", average: formatMeso(result.expectedMeso ?? 0), highlight: true }] : []),
+  ]);
 
   return createReachChanceControl({
     id: "ability-target-chance-range",
-    label: "목표 도달 확률",
     className: "ability-reach-control",
-    value: initialChancePercent,
+    rangeKey: "ability-target-chance-range",
+    numberKey: "ability-target-chance-number",
+    value: state.targetChancePercent,
     min: TARGET_CHANCE_MIN,
     max: TARGET_CHANCE_MAX,
     average: state.targetChanceAverage,
     averageValue: averageChance,
     resetTitle: "평균 재설정 횟수 기준으로 봅니다.",
-    metrics: [attemptsMetric, resourceMetric],
+    comparison: comparison.node,
     normalize: normalizeTargetChance,
     onChange: (value, { average }) => {
-      state.targetChancePercent = value;
       state.targetChanceAverage = average;
-      paint(value, average);
+      if (average) {
+        comparison.update(null);
+        return;
+      }
+      state.targetChancePercent = value;
+      const chance = value / 100;
+      const attempts = result.complete ? 0
+        : state.method === "abyss" ? calculateAbilityAbyssAttemptsForChance(result, chance)
+          : calculateAbilityAttemptsForChance(result.probability, chance);
+      comparison.update(
+        value,
+        formatAttempts(attempts),
+        formatResource(attempts * result.resourcePerReset),
+        advanced ? formatMeso(attempts * (result.mesoPerReset ?? 0)) : null,
+      );
     },
     onCommit: () => safeSave(state),
   });
@@ -1677,42 +1671,20 @@ function resultCard() {
     return section;
   }
 
-  const hero = element("div", "result-hero");
-  hero.append(
-    element(
-      "span",
-      "result-hero__label",
-      result.complete
-        ? "현재 상태"
-        : ["honor", "advanced"].includes(state.method) ? "평균 명성치" : "평균 서큘레이터",
-    ),
-    element(
-      "strong",
-      "",
-      result.complete ? "목표 달성" : formatResource(result.expectedResource),
-    ),
-  );
   const metrics = [
-    metric(
-      state.method === "honor" ? AVERAGE_NORMAL_RESETS_LABEL : "평균 재설정",
-      result.complete ? "0회" : formatAttempts(result.expectedResets),
-    ),
     metric(
       "1회 재화",
       result.complete ? "0" : formatResource(result.resourcePerReset),
       ["honor", "advanced"].includes(state.method)
-        ? `${result.lockCount}줄 잠금${["honor", "advanced"].includes(state.method) && state.halfHonor ? " · 반값" : ""}`
+        ? `${result.lockCount}줄 잠금${state.halfHonor ? " · 반값" : ""}`
         : state.method === "miracle" ? "최대 수치 확정" : "옵션·등급 유지",
     ),
   ];
-  if (state.method === "advanced") metrics.push(
-    metric("평균 필요 메소", formatMeso(result.expectedMeso ?? 0)),
-    metric("1회 필요 메소", formatMeso(result.mesoPerReset ?? 0)),
-  );
+  if (state.method === "advanced") metrics.push(metric("1회 필요 메소", formatMeso(result.mesoPerReset ?? 0)));
   section.append(
-    hero,
-    metricGrid(...metrics),
     abilityReachChanceControl(result),
+    metricGrid(...metrics),
+    ...(result.complete ? [resultLine("현재 상태", "목표 달성", true)] : []),
     resultLine("1회 성공 확률", result.complete ? "이미 달성" : formatOdds(result.probability), true),
     resultLine("재설정 방식", state.method === "black" ? "서큘레이터" : ABILITY_RESET_METHODS[state.method].label),
   );

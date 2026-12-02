@@ -17,7 +17,7 @@ import { renderToolNav } from "../shared/shell.js";
 import { chip, field, numberInput } from "../shared/ui.js";
 import {
   card, cardWithHead, chipRow, createReachChanceControl, createReachComparison, details, element,
-  formatAttempts, formatMeso, formatProbability, formatReachChancePercent, note, potentialResetCostPanel, renderWithFocus, resetAction,
+  formatAttempts, formatMeso, formatProbability, formatReachChanceHeading, note, potentialResetCostPanel, renderWithFocus, resetAction,
   resultCard, resultLine, row, searchableSelect,
 } from "../shared/calculator-ui.js";
 
@@ -273,26 +273,28 @@ function soulSuccessConditions(options) {
 }
 
 function soulReachControl(quantity, average, averageChance, calculate, onSelectionChange = () => {}) {
-  const comparison = createReachComparison({
-    quantity,
-    averageAttempts: formatAttempts(average.attempts),
-    averageCost: formatMeso(average.cost),
-  });
+  const comparison = createReachComparison([
+    { label: quantity, average: formatAttempts(average.attempts) },
+    { label: "비용", average: formatMeso(average.cost) },
+  ]);
   return createReachChanceControl({
     id: "soul-target-chance", value: state.chance,
     min: 0.01, max: 99.99, average: state.chanceAverage, averageValue: averageChance,
     rangeKey: "soul-chance-range", numberKey: "soul-chance",
-    metrics: comparison.metrics,
+    comparison: comparison.node,
     onChange: (value, { average: useAverage }) => {
-      state.chance = value;
       state.chanceAverage = useAverage;
       const chance = value / 100;
-      const reach = useAverage ? average : calculate(chance);
-      comparison.update(value, formatAttempts(reach.attempts), formatMeso(reach.cost));
+      if (useAverage) comparison.update(null);
+      else {
+        state.chance = value;
+        const reach = calculate(chance);
+        comparison.update(value, formatAttempts(reach.attempts), formatMeso(reach.cost));
+      }
       onSelectionChange({
         chance,
         average: useAverage,
-        label: useAverage ? "평균" : formatReachChancePercent(value) + " 기대",
+        label: useAverage ? "평균" : formatReachChanceHeading(value),
       });
     }, onCommit: save,
   });

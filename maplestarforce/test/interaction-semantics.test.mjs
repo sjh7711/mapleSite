@@ -60,7 +60,7 @@ test("모든 목표 도달 확률 조절기는 평균 상태와 평균으로 보
   assert.match(reachControl, /reach-control__mode/u);
   assert.match(reachControl, /modeStatus\.hidden = !averageMode/u);
   assert.match(reachControl, /reset\.hidden = averageMode/u);
-  assert.match(ability, /\["honor", "advanced"\]\.includes\(state\.method\) \? "목표 도달 명성치" : "목표 도달 서큘레이터"/u);
+  assert.match(ability, /\["honor", "advanced"\]\.includes\(state\.method\) \? "명성치" : "서큘레이터"/u);
   assert.doesNotMatch(ability, /도달 재화/u);
 });
 

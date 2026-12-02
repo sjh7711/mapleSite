@@ -976,7 +976,7 @@
   transition: opacity 160ms ease;
 }
 
-.page--pet .pet-reach-control .reach-control__inputs[data-active="false"] {
+.page--pet .pet-reach-control[data-mode="average"] .reach-control__inputs {
   opacity: 0.68;
 }
 
@@ -988,6 +988,14 @@
   .reach-control__metrics--single
   > .metric:not([hidden]) {
   grid-column: 1 / -1;
+}
+
+.page--pet .pet-reach-control .reach-control__head {
+  min-height: 0;
+}
+
+.page--pet .pet-reach-control .reach-control__metrics {
+  margin: 8px 0 0;
 }
 
 .page--pet .pet-result-content {
@@ -1355,14 +1363,6 @@
   margin: -2px 0 12px;
   padding: 12px 0 13px;
   border-bottom: 1px solid var(--line);
-}
-
-.page--calculator .result-hero--reach {
-  grid-column: 1 / -1;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  overflow-wrap: anywhere;
 }
 
 .page--calculator .result-hero__label {
@@ -2100,6 +2100,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 27px;
   margin-bottom: 5px;
 }
 
@@ -2194,8 +2195,42 @@
   transform: translateY(-50%);
 }
 
-.page--calculator .metric-grid.reach-control__metrics {
-  margin: 8px 0 0;
+.page--calculator .reach-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  margin-top: 11px;
+}
+
+.page--calculator .reach-comparison__heading,
+.page--calculator .add-option-result-table thead th {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.page--calculator .reach-comparison__heading {
+  padding-inline: 2px;
+}
+
+.page--calculator .reach-comparison .metric {
+  background: var(--surface-input, #14161d);
+}
+
+.page--calculator .reach-comparison .metric strong {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.page--calculator .reach-comparison__target[aria-hidden="true"],
+.page--calculator .add-option-estimate[aria-hidden="true"] > * {
+  visibility: hidden;
+}
+
+.page--calculator .reach-control[data-mode="average"] .reach-comparison__highlight strong,
+.page--calculator .reach-control[data-mode="chance"] .reach-comparison__highlight .reach-comparison__target {
+  color: var(--accent);
 }
 
 .page--calculator .success-conditions {
@@ -2275,6 +2310,24 @@
 
 .page--calculator .stat-combinations {
   min-width: 0;
+}
+
+.page--calculator .stat-combinations__fixed-option {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-inline-start: 2px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.page--calculator .stat-combinations__fixed-option strong {
+  color: var(--accent);
 }
 
 .page--calculator .stat-combinations__head {
@@ -4472,7 +4525,20 @@
 }
 
 .page--calculator .add-option-result-table {
-  margin-bottom: 10px;
+  margin-top: 11px;
+}
+
+.page--calculator .add-option-result-table .source-table {
+  table-layout: fixed;
+}
+
+.page--calculator .add-option-result-table thead th:first-child {
+  width: 23%;
+}
+
+.page--calculator .add-option-result-table td {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .page--calculator .add-option-result-table th[scope="row"] {

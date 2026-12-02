@@ -298,6 +298,8 @@ function petReachChanceControl(
 ) {
   const progressMetric = metric("목표 확률 도달", "-", "실제 누적 확률 -");
   const costMetric = metric("준비 비용", "-");
+  const metrics = metricGrid(progressMetric, costMetric);
+  metrics.classList.add("reach-control__metrics");
   const progressLabel = progressMetric.querySelector("span");
   const progressValue = progressMetric.querySelector("strong");
   const progressHint = progressMetric.querySelector("small");
@@ -393,8 +395,8 @@ function petReachChanceControl(
     id: "pet-target-chance-range",
     label: `목표 도달 확률 · 자석펫 ${result.targetCount}마리`,
     className: "pet-reach-control",
-    modeClassName: "pet-reach-control__mode",
-    actionsClassName: "pet-reach-control__actions",
+    rangeKey: "pet-target-chance-range",
+    numberKey: "pet-target-chance-number",
     value: state.targetChancePercent,
     min: MIN_PET_TARGET_CHANCE_PERCENT,
     max: MAX_PET_TARGET_CHANCE_PERCENT,
@@ -402,9 +404,9 @@ function petReachChanceControl(
     averageValue: meanEstimate?.chance == null ? null : meanEstimate.chance * 100,
     averagePlaceholder: meanEstimate?.error ? "—" : "계산 중",
     resetTitle: "장기 평균 기댓값으로 돌아갑니다.",
-    metrics: [progressMetric, costMetric],
+    comparison: metrics,
     normalize: (value, fallback) => normalizePetTargetChance(value, fallback),
-    onChange: (value, { average, phase, control, metrics }) => {
+    onChange: (value, { average, phase, control }) => {
       controlNode = control;
       if (value !== null) state.targetChancePercent = value;
       state.resultMode = average ? "average" : "chance";

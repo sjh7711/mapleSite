@@ -65,7 +65,7 @@ import {
   formatAttempts,
   formatMeso,
   formatMesoPreciseMan,
-  formatReachChancePercent,
+  formatReachChanceHeading,
   metric,
   metricGrid,
   searchableSelect,
@@ -1465,10 +1465,9 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     const formatCubeCount = (count) => Number.isFinite(count)
       ? count.toLocaleString("ko-KR", { maximumFractionDigits: 1 }) + "개"
       : "도달 불가";
-    const comparison = createReachComparison({
-      quantity: label + " 사용량",
-      averageAttempts: formatCubeCount(prime.expectedResets),
-    });
+    const comparison = createReachComparison([
+      { label: label + " 사용량", average: formatCubeCount(prime.expectedResets) },
+    ]);
     return createReachChanceControl({
       id: toolId + "-prime-target-chance-range",
       value: state.targetChancePercent,
@@ -1477,13 +1476,16 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       averageValue: calculateGeometricMeanChance(prime.probability) * 100,
       resetTitle: "평균 큐브 사용량 기준으로 봅니다.",
       rangeKey: "target-chance-range", numberKey: "target-chance-number",
-      metrics: comparison.metrics,
+      comparison: comparison.node,
       normalize: normalizePotentialTargetChance,
       onChange: (value, { average }) => {
-        state.targetChancePercent = value;
         state.targetChanceAverage = average;
-        const attempts = average ? prime.expectedResets : calculateResetsForChance(prime.probability, value / 100);
-        comparison.update(value, formatCubeCount(attempts));
+        if (average) {
+          comparison.update(null);
+          return;
+        }
+        state.targetChancePercent = value;
+        comparison.update(value, formatCubeCount(calculateResetsForChance(prime.probability, value / 100)));
       },
       onCommit: persist,
     });
@@ -1507,8 +1509,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     picker.setAttribute("role", "group");
     picker.classList.add("prime-comparison-basis");
     picker.setAttribute("aria-label", "적정가 비교 기준");
-    section.append(picker);
-
     const targetSets = activeTargetSets.map(({ targets }) => targets);
     const { meso, prime, breakEvenPrice, equivalentTargetSets, ignoreFirstLine } =
       primeComparisonResults(targetSets, profile, basis);
@@ -1519,6 +1519,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         : `약 ${formatMesoPreciseMan(breakEvenPrice)}`;
     section.append(
       ...(reachable ? [primeReachChanceSection(prime, label)] : []),
+      picker,
       metricGrid(metric(label + " 1개 적정가", price)),
     );
     if (equivalentTargetSets) {
@@ -1601,6 +1602,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       title,
       setNumber,
       result,
+      fixedFirstOption: primeOptions.fixedFirstOption,
       ...(statEquivalent ? {
         formatTotal: ({ score, scores }) => `${formatOptionGrade(score ?? scores[0])}%급`,
         emptyMessage: `현재 확률표에는 ${formatGrade(threshold)}%급 이상이 되는 옵션 조합이 없습니다.`,
@@ -1615,7 +1617,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function successConditions(targetSets, profile, primeOptions = {}) {
     const list = element("div", "success-conditions");
-    if (primeOptions.fixedFirstOption) list.append(resultLine("고정 첫 줄", primeOptions.fixedFirstOption));
     targetSets.forEach((targetSet, index) => {
       if (index > 0) list.append(element("span", "success-conditions__or", "또는"));
       const item = element("div", "success-condition");
@@ -1669,34 +1670,35 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
   function reachChanceSection(result, methodInfo) {
     const hasCost = methodInfo.usesMeso && result.resetCost !== null;
     const expectedCounts = result.dependsOnFirstLine ? result.expectedResetsRange : [result.expectedResets];
-    const comparison = createReachComparison({
-      quantity: methodInfo.usesMeso ? "재설정" : "큐브",
-      averageAttempts: formatRange(expectedCounts, formatAttempts),
-      averageCost: hasCost ? formatRange(
-        result.dependsOnFirstLine ? result.expectedCostRange : [result.expectedCost],
-        formatMeso,
-      ) : null,
-    });
-    const averageChance = result.dependsOnFirstLine ? null
-      : calculateGeometricMeanChance(result.probability) * 100;
+    const comparison = createReachComparison([
+      { label: methodInfo.usesMeso ? "재설정 횟수" : "큐브 사용량", average: formatRange(expectedCounts, formatAttempts) },
+      ...(hasCost ? [{ label: "비용", average: formatRange(
+        result.dependsOnFirstLine ? result.expectedCostRange : [result.expectedCost], formatMeso,
+      ) }] : []),
+    ]);
+    const averageChance = result.dependsOnFirstLine ? null : calculateGeometricMeanChance(result.probability);
     const control = createReachChanceControl({
       id: `${toolId}-target-chance-range`,
       value: state.targetChancePercent,
       min: MIN_TARGET_CHANCE, max: MAX_TARGET_CHANCE,
       average: state.targetChanceAverage,
-      averageValue: averageChance,
-      averagePlaceholder: "범위",
+      averageValue: averageChance === null ? null : averageChance * 100,
+      averagePlaceholder: result.dependsOnFirstLine ? "범위" : "—",
       resetTitle: methodInfo.usesMeso
         ? "평균 재설정 횟수와 비용 기준으로 봅니다."
         : "평균 큐브 사용 횟수 기준으로 봅니다.",
       rangeKey: "target-chance-range", numberKey: "target-chance-number",
-      metrics: comparison.metrics,
+      comparison: comparison.node,
       normalize: normalizePotentialTargetChance,
       onChange: (value, { average }) => {
-        if (value !== null) state.targetChancePercent = value;
         state.targetChanceAverage = average;
+        if (average) {
+          comparison.update(null);
+          return;
+        }
+        state.targetChancePercent = value;
         const probabilities = result.dependsOnFirstLine ? result.probabilityRange : [result.probability];
-        const counts = average ? expectedCounts : probabilities.map((p) => calculateResetsForChance(p, value / 100));
+        const counts = probabilities.map((p) => calculateResetsForChance(p, value / 100));
         comparison.update(value, formatRange(counts, formatAttempts), hasCost
           ? formatRange(counts, (count) => Number.isFinite(count)
             ? formatMeso(count * result.resetCost) : "도달 불가")
@@ -1714,11 +1716,10 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function rankUpReachChanceSection(plan, methodInfo, onSelectionChange) {
     const hasCost = methodInfo.usesMeso && plan.expectedCost !== null;
-    const comparison = createReachComparison({
-      quantity: methodInfo.usesMeso ? "재설정" : "큐브",
-      averageAttempts: formatAttempts(plan.expectedAttempts),
-      averageCost: hasCost ? formatMeso(plan.expectedCost) : null,
-    });
+    const comparison = createReachComparison([
+      { label: methodInfo.usesMeso ? "재설정 횟수" : "큐브 사용량", average: formatAttempts(plan.expectedAttempts) },
+      ...(hasCost ? [{ label: "비용", average: formatMeso(plan.expectedCost) }] : []),
+    ]);
     const averageChance = calculatePotentialRankUpChanceWithinBudget(plan,
       hasCost ? plan.expectedCost : plan.expectedAttempts, { attempts: !hasCost }) * 100;
     return createReachChanceControl({
@@ -1731,15 +1732,17 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         ? "평균 재설정 횟수와 비용 기준으로 봅니다."
         : "평균 큐브 사용 횟수 기준으로 봅니다.",
       rangeKey: "rank-up-target-chance-range", numberKey: "rank-up-target-chance-number",
-      metrics: comparison.metrics,
+      comparison: comparison.node,
       normalize: normalizePotentialTargetChance,
       onChange: (value, { average }) => {
-        state.targetChancePercent = value;
         state.targetChanceAverage = average;
-        const reach = average ? { attempts: plan.expectedAttempts, cost: plan.expectedCost }
-          : calculatePotentialRankUpReachForChance(plan, value / 100);
-        comparison.update(value, formatAttempts(reach.attempts), hasCost ? formatMeso(reach.cost) : null);
-        const label = average ? "평균" : `${formatReachChancePercent(value)} 기대`;
+        if (average) comparison.update(null);
+        else {
+          state.targetChancePercent = value;
+          const reach = calculatePotentialRankUpReachForChance(plan, value / 100);
+          comparison.update(value, formatAttempts(reach.attempts), hasCost ? formatMeso(reach.cost) : null);
+        }
+        const label = average ? "평균" : formatReachChanceHeading(value);
         onSelectionChange({ chance: value / 100, average, label });
       },
       onCommit: persist,

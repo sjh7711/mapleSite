@@ -1,4 +1,5 @@
 import { MAX_ABILITY_HONOR_PRICE_MAN, PUBLISHED_PRICE_UPDATE_KEY } from "../shared/ability-price-defaults.js";
+import { DEFAULT_ADD_OPTION_FLAME_PRICES, MAX_ADD_OPTION_FLAME_PRICE_MAN } from "../shared/add-option-prices.js";
 import { MAX_STARFORCE_PRICE_EOK } from "../shared/starforce-price-catalog.js";
 import { foldedPresets, groupPresetsByLevel } from "../shared/starforce-equipment-presets.js";
 
@@ -49,7 +50,15 @@ if (form) {
   const save = document.querySelector("#admin-save");
   const reload = document.querySelector("#admin-reload");
   const honorPrice = document.querySelector("#admin-ability-honor-price");
-  honorPrice.max = String(MAX_ABILITY_HONOR_PRICE_MAN);
+  const abyssPrice = document.querySelector("#admin-abyss-flame-price");
+  const strongPrice = document.querySelector("#admin-strong-flame-price");
+  const specialPrices = [
+    { input: honorPrice, limit: MAX_ABILITY_HONOR_PRICE_MAN, getValue: (document) => document.abilityHonorPriceMan },
+    { input: abyssPrice, limit: MAX_ADD_OPTION_FLAME_PRICE_MAN, getValue: (document) =>
+      document.addOptionFlamePrices?.abyssPrice ?? DEFAULT_ADD_OPTION_FLAME_PRICES.abyssPrice },
+    { input: strongPrice, limit: MAX_ADD_OPTION_FLAME_PRICE_MAN, getValue: (document) =>
+      document.addOptionFlamePrices?.strongPrice ?? DEFAULT_ADD_OPTION_FLAME_PRICES.strongPrice },
+  ];
   let current = null;
   let dirty = false;
   let busy = false;
@@ -57,10 +66,13 @@ if (form) {
   const expandedGroups = new Set();
   const inputs = new Map();
   const changed = () => {
-    const abilityPriceChanged = Boolean(current) && honorPrice.valueAsNumber !== current.abilityHonorPriceMan;
-    dirty = abilityPriceChanged || [...inputs].some(([id, input]) => Number(input.value) !== current?.prices[id]);
-    honorPrice.closest(".admin-equipment-row").dataset.dirty = String(abilityPriceChanged);
-    honorPrice.disabled = busy || !current;
+    const specialPriceChanges = specialPrices.map(({ input, getValue }) => {
+      const changed = Boolean(current) && input.valueAsNumber !== getValue(current);
+      input.closest(".admin-equipment-row").dataset.dirty = String(changed);
+      input.disabled = busy || !current;
+      return changed;
+    });
+    dirty = specialPriceChanges.some(Boolean) || [...inputs].some(([id, input]) => Number(input.value) !== current?.prices[id]);
     save.disabled = busy || !dirty;
     for (const [id, input] of inputs) input.closest(".admin-equipment-row").dataset.dirty = String(Number(input.value) !== current?.prices[id]);
     for (const button of list.querySelectorAll(".admin-parts-toggle")) {
@@ -68,9 +80,12 @@ if (form) {
         Number(inputs.get(item.id)?.value) !== current.prices[item.id]));
     }
   };
-  honorPrice.addEventListener("input", changed);
+  for (const { input, limit } of specialPrices) {
+    input.max = String(limit);
+    input.addEventListener("input", changed);
+  }
   const render = () => {
-    honorPrice.value = String(current.abilityHonorPriceMan);
+    for (const { input, getValue } of specialPrices) input.value = String(getValue(current));
     inputs.clear();
     const catalog = new Map(current.catalog.map((item) => [item.id, item]));
     const equipmentRow = (item) => {
@@ -163,7 +178,8 @@ if (form) {
     if (other) other.open = true;
   }, true);
   const load = async () => {
-    busy = true; save.disabled = true; reload.disabled = true; honorPrice.disabled = true;
+    busy = true; save.disabled = true; reload.disabled = true;
+    for (const { input } of specialPrices) input.disabled = true;
     try {
       current = await api("/api/admin/starforce-prices"); render();
       notify("가격을 불러왔습니다.");
@@ -176,12 +192,18 @@ if (form) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (busy || !dirty || !form.reportValidity()) return;
-    busy = true; save.disabled = true; reload.disabled = true; honorPrice.disabled = true;
+    busy = true; save.disabled = true; reload.disabled = true;
+    for (const { input } of specialPrices) input.disabled = true;
     for (const input of inputs.values()) input.disabled = true;
     notify("가격을 저장하는 중입니다.");
     try {
       const prices = Object.fromEntries([...inputs].map(([id, input]) => [id, Number(input.value)]));
-      const result = await api("/api/admin/starforce-prices", { method: "PUT", body: JSON.stringify({ revision: current.revision, prices, abilityHonorPriceMan: honorPrice.valueAsNumber }) });
+      const result = await api("/api/admin/starforce-prices", { method: "PUT", body: JSON.stringify({
+        revision: current.revision,
+        prices,
+        abilityHonorPriceMan: honorPrice.valueAsNumber,
+        addOptionFlamePrices: { abyssPrice: abyssPrice.valueAsNumber, strongPrice: strongPrice.valueAsNumber },
+      }) });
       current = { ...current, ...result }; render();
       notify("저장했습니다. 운영·프리뷰의 공통 기본 가격에 적용됩니다.", "success");
       localStorage.setItem(PUBLISHED_PRICE_UPDATE_KEY, String(current.revision));

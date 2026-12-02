@@ -268,7 +268,7 @@ test("자석펫 결과는 평균으로 시작하고 확률 입력 시 목표 확
   assert.match(component, /목표 도달 확률 직접 입력/);
   assert.match(
     source,
-    /onChange: \(value, \{ average, phase, control, metrics \}\)[\s\S]*state\.resultMode = average \? "average" : "chance"[\s\S]*scheduleCalculation\(value\)[\s\S]*flushPendingCalculation\(\)/,
+    /onChange: \(value, \{ average, phase, control \}\)[\s\S]*state\.resultMode = average \? "average" : "chance"[\s\S]*scheduleCalculation\(value\)[\s\S]*flushPendingCalculation\(\)/,
   );
   assert.match(
     source,
