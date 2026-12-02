@@ -1737,7 +1737,22 @@ function resultCard() {
   return section;
 }
 
+let jobSearchRenderObserver = null;
+
 function render() {
+  const active = document.activeElement;
+  if (active?.matches('[data-key="ability-job"][aria-expanded="true"]')) {
+    // 가격 조회나 전략 계산이 끝나도 검색 중인 입력란을 교체하지 않는다.
+    if (!jobSearchRenderObserver) {
+      jobSearchRenderObserver = new MutationObserver(() => {
+        if (active.getAttribute("aria-expanded") !== "true") render();
+      });
+      jobSearchRenderObserver.observe(active, { attributeFilter: ["aria-expanded"] });
+    }
+    return;
+  }
+  jobSearchRenderObserver?.disconnect();
+  jobSearchRenderObserver = null;
   if (state.method !== "optimal") stopOptimalStrategyWorker();
   const grid = element("div", "calculator-grid calculator-grid--ability");
   const controls = element("div", "calculator-column");
