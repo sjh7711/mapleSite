@@ -44,6 +44,7 @@ import {
   migratePrimePotentialTargetSets,
   migratePotentialTargetChanceDefault,
   normalizePotentialTargetChance,
+  orderAdditionalFirstLineOptions,
   orderPotentialTargetTypes,
   summarizePotentialTargetEquivalents,
 } from "./potential-target-ui.js";
@@ -647,7 +648,10 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
   }
 
   function primeFirstTargetControl() {
-    const names = [...new Set(tables?.[0]?.map(({ name }) => name))];
+    const firstLineNames = [...new Set(tables?.[0]?.map(({ name }) => name))];
+    const names = isAdditional
+      ? orderAdditionalFirstLineOptions(firstLineNames, availableTargetTypes)
+      : firstLineNames;
     const select = searchableSelect([
       { value: "", label: "현재 첫 줄 선택" },
       ...names.map((name) => ({ value: name, label: name })),

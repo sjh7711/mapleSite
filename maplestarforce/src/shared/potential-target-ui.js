@@ -1,5 +1,6 @@
 import {
   POTENTIAL_PAGE_TARGETS,
+  getAvailablePotentialTargetTypes,
 } from "maple-core/potential";
 
 export const MIN_TARGET_CHANCE_PERCENT = 0.01;
@@ -185,6 +186,19 @@ export function orderPotentialTargetTypes(types, { system } = {}) {
     }
     return (originalOrder.get(left) ?? 0) - (originalOrder.get(right) ?? 0);
   });
+}
+
+/** 현재 첫 줄의 공식 옵션을 에디셔널 목표 목록의 옵션 종류 순서로 정렬한다. */
+export function orderAdditionalFirstLineOptions(names, orderedTargetTypes) {
+  const ranks = new Map(orderedTargetTypes.map((type, index) => [type, index]));
+  const ranked = names.map((name) => {
+    const types = getAvailablePotentialTargetTypes([[{ name }]], { system: "additional" });
+    // 올스탯은 개별 스탯 목표에도 기여하지만 목록에서는 별도 종류로 표시한다.
+    const type = types.find((value) => value.startsWith("all-stat-")) ??
+      types.find((value) => value !== "stat-equivalent");
+    return { name, rank: ranks.get(type) ?? ranks.size };
+  });
+  return ranked.sort((left, right) => left.rank - right.rank).map(({ name }) => name);
 }
 
 /** 같은 옵션을 다른 칸에서도 고를 수 있으며 주스탯%급만 첫 칸에 제한한다. */

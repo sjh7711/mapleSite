@@ -21,6 +21,7 @@ import {
   mergePotentialTargets,
   migratePotentialTargetChanceDefault,
   normalizePotentialTargetChance,
+  orderAdditionalFirstLineOptions,
   orderPotentialTargetTypes,
   summarizePotentialTargetEquivalents,
 } from "../src/shared/potential-target-ui.js";
@@ -143,6 +144,21 @@ test("에디셔널 신규 수치 목표를 빠짐없이 표시 순서에 포함�
       `${type} 표시 순서가 필요합니다.`,
     );
   }
+});
+
+test("프에큐 현재 첫 줄을 화에큐와 같은 옵션 종류 순서로 표시한다", () => {
+  const names = [
+    "최대 MP +8%", "올스탯 +6%", "STR +8%", "마력 +12",
+    "공격력 +9%", "DEX +8%", "STR +6%", "스킬 재사용 대기시간 -1초",
+  ];
+  const targetTypes = orderPotentialTargetTypes(
+    getAvailablePotentialTargetTypes([names.map((name) => ({ name }))], { system: "additional" }),
+    { system: "additional" },
+  );
+  assert.deepEqual(orderAdditionalFirstLineOptions(names, targetTypes), [
+    "공격력 +9%", "스킬 재사용 대기시간 -1초", "STR +8%", "STR +6%", "DEX +8%",
+    "올스탯 +6%", "마력 +12", "최대 MP +8%",
+  ]);
 });
 
 test("에디셔널 목표를 mesu 유효 옵션 순서로 정렬한다", () => {
