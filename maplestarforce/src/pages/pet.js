@@ -800,7 +800,7 @@ function costCard() {
       chip("5%", state.auctionFeeRate === 0.05, () => setChoice("auctionFeeRate", 0.05)),
       chip("3%", state.auctionFeeRate === 0.03, () => setChoice("auctionFeeRate", 0.03)),
     )),
-    field("이벤트 확률 증가 (%)", num("wonderBlackEventIncreasePercent", { min: "0", max: "600", step: "1", disabled: !state.wonderBlackEvent })),
+    field("이벤트 확률 증가%", num("wonderBlackEventIncreasePercent", { min: "0", max: "600", step: "1", disabled: !state.wonderBlackEvent })),
   );
   exchangeRates.classList.add("pet-cost-grid", "pet-cost-grid--rates");
   const purchasePrices = row(

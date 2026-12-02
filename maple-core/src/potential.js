@@ -540,12 +540,13 @@ export function calculatePotentialRankUpReachForChance(plan, chance) {
 
 export const POTENTIAL_TARGETS = {
   "stat-percent": { label: "주스탯% 합", unit: "%" },
-  "stat-equivalent": { label: "주스탯 %급", unit: "%급" },
+  "stat-equivalent": { label: "주스탯%급", unit: "%급" },
   "stat-equivalent-no-crit": {
-    label: "주스탯 %급 (크뎀 제외)",
+    label: "주스탯%급 (크뎀 제외)",
     unit: "%급",
   },
-  "boss-stat-equivalent": { label: "보스전 주스탯% 환산", unit: "%" },
+  "boss-stat-equivalent": { label: "주스탯% 환산", unit: "%" },
+  "boss-attack-equivalent": { label: "공/마% 급", unit: "% 급" },
   "attack-percent": { label: "공격력/마력%", unit: "%" },
   "boss-damage": { label: "보스 데미지", unit: "%" },
   "ignore-defense": { label: "방어율 무시", unit: "%" },
@@ -557,14 +558,28 @@ export const POTENTIAL_TARGETS = {
 
 // 웹 계산기는 실제 잠재 옵션을 고르는 흐름이라 기존 봇용 목표와 분리한다.
 // 같은 계산 코어를 쓰되, 봇의 명령 선택지가 갑자기 바뀌지 않게 하기 위함이다.
+export const POTENTIAL_BOSS_DEFENSE = 380;
+
+export function isBossPotentialTarget(type) {
+  return type === "boss-stat-equivalent" || type === "boss-attack-equivalent";
+}
+
+export function getPotentialBossTargetType(part) {
+  return [1, 2, 3, 4, 5].includes(Number(part))
+    ? "boss-attack-equivalent"
+    : "boss-stat-equivalent";
+}
+
 export const POTENTIAL_PAGE_TARGETS = {
+  "boss-stat-equivalent": { label: "주스탯%급", unit: "%급" },
+  "boss-attack-equivalent": POTENTIAL_TARGETS["boss-attack-equivalent"],
   "stat-equivalent": { label: "주스탯%급", unit: "%급" },
-  "str-percent": { label: "STR %", unit: "%" },
-  "dex-percent": { label: "DEX %", unit: "%" },
-  "int-percent": { label: "INT %", unit: "%" },
-  "luk-percent": { label: "LUK %", unit: "%" },
-  "hp-percent": { label: "HP %", unit: "%" },
-  "all-stat-percent": { label: "올스탯 %", unit: "%" },
+  "str-percent": { label: "STR%", unit: "%" },
+  "dex-percent": { label: "DEX%", unit: "%" },
+  "int-percent": { label: "INT%", unit: "%" },
+  "luk-percent": { label: "LUK%", unit: "%" },
+  "hp-percent": { label: "HP%", unit: "%" },
+  "all-stat-percent": { label: "올스탯%", unit: "%" },
   "str-flat": { label: "STR", unit: "" },
   "dex-flat": { label: "DEX", unit: "" },
   "int-flat": { label: "INT", unit: "" },
@@ -575,18 +590,18 @@ export const POTENTIAL_PAGE_TARGETS = {
   "int-per-nine": { label: "캐릭터 기준 9레벨 당 INT", unit: "" },
   "luk-per-nine": { label: "캐릭터 기준 9레벨 당 LUK", unit: "" },
   "hp-flat": { label: "HP", unit: "" },
-  "attack-power-percent": { label: "공격력 %", unit: "%" },
-  "magic-power-percent": { label: "마력 %", unit: "%" },
+  "attack-power-percent": { label: "공격력%", unit: "%" },
+  "magic-power-percent": { label: "마력%", unit: "%" },
   "attack-power-flat": { label: "공격력", unit: "" },
   "magic-power-flat": { label: "마력", unit: "" },
-  damage: { label: "데미지 %", unit: "%" },
-  "boss-damage": { label: "보스 공격 시 데미지 %", unit: "%" },
-  "ignore-defense": { label: "몬스터 방어율 무시 %", unit: "%" },
-  "critical-rate": { label: "크리티컬 확률 %", unit: "%" },
-  "critical-damage": { label: "크리티컬 데미지 %", unit: "%" },
+  damage: { label: "데미지%", unit: "%" },
+  "boss-damage": { label: "보스 공격 시 데미지%", unit: "%" },
+  "ignore-defense": { label: "몬스터 방어율 무시%", unit: "%" },
+  "critical-rate": { label: "크리티컬 확률%", unit: "%" },
+  "critical-damage": { label: "크리티컬 데미지%", unit: "%" },
   cooldown: { label: "재사용 대기시간 감소", unit: "초" },
-  meso: { label: "메소 획득량 %", unit: "%" },
-  drop: { label: "아이템 드롭률 %", unit: "%" },
+  meso: { label: "메소 획득량%", unit: "%" },
+  drop: { label: "아이템 드롭률%", unit: "%" },
   "auto-steal": { label: "공격 시 오토스틸", unit: "%" },
 };
 
@@ -1258,6 +1273,11 @@ export function convertPotentialTargetToEquivalents({
     ].includes(targetType)
   ) {
     mainStatPercent = value;
+  } else if (targetType === "boss-attack-equivalent") {
+    attackPercent = value;
+    if (Number.isFinite(attackCoefficient) && attackCoefficient > 0) {
+      mainStatPercent = value * attackCoefficient;
+    }
   } else if (targetType in STAT_PERCENT_TARGET_INDEX) {
     const targetStat = MAIN_STATS[STAT_PERCENT_TARGET_INDEX[targetType]];
     if (mainStat === targetStat) {
@@ -1363,7 +1383,9 @@ export function convertPotentialTargetToEquivalents({
     }
   } else if (targetType === "ignore-defense") {
     const defense = Number(enemyDefense);
-    if (Number.isFinite(defense) && defense > 0) {
+    if (statEquivalence.includePotentialIgnoreDefense === false) {
+      mainStatPercent = 0;
+    } else if (Number.isFinite(defense) && defense > 0) {
       mainStatPercent = calculateCharacterIgnoreDefenseEquivalent({
         statEquivalence,
         addedIgnoreDefense: value / 100,
@@ -1614,11 +1636,9 @@ function getBossStatEquivalentScore({
   const relevantAttackPercent =
     attackType === "magic" ? state.magicPercent : state.attackPercent;
   const addedIgnoreDefense = 1 - state.ignoreDefenseRemaining;
-  const ignoreDefenseScore = calculateCharacterIgnoreDefenseEquivalent({
-    statEquivalence,
-    addedIgnoreDefense,
-    enemyDefense,
-  });
+  const ignoreDefenseScore = statEquivalence.includePotentialIgnoreDefense === false
+    ? 0
+    : calculateCharacterIgnoreDefenseEquivalent({ statEquivalence, addedIgnoreDefense, enemyDefense });
   if (ignoreDefenseScore === null) {
     throw new Error("선택한 적 방어율에서 방어율 무시 환산을 계산하지 못했습니다.");
   }
@@ -1637,6 +1657,7 @@ function getBossStatEquivalentScore({
     relevantAttackPercent * statEquivalence.attackPercentToMainPercent +
     (state.bossDamage + state.damage) *
       statEquivalence.bossDamageToMainPercent +
+    state.criticalRate * (statEquivalence.criticalRateToMainPercent ?? 0) +
     ignoreDefenseScore
   );
 }
@@ -1695,8 +1716,8 @@ function getTargetScore({
       statEquivalence,
     });
   }
-  if (targetType === "boss-stat-equivalent") {
-    return getBossStatEquivalentScore({
+  if (isBossPotentialTarget(targetType)) {
+    const score = getBossStatEquivalentScore({
       state,
       mainStat,
       subStat,
@@ -1706,6 +1727,9 @@ function getTargetScore({
       statEquivalence,
       enemyDefense,
     });
+    return targetType === "boss-attack-equivalent"
+      ? score / statEquivalence.attackPercentToMainPercent
+      : score;
   }
   if (targetType === "attack-percent") {
     return attackType === "magic" ? state.magicPercent : state.attackPercent;
@@ -1805,7 +1829,7 @@ function validateCalculationOptions({
   if (
     targetType === "stat-equivalent" ||
     targetType === "stat-equivalent-no-crit" ||
-    targetType === "boss-stat-equivalent"
+    isBossPotentialTarget(targetType)
   ) {
     const xenonEquivalent = mainStat === "ALL" &&
       ["STR", "DEX", "LUK"].every((stat) =>
@@ -1819,7 +1843,7 @@ function validateCalculationOptions({
       Number.isFinite(statEquivalence?.flatAttackToMainPercent) &&
       Number.isFinite(statEquivalence?.allStatPercentToMainPercent);
     if (!MAIN_STATS.includes(mainStat) && !xenonEquivalent) {
-      throw new RangeError("주스탯 %급은 STR/DEX/INT/LUK 중 하나를 선택해 주세요.");
+      throw new RangeError("주스탯%급은 STR/DEX/INT/LUK 중 하나를 선택해 주세요.");
     }
     if (subStats !== undefined && !Array.isArray(subStats)) {
       throw new RangeError("부스탯 목록은 배열로 전달해 주세요.");
@@ -1833,10 +1857,10 @@ function validateCalculationOptions({
       throw new RangeError("부스탯은 STR/DEX/INT/LUK 또는 없음으로 골라 주세요.");
     }
     if (!Number.isInteger(characterLevel) || characterLevel < 1 || characterLevel > 300) {
-      throw new RangeError("주스탯 %급 계산에는 1~300 사이의 캐릭터 레벨이 필요합니다.");
+      throw new RangeError("주스탯%급 계산에는 1~300 사이의 캐릭터 레벨이 필요합니다.");
     }
   }
-  if (targetType === "boss-stat-equivalent") {
+  if (isBossPotentialTarget(targetType)) {
     for (const key of [
       "attackPercentToMainPercent",
       "bossDamageToMainPercent",
@@ -1846,39 +1870,62 @@ function validateCalculationOptions({
         throw new Error("보스 환산에는 API로 계산한 개인 환산값이 필요합니다.");
       }
     }
-    if (
-      !Number.isFinite(statEquivalence?.currentIgnoreDefense) ||
-      statEquivalence.currentIgnoreDefense < 0 ||
-      statEquivalence.currentIgnoreDefense > 1
-    ) {
-      throw new Error("보스 환산에는 현재 방어율 무시 정보가 필요합니다.");
-    }
-    if (!Number.isFinite(enemyDefense) || enemyDefense <= 0) {
-      throw new RangeError("적 방어율은 0보다 큰 백분율로 입력해 주세요.");
-    }
-    const defenseMultiplier =
-      1 - (enemyDefense / 100) * (1 - statEquivalence.currentIgnoreDefense);
-    if (defenseMultiplier <= 0) {
-      throw new RangeError(
-        "현재 방어율 무시로는 선택한 적 방어율을 뚫지 못해 보스 환산을 계산할 수 없습니다.",
-      );
+    if (statEquivalence.includePotentialIgnoreDefense !== false) {
+      validatePotentialIgnoreDefense(statEquivalence, enemyDefense);
     }
   }
   if (
-    [
+    (isBossPotentialTarget(targetType) || [
       "stat-equivalent",
       "stat-equivalent-no-crit",
-      "boss-stat-equivalent",
       "attack-percent",
-    ].includes(targetType) &&
+    ].includes(targetType)) &&
     !["attack", "magic"].includes(attackType)
   ) {
     throw new RangeError("공격력 또는 마력 계열을 선택해 주세요.");
   }
 }
 
+function validatePotentialIgnoreDefense(statEquivalence, enemyDefense) {
+  if (
+    !Number.isFinite(statEquivalence?.currentIgnoreDefense) ||
+    statEquivalence.currentIgnoreDefense < 0 ||
+    statEquivalence.currentIgnoreDefense > 1
+  ) {
+    throw new Error("보스 환산에는 현재 방어율 무시 정보가 필요합니다.");
+  }
+  if (!Number.isFinite(enemyDefense) || enemyDefense <= 0) {
+    throw new RangeError("적 방어율은 0보다 큰 백분율로 입력해 주세요.");
+  }
+  const defenseMultiplier =
+    1 - (enemyDefense / 100) * (1 - statEquivalence.currentIgnoreDefense);
+  if (defenseMultiplier <= 0) {
+    throw new RangeError(
+      "현재 방어율 무시로는 선택한 적 방어율을 뚫지 못해 보스 환산을 계산할 수 없습니다.",
+    );
+  }
+}
+
+export function hasPotentialBossProfile(profile, includeIgnoreDefense = true) {
+  if (!profile) return false;
+  try {
+    validateCalculationOptions({
+      ...profile,
+      target: 1,
+      targetType: "boss-stat-equivalent",
+      characterLevel: Math.round(profile.characterLevel ?? profile.character?.level),
+      subStat: profile.subStat === "none" ? null : profile.subStat,
+      statEquivalence: { ...profile.statEquivalence, includePotentialIgnoreDefense: includeIgnoreDefense },
+      enemyDefense: POTENTIAL_BOSS_DEFENSE,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * 잠재 옵션 조합을 현재 캐릭터 기준 주스탯 %급으로 환산한다.
+ * 잠재 옵션 조합을 현재 캐릭터 기준 주스탯%급으로 환산한다.
  * 전체 세 줄 판정과 같은 파서·누적·환산식을 사용한다.
  */
 export function calculatePotentialOptionsStatEquivalent({
@@ -1890,6 +1937,8 @@ export function calculatePotentialOptionsStatEquivalent({
   characterLevel,
   statEquivalence = STAT_EQUIVALENCE,
   includeCriticalDamage = true,
+  bossTargetType = null,
+  enemyDefense = POTENTIAL_BOSS_DEFENSE,
 }) {
   if (
     !Array.isArray(optionNames) ||
@@ -1901,22 +1950,23 @@ export function calculatePotentialOptionsStatEquivalent({
   if (subStat === "none") subStat = null;
   validateCalculationOptions({
     target: 1,
-    targetType: includeCriticalDamage
+    targetType: bossTargetType ?? (includeCriticalDamage
       ? "stat-equivalent"
-      : "stat-equivalent-no-crit",
+      : "stat-equivalent-no-crit"),
     mainStat,
     subStat,
     subStats,
     attackType,
     characterLevel,
     statEquivalence,
+    enemyDefense,
   });
   const state = optionNames.reduce(
     (current, optionName) =>
       addMetrics(current, parsePotentialOption(optionName), optionName),
     createState(),
   );
-  const score = getStatEquivalentScore({
+  const context = {
     state,
     mainStat,
     subStat,
@@ -1925,14 +1975,18 @@ export function calculatePotentialOptionsStatEquivalent({
     characterLevel,
     includeCriticalDamage,
     statEquivalence,
-  });
+    enemyDefense,
+  };
+  const score = bossTargetType
+    ? getTargetScore({ ...context, targetType: bossTargetType })
+    : getStatEquivalentScore(context);
   if (!Number.isFinite(score)) {
-    throw new Error("주스탯 %급 환산값을 계산하지 못했습니다.");
+    throw new Error("주스탯%급 환산값을 계산하지 못했습니다.");
   }
   return score;
 }
 
-/** 공식 잠재 옵션 한 줄을 현재 캐릭터 기준 주스탯 %급으로 환산한다. */
+/** 공식 잠재 옵션 한 줄을 현재 캐릭터 기준 주스탯%급으로 환산한다. */
 export function calculatePotentialOptionStatEquivalent(options) {
   return calculatePotentialOptionsStatEquivalent({
     ...options,
@@ -2005,7 +2059,8 @@ export function getPotentialSuccessCombinations({
     if (lineIndex === lines.length) {
       if (!options.length) return;
       const scores = scoresFor(state);
-      if (!conditions.every(({ target }, index) => scores[index] + Number.EPSILON >= target)) return;
+      if (!conditions.every(({ target, targetType }, index) =>
+        scores[index] + (isBossPotentialTarget(targetType) ? 1e-9 : Number.EPSILON) >= target)) return;
       const names = options.map(({ name }) => name).toSorted(compareNames);
       const key = JSON.stringify(names);
       if (combinations.has(key)) return;
@@ -2178,7 +2233,8 @@ export function calculatePotentialExpected({
               }),
             );
           }
-          return scores.get(condition.targetType) + Number.EPSILON >= condition.target;
+          return scores.get(condition.targetType) +
+            (isBossPotentialTarget(condition.targetType) ? 1e-9 : Number.EPSILON) >= condition.target;
         });
       });
       if (firstMatches && success) successProbability += probability;
@@ -2327,6 +2383,53 @@ export function calculatePrimePotentialCostComparison({
   return { meso, prime, breakEvenPrice };
 }
 
+/** Convert the selected targets and optional fixed line into one boss grade. */
+export function getPotentialBossEquivalentGoal({
+  targets,
+  bossTargetType,
+  fixedFirstOption = null,
+  enemyDefense = POTENTIAL_BOSS_DEFENSE,
+  ...options
+}) {
+  const statEquivalence = options.statEquivalence ?? {};
+  const withoutIgnoreDefense = { ...statEquivalence, includePotentialIgnoreDefense: false };
+  const fixed = fixedFirstOption && parsePotentialOption(fixedFirstOption);
+  let grade = fixed ? calculatePotentialOptionsStatEquivalent({
+    ...options, statEquivalence: withoutIgnoreDefense,
+    optionNames: [fixedFirstOption], bossTargetType, enemyDefense,
+  }) : 0;
+  let ignoreDefenseRemaining = 1 - (fixed?.ignoreDefense ?? 0) / 100;
+  let cooldown = fixed?.cooldown ?? 0;
+  const conditions = [];
+  const unitKey = bossTargetType === "boss-attack-equivalent" ? "attackPercent" : "mainStatPercent";
+  for (const goal of targets) {
+    if (goal.targetType === "ignore-defense") {
+      ignoreDefenseRemaining *= 1 - goal.target / 100;
+    } else if (goal.targetType === "cooldown") {
+      cooldown += goal.target;
+    } else {
+      const equivalent = convertPotentialTargetToEquivalents({
+        ...options, ...goal, statEquivalence, enemyDefense,
+      })[unitKey];
+      if (equivalent > 0) grade += equivalent;
+      else conditions.push(goal);
+    }
+  }
+  if (ignoreDefenseRemaining < 1 && statEquivalence.includePotentialIgnoreDefense !== false) {
+    const ignoreDefenseGrade = convertPotentialTargetToEquivalents({
+      targetType: "ignore-defense",
+      target: (1 - ignoreDefenseRemaining) * 100,
+      statEquivalence,
+      enemyDefense,
+    })[unitKey];
+    if (ignoreDefenseGrade === null) throw new RangeError("방무 환산값을 계산할 수 없습니다.");
+    grade += ignoreDefenseGrade;
+  }
+  if (grade > 0) conditions.unshift({ targetType: bossTargetType, target: grade });
+  if (cooldown > 0) conditions.push({ targetType: "cooldown", target: cooldown });
+  return conditions;
+}
+
 /** Price a fixed first line against meso rerolls for the selected lower-line goals. */
 export function calculatePrimePotentialGoalComparison({
   tables,
@@ -2341,6 +2444,22 @@ export function calculatePrimePotentialGoalComparison({
         ...options, tables, fixedFirstOption, targetSets, keepFirstOption: true, ignoreFirstLine: true,
       }),
       ignoreFirstLine: true,
+    };
+  }
+
+  if (isBossPotentialTarget(basis)) {
+    const equivalentTargetSets = targetSets.map((targets) => getPotentialBossEquivalentGoal({
+      ...options, targets, fixedFirstOption, bossTargetType: basis,
+    }));
+    if (equivalentTargetSets.some((conditions) => conditions.length === 0)) {
+      throw new RangeError("환산할 옵션을 하나 이상 선택해 주세요.");
+    }
+    return {
+      ...calculatePrimePotentialCostComparison({
+        ...options, tables, fixedFirstOption, targetSets: equivalentTargetSets,
+      }),
+      equivalentTargetSets,
+      ignoreFirstLine: false,
     };
   }
 
@@ -2486,9 +2605,9 @@ function probabilityMeeting(outcomes, requirements) {
   }, 0);
 }
 
-function adjustedProbabilityMeeting(outcomes, requirements) {
+function adjustedProbabilityMeeting(outcomes, requirements, scoreAt = (outcome, index) => outcome.scores[index]) {
   const matches = (outcome) => requirements.every(
-    (required, index) => outcome.scores[index] + Number.EPSILON >= required,
+    (required, index) => required <= Number.EPSILON || scoreAt(outcome, index) + 1e-9 >= required,
   );
   const rawProbability = outcomes.reduce(
     (sum, outcome) => matches(outcome) ? sum + outcome.probability : sum,
@@ -2548,20 +2667,37 @@ export function calculateCombinedPotentialExpected({
       statEquivalence,
       enemyDefense,
     });
-    if (condition.targetType === "boss-stat-equivalent") {
-      throw new RangeError("통합 계산은 보스전 주스탯% 환산 목표를 지원하지 않습니다.");
-    }
   }
 
   const conditions = expandAllStatTargetConditions(targets);
+  const bossIncludesIgnoreDefense = statEquivalence.includePotentialIgnoreDefense !== false &&
+    conditions.some(({ targetType }) => isBossPotentialTarget(targetType)) &&
+    [regularTables, additionalTables].some((tables) =>
+      tables.some((line) => line.some(({ name }) => parsePotentialOption(name).ignoreDefense > 0)),
+    );
+  // Keep the two contributions separate. A higher minimum raw IED and a higher
+  // minimum non-IED score can only improve the guaranteed final grade.
+  const ignoreDefenseIndex = bossIncludesIgnoreDefense ? conditions.length : -1;
+  const distributionConditions = bossIncludesIgnoreDefense
+    ? [...conditions, { targetType: "ignore-defense", target: 0 }]
+    : conditions;
+  const ignoreDefenseScores = conditions.map(({ targetType }) => {
+    if (!bossIncludesIgnoreDefense || !isBossPotentialTarget(targetType)) return 0;
+    const units = convertPotentialTargetToEquivalents({
+      targetType: "ignore-defense", target: 100, statEquivalence, enemyDefense,
+    });
+    return targetType === "boss-attack-equivalent" ? units.attackPercent : units.mainStatPercent;
+  });
   const distributionOptions = {
-    conditions,
+    conditions: distributionConditions,
     mainStat,
     subStat,
     subStats,
     attackType,
     characterLevel,
-    statEquivalence,
+    statEquivalence: bossIncludesIgnoreDefense
+      ? { ...statEquivalence, includePotentialIgnoreDefense: false }
+      : statEquivalence,
     enemyDefense,
   };
   const regularOutcomes = enumeratePotentialScoreDistribution({
@@ -2573,16 +2709,17 @@ export function calculateCombinedPotentialExpected({
     tables: additionalTables,
   });
   const targetValues = conditions.map(({ target }) => Number(target));
+  const allocationCaps = bossIncludesIgnoreDefense ? [...targetValues, 100] : targetValues;
   const allocationByKey = new Map();
   const addAllocation = (values) => {
     const allocation = values.map((value, index) =>
-      Math.max(0, Math.min(targetValues[index], value)),
+      Math.max(0, Math.min(allocationCaps[index], value)),
     );
     const key = allocation.map((value) => Number(value).toFixed(10)).join("|");
     if (!allocationByKey.has(key)) allocationByKey.set(key, allocation);
   };
-  addAllocation(targetValues.map(() => 0));
-  addAllocation(targetValues);
+  addAllocation(allocationCaps.map(() => 0));
+  addAllocation(bossIncludesIgnoreDefense ? [...targetValues, 0] : targetValues);
   for (const outcome of regularOutcomes) addAllocation(outcome.scores);
 
   const regularResetCost = getPotentialResetCost(
@@ -2600,11 +2737,14 @@ export function calculateCombinedPotentialExpected({
   let best = null;
 
   for (const regularRequirements of allocationByKey.values()) {
+    const regularIgnoreDefense = bossIncludesIgnoreDefense
+      ? regularRequirements[ignoreDefenseIndex] / 100
+      : 0;
     const additionalRequirements = conditions.map((condition, index) =>
       combinedResidualTarget(
         condition.targetType,
         targetValues[index],
-        regularRequirements[index],
+        regularRequirements[index] + ignoreDefenseScores[index] * regularIgnoreDefense,
       ),
     );
     const regularNeeded = regularRequirements.some(
@@ -2617,7 +2757,13 @@ export function calculateCombinedPotentialExpected({
       ? adjustedProbabilityMeeting(regularOutcomes, regularRequirements)
       : { probability: 1, rawProbability: 1 };
     const additionalProbabilityResult = additionalNeeded
-      ? adjustedProbabilityMeeting(additionalOutcomes, additionalRequirements)
+      ? adjustedProbabilityMeeting(
+        additionalOutcomes,
+        additionalRequirements,
+        bossIncludesIgnoreDefense ? (outcome, index) =>
+          outcome.scores[index] + ignoreDefenseScores[index] *
+            (1 - regularIgnoreDefense) * outcome.scores[ignoreDefenseIndex] / 100 : undefined,
+      )
       : { probability: 1, rawProbability: 1 };
     const regularProbability = regularProbabilityResult.probability;
     const additionalProbability = additionalProbabilityResult.probability;
@@ -2643,6 +2789,7 @@ export function calculateCombinedPotentialExpected({
       regularRawProbability: regularProbabilityResult.rawProbability,
       additionalProbability,
       additionalRawProbability: additionalProbabilityResult.rawProbability,
+      regularIgnoreDefense,
       regularExpectedResets,
       additionalExpectedResets,
     };
@@ -2660,16 +2807,22 @@ export function calculateCombinedPotentialExpected({
     expectedCost: best.expectedCost,
     conditions,
     strategyMode: "fixed-allocation",
+    ...(bossIncludesIgnoreDefense ? { regularBossIgnoreDefense: best.regularIgnoreDefense * 100 } : {}),
     regular: {
       probability: best.regularProbability,
       rawProbability: best.regularRawProbability,
       sameResultExcluded: true,
       expectedResets: best.regularExpectedResets,
       resetCost: regularResetCost,
-      requirements: conditions.map((condition, index) => ({
-        targetType: condition.targetType,
-        target: best.regularRequirements[index],
-      })),
+      requirements: [
+        ...conditions.map((condition, index) => ({
+          targetType: condition.targetType,
+          target: best.regularRequirements[index],
+        })),
+        ...(best.regularIgnoreDefense > 0
+          ? [{ targetType: "ignore-defense", target: best.regularIgnoreDefense * 100 }]
+          : []),
+      ],
     },
     additional: {
       probability: best.additionalProbability,

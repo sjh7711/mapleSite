@@ -59,6 +59,8 @@ export function searchableSelect(options, value, onChange, {
   optionState,
 } = {}) {
   const normalized = normalizeOptions(options);
+  // Restored choices can keep their label without returning to the menu.
+  const available = normalized.filter((option) => !option.selectedOnly);
   let currentValue = text(value);
   let selected = normalized.find((option) => option.value === currentValue);
   let isDisabled = Boolean(disabled);
@@ -136,8 +138,8 @@ export function searchableSelect(options, value, onChange, {
 
   const matchingOptions = () => {
     const source = typeof filterOptions === "function"
-      ? filterOptions(normalized, input.value)
-      : defaultFilter(normalized, input.value);
+      ? filterOptions(available, input.value)
+      : defaultFilter(available, input.value);
     return Array.isArray(source) ? source : [];
   };
 
@@ -394,7 +396,7 @@ export function searchableSelect(options, value, onChange, {
   };
   root.closeSelect = (restore = true) => setOpen(false, { restore });
   root.stepSelection = (direction) => {
-    const enabled = normalized.filter((option) => !option.disabled);
+    const enabled = available.filter((option) => !option.disabled);
     const index = enabled.findIndex((option) => option.value === currentValue);
     const next = enabled[index + direction];
     if (next) commit(next, { blur: false });

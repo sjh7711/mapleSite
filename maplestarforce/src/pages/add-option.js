@@ -102,7 +102,6 @@ function loadState() {
         ? stored.targetChanceAverage
         : stored.targetChancePercent == null,
     };
-
     delete next.bossDamageToMainPercent;
     return next;
   } catch {
@@ -150,7 +149,7 @@ function damageEquivalenceField(
   value,
   disabled,
   title,
-  { min = 0.000001, unit = "데미지 %", inputAmount = 1 } = {},
+  { min = 0.000001, unit = "데미지%", inputAmount = 1 } = {},
 ) {
   const wrap = element("div", "add-option-equivalence-value");
   const input = numberInput(
@@ -297,7 +296,7 @@ function equivalenceDetails(profile) {
     !profile ||
     String(direct?.details?.mode ?? "").startsWith("conventional")
   );
-  const demonAvengerUnit = conventionalDemonAvenger ? "점" : "데미지 %";
+  const demonAvengerUnit = conventionalDemonAvenger ? "점" : "데미지%";
   const identity = row(
     field(
       "주스탯",

@@ -24,7 +24,9 @@ test("잠재 페이지가 선택한 큐브의 공식 표와 등업 정보를 함
   assert.match(source, /`rank-progress-\$\{stage\.fromGrade\}`/);
   assert.match(source, /스택 \(최대 \$\{maxProgress\}\)/);
   assert.doesNotMatch(source, /현재 천장 진행은 시작 등급에만 적용합니다\./);
-  assert.match(source, /metric\("평균 비용", averageCost\)/u);
+  assert.match(source, /createReachComparison\(\{\s*quantity: methodInfo\.usesMeso \? "재설정" : "큐브",/u);
+  assert.match(source, /primeReachChanceSection\(prime, label\)/u);
+  assert.match(source, /calculateResetsForChance\(prime\.probability, value \/ 100\)/u);
   assert.match(
     source,
     /rankUpReachChanceSection\(\s*plan,\s*methodInfo,\s*updateStages,?\s*\)/u,
@@ -155,8 +157,8 @@ test("주스탯 %급 목표만 소수점 입력 초안을 유지한다", async (
     readFile(new URL("../src/shared/ui.js", import.meta.url), "utf8"),
   ]);
 
-  assert.match(page, /allowDecimalDraft: target\.type === "stat-equivalent"/u);
-  assert.match(combined, /allowDecimalDraft: target\.type === "stat-equivalent"/u);
+  assert.match(page, /allowDecimalDraft: targetInfo\?\.unit\.endsWith\("급"\)/u);
+  assert.match(combined, /allowDecimalDraft: info\?\.unit\.endsWith\("급"\)/u);
   assert.match(ui, /element\.type = allowDecimalDraft \? "text" : "number"/u);
   assert.match(ui, /\^\\d\*\(\?:\\\.\\d\*\)\?\$/u);
 });

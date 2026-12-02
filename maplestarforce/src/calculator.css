@@ -1308,10 +1308,61 @@
   border-color: var(--border-strong, #3a4050);
 }
 
+.page--calculator .prime-comparison-basis {
+  margin-bottom: 12px;
+}
+
+.page--calculator .prime-comparison-target > summary::after {
+  content: none;
+}
+
+.page--calculator .prime-comparison-target__value {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  text-align: end;
+}
+
+.page--calculator .prime-comparison-target__info {
+  display: inline-grid;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.page--calculator .prime-comparison-target > summary:is(:hover, :focus-visible) .prime-comparison-target__info,
+.page--calculator .prime-comparison-target[open] .prime-comparison-target__info {
+  color: var(--text);
+}
+
+.page--calculator .prime-comparison-target__note {
+  margin: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
 .page--calculator .result-hero {
   margin: -2px 0 12px;
   padding: 12px 0 13px;
   border-bottom: 1px solid var(--line);
+}
+
+.page--calculator .result-hero--reach {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-wrap: anywhere;
 }
 
 .page--calculator .result-hero__label {
@@ -1579,8 +1630,9 @@
 .page--calculator .option-set__title-row {
   display: flex;
   min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 4px 7px;
 }
 
 .page--calculator .option-set__title {
@@ -1596,6 +1648,21 @@
   background: rgba(255, 193, 7, 0.08);
   color: var(--text-gold, #d8c477);
   font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.page--calculator .option-set__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.page--calculator .option-set__actions .chip {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 0.78rem;
   white-space: nowrap;
 }
 
@@ -1615,14 +1682,6 @@
 
 .page--calculator .potential-reset-method {
   margin-top: 10px;
-}
-
-.page--calculator .potential-prime-first__label {
-  display: block;
-  margin-bottom: 6px;
-  color: var(--muted);
-  font-size: 0.76rem;
-  font-weight: 600;
 }
 
 .page--calculator .potential-calculation-mode {

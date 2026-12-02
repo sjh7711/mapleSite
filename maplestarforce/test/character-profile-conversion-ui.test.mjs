@@ -49,7 +49,7 @@ test("반지 피해 비중·시간 가동률·상시 유지를 구별해 표시�
   };
   const summary = combatRingSummary(profile);
   assert.match(summary, /반지 적용 구간 피해 비중 18\.7% · 공·마 평균 \+15\.86%/u);
-  assert.match(summary, /보스전 상시 유지 · 공·마 평균 \+14% · 보공 평균 \+54%/u);
+  assert.match(summary, /전투 내내 유지 · 공·마 평균 \+14% · 보공 평균 \+54%/u);
   assert.match(summary, /3분 기준 시간 가동률 20\.0%/u);
   assert.match(summary, /극딜을 반영한 공·마% 가중치 27\.3% · 공·마 평균 \+18\.58%/u);
   assert.doesNotMatch(summary, /6분 평균 가동/u);
@@ -114,6 +114,12 @@ test("캐릭터 카드에서는 일반 크리티컬 확률 경고만 숨기고 �
   assert.equal(
     shouldShowCharacterProfileWarning(
       "샤프 아이즈 계열과 보스 대상 보정을 포함한 기본 크리티컬 확률이 40%로 100% 미만입니다. 그로기 마스터리에서는 100%입니다.",
+    ),
+    false,
+  );
+  assert.equal(
+    shouldShowCharacterProfileWarning(
+      "샤프 아이즈 계열과 직업 보정 적용 후 크리티컬 확률이 95%로 100% 미만입니다. 크리티컬 데미지 환산은 크리티컬 확률 100%를 가정했습니다.",
     ),
     false,
   );

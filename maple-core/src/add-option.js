@@ -769,7 +769,7 @@ export function calculateWeaponEquivalentAddOption({
     throw new RangeError("무기 추 등급은 1추부터 5추 사이여야 합니다.");
   }
   if (!Number.isFinite(damagePercent) || damagePercent < 0) {
-    throw new RangeError("보스총데미지 %급 목표는 0 이상이어야 합니다.");
+    throw new RangeError("보스총데미지%급 목표는 0 이상이어야 합니다.");
   }
   if (!validated.direct && !statEquivalence.bossDamageToMainPercent) {
     throw new Error(
@@ -879,7 +879,7 @@ export function calculateWeaponAddOption({
     throw new RangeError("무기 추 등급은 1추 또는 2추만 계산할 수 있습니다.");
   }
   if (!Number.isFinite(damagePercent) || damagePercent < 0) {
-    throw new RangeError("보스총데미지 %급 목표는 0 이상이어야 합니다.");
+    throw new RangeError("보스총데미지%급 목표는 0 이상이어야 합니다.");
   }
   if (!validated.direct && !statEquivalence.bossDamageToMainPercent) {
     throw new Error(

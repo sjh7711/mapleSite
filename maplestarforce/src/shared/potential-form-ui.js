@@ -21,7 +21,7 @@ export function potentialTargetItem({ select, value, unit = "", disabled = false
   return item;
 }
 
-export function potentialOptionSet({ label, targets, onRemove }) {
+export function potentialOptionSet({ label, targets, action, onRemove }) {
   const set = element("section", "option-set");
   const head = element("div", "option-set__head");
   const title = element("div", "option-set__title-row");
@@ -30,14 +30,17 @@ export function potentialOptionSet({ label, targets, onRemove }) {
     element("span", "option-set__badge", "모두 만족"),
   );
   head.append(title);
+  const actions = element("div", "option-set__actions");
+  if (action) actions.append(action);
   if (onRemove) {
     const remove = element("button", "icon-button option-set__remove", "×");
     remove.type = "button";
     remove.title = `${label} 삭제`;
     remove.setAttribute("aria-label", `${label} 삭제`);
     remove.addEventListener("click", onRemove);
-    head.append(remove);
+    actions.append(remove);
   }
+  if (actions.childElementCount) head.append(actions);
   const list = element("div", "target-list");
   list.append(...targets);
   set.append(head, list);

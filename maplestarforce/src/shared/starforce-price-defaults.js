@@ -1,3 +1,4 @@
+import { publicApiPath } from "./public-api-path.js";
 import { isStarforcePrice, resolveStarforcePrices, STARFORCE_PRICE_CATALOG,
   STARFORCE_PRICE_SCHEMA } from "./starforce-price-catalog.js";
 
@@ -33,7 +34,7 @@ export function applyPublishedStarforcePrices(defaults, state, document, { prese
 }
 
 export async function fetchPublishedStarforcePrices(fetcher = globalThis.fetch) {
-  const response = await fetcher("/api/starforce-prices", {
+  const response = await fetcher(publicApiPath("starforce-prices"), {
     credentials: "omit", cache: "no-cache", headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(5_000),
   });

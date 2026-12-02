@@ -1746,7 +1746,7 @@ test("크확 100% 미만은 100% 환산 경고를 내고 바이퍼 조건부 보
   assert.equal(hero.profiles.fullBoss.details.effectiveBossCriticalRate, 85);
   assert.equal(hero.profiles.fullBoss.details.criticalRateAssumedForConversion, 100);
   assert.ok(hero.warnings.some((warning) =>
-    warning.includes("보스전 크리티컬 확률이 85%로 100% 미만") &&
+    warning.includes("보정 적용 후 크리티컬 확률이 85%로 100% 미만") &&
     warning.includes("크리티컬 확률 100%를 가정")
   ));
 

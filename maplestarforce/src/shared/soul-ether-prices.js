@@ -1,3 +1,4 @@
+import { publicApiPath } from "./public-api-path.js";
 export const SOUL_ETHER_PRICE_SCHEMA = 1;
 export const DEFAULT_SOUL_ETHER_PRICES = Object.freeze([18, 18, 18, 70]);
 export const MAX_SOUL_ETHER_PRICE_EOK = 1_000_000;
@@ -34,7 +35,7 @@ export function applyPublishedSoulEtherPrices(state, document, { preservePrices 
 }
 
 export async function fetchPublishedSoulEtherPrices(fetcher = globalThis.fetch) {
-  const response = await fetcher("/api/soul-ether-prices", {
+  const response = await fetcher(publicApiPath("soul-ether-prices"), {
     credentials: "omit", cache: "no-cache", headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(5_000),
   });

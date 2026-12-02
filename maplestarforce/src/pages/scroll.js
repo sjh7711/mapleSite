@@ -2267,7 +2267,7 @@ function render() {
         row(
           field("손재주 레벨", num("dexterityLevel", { min: "0", max: "100" }), "field--inline"),
           field(
-            "실패 시 횟수 보호율 (%)",
+            "실패 시 횟수 보호율%",
             num("guildProtection", { min: "0", max: "4", step: "1" }),
             "field--inline",
           ),

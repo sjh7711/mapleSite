@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculatePrimePotentialCostComparison, calculatePrimePotentialGoalComparison, calculatePrimePotentialExpected, encodeExactPotentialTargetType, getPotentialResetCost } from "../src/potential.js";
+import {
+  STAT_EQUIVALENCE, calculateCombinedPotentialExpected,
+  calculatePotentialOptionsStatEquivalent, convertPotentialTargetToEquivalents,
+  getPotentialSuccessCombinations, calculatePrimePotentialCostComparison, calculatePrimePotentialGoalComparison, calculatePrimePotentialExpected, encodeExactPotentialTargetType, getPotentialResetCost,
+} from "../src/potential.js";
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-10, `${a} != ${b}`);
 const str = { targetType: "str-percent", target: 9 };
@@ -145,4 +149,94 @@ test("prime hat pricing keeps cooldown independent from stat equivalence", () =>
   });
   close(extraCooldown.prime.rawProbability, 0.25);
   assert.equal(extraCooldown.equivalentTargetSets[0][0].target, 2);
+});
+
+const bossProfile = {
+  mainStat: "STR",
+  subStat: "DEX",
+  attackType: "attack",
+  characterLevel: 285,
+  statEquivalence: {
+    ...STAT_EQUIVALENCE,
+    flatMainStatToPercent: 0.1,
+    flatSubStatToFlatMainStat: 0.25,
+    subStatPercentToMainPercent: 0.2,
+    attackToMainStat: 4,
+    attackPercentToMainPercent: 2,
+    bossDamageToMainPercent: 0.3,
+    oneMainPercentRelative: 0.01,
+    currentIgnoreDefense: 0.96,
+  },
+};
+
+test("보스전 공격력%급은 고정 공격력과 주·부스탯%를 같은 단위로 합산한다", () => {
+  const result = calculatePotentialOptionsStatEquivalent({
+    ...bossProfile,
+    bossTargetType: "boss-attack-equivalent",
+    optionNames: ["공격력 +10", "마력 +10", "STR +8%", "DEX +10%"],
+  });
+  assert.equal(result, 7);
+  assert.equal(calculatePotentialOptionsStatEquivalent({
+    ...bossProfile,
+    mainStat: "INT",
+    subStat: "LUK",
+    attackType: "magic",
+    bossTargetType: "boss-attack-equivalent",
+    optionNames: ["공격력 +10", "마력 +10", "INT +8%", "LUK +10%"],
+  }), 7);
+});
+
+test("프라임 방무 토글은 환산 확률과 성공 조합에 적용하고 직접 공격력 목표는 유지한다", () => {
+  const attackLine = "공격력 +12%";
+  const ignoreDefenseLine = "몬스터 방어율 무시 +40%";
+  const tables = [
+    [{ name: attackLine, probability: 100 }],
+    [{ name: "공격력 +9%", probability: 100 }],
+    [
+      { name: "공격력 +9%", probability: 50 },
+      { name: ignoreDefenseLine, probability: 50 },
+    ],
+  ];
+  const opts = {
+    ...bossProfile,
+    tables, fixedFirstOption: attackLine, system: "regular", grade: "legendary", itemLevel: 200,
+    targetSets: [[{ targetType: "attack-power-percent", target: 18 }]],
+    statEquivalence: { ...bossProfile.statEquivalence, currentIgnoreDefense: 0.88 },
+  };
+  const withIed = calculatePrimePotentialGoalComparison({ ...opts, basis: "boss-attack-equivalent" });
+  const withoutIedOpts = {
+    ...opts, statEquivalence: { ...opts.statEquivalence, includePotentialIgnoreDefense: false },
+  };
+  const withoutIed = calculatePrimePotentialGoalComparison({ ...withoutIedOpts, basis: "boss-attack-equivalent" });
+  assert.deepEqual(withIed.equivalentTargetSets, [[{ targetType: "boss-attack-equivalent", target: 30 }]]);
+  assert.equal(withIed.prime.rawProbability, 1);
+  assert.equal(withoutIed.prime.rawProbability, 0.5);
+  const direct = calculatePrimePotentialGoalComparison({ ...opts, basis: "options" });
+  assert.equal(direct.prime.rawProbability, withoutIed.prime.rawProbability);
+  const combinations = (options, result) => getPotentialSuccessCombinations({
+    ...options, targets: result.equivalentTargetSets[0],
+  }).combinations;
+  assert.ok(combinations(opts, withIed).some(({ options }) =>
+    options.some(({ name }) => name === ignoreDefenseLine)));
+  assert.ok(combinations(withoutIedOpts, withoutIed).every(({ options }) =>
+    options.every(({ name }) => name !== ignoreDefenseLine)));
+});
+
+test("윗잠과 아랫잠의 방무는 보스전 %급에서도 복리로 합친다", () => {
+  const tables = [[{ name: "몬스터 방어율 무시 +30%", probability: 100 }]];
+  const run = (ignoreDefense) => {
+    const { attackPercent } = convertPotentialTargetToEquivalents({
+      ...bossProfile, targetType: "ignore-defense", target: ignoreDefense,
+    });
+    return calculateCombinedPotentialExpected({
+      ...bossProfile,
+      itemLevel: 200,
+      regularTables: tables,
+      additionalTables: tables,
+      targets: [{ targetType: "boss-attack-equivalent", target: attackPercent }],
+    });
+  };
+  assert.equal(run(51).possible, true);
+  assert.ok(Math.abs(run(51).regularBossIgnoreDefense - 30) < 1e-9);
+  assert.equal(run(60).possible, false);
 });

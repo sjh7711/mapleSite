@@ -1458,7 +1458,7 @@ export function buildCharacterConversionFromData(
       );
     } else {
       warnings.push(
-        `샤프 아이즈 계열과 직업 보정을 포함한 보스전 크리티컬 확률이 ${displayedCriticalRate}%로 100% 미만입니다. 크리티컬 데미지 환산은 크리티컬 확률 100%를 가정했습니다.`,
+        `샤프 아이즈 계열과 직업 보정 적용 후 크리티컬 확률이 ${displayedCriticalRate}%로 100% 미만입니다. 크리티컬 데미지 환산은 크리티컬 확률 100%를 가정했습니다.`,
       );
     }
   }

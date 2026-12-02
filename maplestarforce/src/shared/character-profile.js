@@ -1,3 +1,4 @@
+import { publicApiPath } from "./public-api-path.js";
 import { calculatorStorage, isSharedResult, registerResultShareProfile } from "./result-share-state.js";
 import { STAT_EQUIVALENCE } from "maple-core/potential";
 import {
@@ -37,7 +38,7 @@ const LEGACY_STORAGE_KEY = "maplestarforce:character-profile:v1";
 const SAVED_NAMES_STORAGE_KEY = "maplestarforce:character-names:v1";
 const EQUIPMENT_TOOLTIP_SUMMARY_VERSION = 12;
 const HIDDEN_CHARACTER_WARNING_PREFIXES = Object.freeze([
-  "샤프 아이즈 계열과 직업 보정을 포함한 보스전 크리티컬 확률이",
+  "샤프 아이즈 계열과 직업 보정",
   "샤프 아이즈 계열과 보스 대상 보정을 포함한 기본 크리티컬 확률이",
 ]);
 const CHARACTER_ESTIMATE_DISCLAIMER =
@@ -264,7 +265,7 @@ export function buildCharacterConversionUrl(
     }
   }
   if (refresh) params.set("refresh", "1");
-  return `/api/character-conversion?${params.toString()}`;
+  return `${publicApiPath("character-conversion")}?${params.toString()}`;
 }
 
 function loadSaved() {
@@ -490,7 +491,7 @@ export function combatRingSummary(profile) {
     } else if (ring.activationMode === "boss-burst-attack-weighted") {
       coverage = `극딜을 반영한 공·마% 가중치 ${(Number(ring.uptime) * 100).toFixed(1)}%`;
     } else if (ring.activationMode === "boss-entry-maintained") {
-      coverage = "보스전 상시 유지";
+      coverage = "전투 내내 유지";
     }
     return `${ring.name}${ring.level ? ` Lv.${ring.level}` : ""} · ` +
       coverage +
@@ -1316,7 +1317,7 @@ function presetSelectionControls(activeName, selection, conventionalAddOption) {
   top.append(title, modes, summary);
   if (currentMode === "auto" && selection.approximate) {
     const approximate = element("span", "profile-preset-controls__approximate", "자동 추정");
-    approximate.title = "보스전 효율을 기준으로 프리셋을 자동 추정했습니다.";
+    approximate.title = "전투 효율을 기준으로 프리셋을 추정했습니다.";
     top.append(approximate);
   }
   top.append(basis);
