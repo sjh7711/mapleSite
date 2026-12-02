@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAbilityRouteSimulationApi } from '../src/ability.js';
+import { calculateAbilityOptimalStrategy, createAbilityRouteSimulationApi, recommendedAbilityStrategy } from '../src/ability.js';
 import { calculateAbilityEconomicCandidate, calculateAbilityUnlimitedCandidate, compareAbilityVectors } from '../src/ability-economy.js';
-import { calculateAbilityRouteReach, abilityRouteCostForChance, abilityRouteUsesForChance, abilityRouteBreakdownForChance, abilityRouteFinishCostForChance } from '../src/ability-route-reach.js';
+import { calculateAbilityRouteReach, calculateAbilityStrategyReach, abilityRouteCostForChance, abilityRouteUsesForChance, abilityRouteBreakdownForChance, abilityRouteFinishCostForChance } from '../src/ability-route-reach.js';
 
 const settings = { honorPricePer5000: 3000000, abyssPrice: 220000000, halfHonor: false };
 const bow = [['passive-level', 1], ['boss-damage', 20], ['critical', 30]].map(([type, minimum]) => ({ type, minimum, grade: 'legendary' }));
@@ -159,4 +159,23 @@ test('소진 후 비용은 소진 사례의 분포만 조회하고 0원과 사�
   assert.equal(abilityRouteFinishCostForChance(reach, NaN), null);
   assert.equal(abilityRouteFinishCostForChance(reach, Infinity), null);
   assert.equal(abilityRouteFinishCostForChance(null, .9), null);
+});
+
+test("추천 전략의 확률별 비용은 보유 서큘레이터 경로의 평균과 일치한다", () => {
+  const targets = [["cooldown-skip", 20], ["abnormal-damage", 8], ["boss-damage", 10]]
+    .map(([type, minimum], line) => ({ type, minimum, grade: line ? "unique" : "legendary" }));
+  const options = {
+    ...settings, targets, includeReachModel: true, includePractical: true,
+    allowMiracle: false, allowBlack: false, allowChaos: true, allowAbyss: false,
+  };
+  for (const [chaosCount, strategyMode] of [[4, "ordered-refinement"], [40, "practical-fixed"]]) {
+    const setup = { ...options, chaosCount };
+    const strategy = recommendedAbilityStrategy(calculateAbilityOptimalStrategy(setup), false);
+    assert.equal(strategy.strategyMode, strategyMode);
+    const reach = calculateAbilityStrategyReach(strategy, setup, { trials: 20000 });
+    const mean = reach.quantiles.reduce((sum, cost) => sum + cost, 0) / reach.quantiles.length;
+    assert.ok(Math.abs(mean / strategy.expectedTotalMeso - 1) < .04);
+    assert.ok(abilityRouteCostForChance(reach, .9) > abilityRouteCostForChance(reach, .5));
+    assert.ok(reach.averageChance > .4 && reach.averageChance < .8);
+  }
 });

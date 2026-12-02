@@ -27,6 +27,18 @@
           <p id="price-updated" class="admin-updated"></p>
         </div>
         <form id="admin-prices">
+          <section class="admin-equipment-group" aria-labelledby="admin-ability-prices-title">
+            <div class="admin-list-heading"><h2 id="admin-ability-prices-title">어빌리티 기본 가격</h2></div>
+            <div class="admin-equipment-grid">
+              <div class="admin-equipment-row">
+                <label class="admin-item-name" for="admin-ability-honor-price">명훈 가격 (만 메소)</label>
+                <div class="admin-price-input">
+                  <input id="admin-ability-honor-price" type="number" min="0" step="any" inputmode="decimal" required disabled />
+                  <span class="admin-price-unit" aria-hidden="true">만</span>
+                </div>
+              </div>
+            </div>
+          </section>
           <div class="admin-list-heading"><h2>장비별 노작값</h2><span>단위: 억 메소</span></div>
           <div id="admin-price-rows" class="admin-price-list"></div>
           <div class="admin-footer">

@@ -60,3 +60,13 @@ test('차단 기록은 별도 필터 없이 완료 아래에 남고 검색과 �
   assert.deepEqual(ids(inboxRequestsForView(rows,'waiting')),['first','third','blocked-new','blocked-old']);
   assert.deepEqual(ids(inboxRequestsForView(rows,'done','ㅊㄷ')),['blocked-new','blocked-old']);
 });
+
+test("겹받침으로 합쳐진 초성도 닉네임 검색에서 두 초성으로 처리한다", () => {
+  const rows = [
+    { id: "match", nickname: "레테장인", status: "done", createdAt: 20 },
+    { id: "other", nickname: "렌장인", status: "done", createdAt: 10 },
+  ];
+  for (const query of ["ㄹㅌ", "ㄾ", "\u11b4", "ㄾ장ㅇ"]) {
+    assert.deepEqual(ids(inboxRequestsForView(rows, "done", query)), ["match"]);
+  }
+});

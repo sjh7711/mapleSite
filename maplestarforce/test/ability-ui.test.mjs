@@ -72,9 +72,13 @@ test("최적 전략은 재설정 방식별 보유량과 무제한 평균을 따�
   assert.doesNotMatch(source, /ability-route-chance-range|includeRouteComparison/u);
   assert.doesNotMatch(worker, /calculateAbilityRouteReach/u);
   assert.match(worker, /unlimitedCirculators: true/u);
-  assert.match(source, /metrics\.push\(abilityChaosStageAverageMetric\(chaosStage, \{ showGoals: false \}\)\)/u);
-  assert.match(source, /detailedResult\.expectedTotalMeso < practical\.expectedTotalMeso/u);
-  assert.match(source, /preferSingleLine \? detailedResult : practical \?\? detailedResult/u);
+  assert.match(source, /averageUsageLabel = "보유량 고려 서큘 평균 사용량"/u);
+  assert.match(source, /abilityChaosStageAverageMetric\(chaosStage, \{ showGoals: false, label: averageUsageLabel \}\)/u);
+  assert.match(source, /circulatorStageAverageMetric\(refinement\.unlimitedAverage, \{ label: averageUsageLabel \}\)/u);
+  assert.match(source, /recommendedAbilityStrategy\(detailedResult, state\.useAdvanced\)/u);
+  assert.match(core, /preferSingleLine \? result : practical \?\? result/u);
+  assert.match(worker, /calculateAbilityStrategyReach\(strategy, options\)/u);
+  assert.match(source, /optimalReachChanceControl\(detailedResult\.goalReach, result\.expectedTotalMeso\)/u);
   assert.match(source, /allowMiracle: false,[\s\S]*?allowChaos: state\.useCirculator && !state\.useAdvanced,[\s\S]*?allowAbyss: unlimitedAbyss/u);
   assert.match(source, /추천 전략 평균 비용/u);
   assert.match(source, /추천 진행 순서/u);
@@ -88,6 +92,11 @@ test("직업 초성 검색과 수량 없이 서큘레이터 사용을 마치는 
   assert.ok(matchesKoreanInitials("나이트로드", "ㄴㅇㅌㄹㄷ"));
   assert.ok(matchesKoreanInitials("나이트로드", "ᄅᄃ"));
   assert.ok(matchesKoreanInitials("데몬 어벤져", "ㄷㅁ ㅇㅂㅈ"));
+  assert.ok(matchesKoreanInitials("레테", "ㄹㅌ"));
+  assert.ok(matchesKoreanInitials("레테", "ㄾ"));
+  assert.ok(matchesKoreanInitials("레테", "\u11b4"));
+  assert.ok(matchesKoreanInitials("메르세데스", "ㅁㄽㄷㅅ"));
+  assert.ok(!matchesKoreanInitials("렌", "ㄾ"));
   assert.ok(!matchesKoreanInitials("나이트워커", "ㄴㅇㅌㄹ"));
   assert.ok(!matchesKoreanInitials("나이트로드", "로드"));
   assert.match(await read("../src/pages/ability.js"), /ariaLabel: "직업 선택"[\s\S]*?matchInitials: true/u);

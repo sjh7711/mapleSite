@@ -1,13 +1,14 @@
+import { expandKoreanConsonants, koreanSyllableInitial } from "./korean-search.js";
+
 // Waiting and working share the same queue position. Completion moves an
 // application below that queue; older applications sit lower in the history.
-const initialConsonants = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
-function matchesNickname(nickname, query) {
-  const name = [...nickname.normalize("NFC").toLowerCase()], letters = [...query];
-  return name.some((_, start) => letters.every((letter, index) => {
+function matchesNickname(nickname, query, expandedQuery) {
+  const normalized = nickname.normalize("NFKC").toLowerCase();
+  if (normalized.includes(query)) return true;
+  const name = [...normalized];
+  return name.some((_, start) => expandedQuery.every((letter, index) => {
     const character = name[start + index];
-    if (letter === character) return true;
-    const syllable = (character?.codePointAt(0) ?? 0) - 0xac00;
-    return syllable >= 0 && syllable < 11172 && letter === initialConsonants[Math.floor(syllable / 588)];
+    return letter === character || letter === koreanSyllableInitial(character);
   }));
 }
 /**
@@ -18,9 +19,10 @@ function matchesNickname(nickname, query) {
  * @returns {T[]}
  */
 export function inboxRequestsForView(requests, status = null, search = "") {
-  const query = search.normalize("NFC").trim().toLowerCase();
+  const query = search.normalize("NFKC").trim().toLowerCase();
+  const expandedQuery = [...expandKoreanConsonants(query)];
   return requests.filter(item => (status === null || item.status === status || item.status === "blocked")
-    && (!query || matchesNickname(item.nickname, query))).sort((left, right) => {
+    && (!query || matchesNickname(item.nickname, query, expandedQuery))).sort((left, right) => {
     const rank = item => item.status === "blocked" ? 2 : item.status === "done" ? 1 : 0;
     const group = rank(left) - rank(right);
     if (group) return group;

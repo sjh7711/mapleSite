@@ -79,7 +79,7 @@ function compile(guide, api) {
 }
 
 /**
- * Cost and circulator-use CDFs for a fixed practical or stationary economic policy. Honor waits
+ * Cost and circulator-use CDFs for a fixed economic policy. Honor waits
  * are sampled as integers using the expectation model's collision correction.
  * Rejected circulator results are grouped into geometric waiting times: this
  * preserves the full distribution, including unlimited tails, for fixed ranks.
@@ -87,7 +87,7 @@ function compile(guide, api) {
  */
 export function calculateAbilityRouteReach(result, settings = {}, { trials = 100000, seed = 0x20260920 } = {}) {
   const guide = result.steps?.find((step) => step.economicGuide)?.economicGuide;
-  if (!guide || (!guide.practical && !guide.unlimited)) return null;
+  if (!guide) return null;
   if (!Number.isInteger(trials) || trials < 100) throw new Error('시뮬레이션 횟수가 유효하지 않습니다.');
   const api = createAbilityRouteSimulationApi(guide.method, settings), policy = compile(guide, api);
   const random = randomGenerator(seed), costs = new Float64Array(trials);
@@ -211,6 +211,101 @@ export function calculateAbilityRouteReach(result, settings = {}, { trials = 100
     phaseSuccessProbability: phaseSuccessCount / trials, exhaustionProbability: exhaustedCount / trials,
     conditionalFinishMeso: exhaustedCount ? postCapCost / exhaustedCount : null,
     approximation: 'monte-carlo-mean-collision' };
+}
+
+
+function compileCompletion(step, prices) {
+  const states = step.states.map((state) => state && ({
+    ...state,
+    cost: state.honor * prices.honor + state.meso,
+    next: sampler(state.outcomes),
+  }));
+  return (random, initialMask = step.initialMask) => {
+    let cost = 0;
+    let mask = initialMask;
+    while (mask !== step.goalMask) {
+      const state = states[mask];
+      cost += geometric(state.probability, random) * state.cost;
+      mask = state.next(random);
+    }
+    return cost;
+  };
+}
+
+function compileCostStep(step, prices) {
+  switch (step.type) {
+    case "roll":
+      return (random) => geometric(step.probability, random) * step.honor * prices.honor;
+    case "completion":
+      return compileCompletion(step, prices);
+    case "branch": {
+      const success = compileCostPlan(step.success, prices);
+      return (random) => random() < step.chance ? success(random) : 0;
+    }
+    case "abyss-seed": {
+      const rate = sampler(step.rates);
+      const success = compileCostPlan(step.success, prices);
+      const failure = compileCostPlan(step.failure ?? [], prices);
+      return (random) => {
+        const probability = rate(random);
+        const rolls = probability ? geometric(probability, random) : 0;
+        return Math.min(rolls, step.count) * prices.abyss +
+          (rolls <= step.count ? success(random) : failure(random));
+      };
+    }
+    case "abyss-values": {
+      const initial = sampler(step.states.map((state, index) => [index, state.probability]));
+      const continuation = compileCompletion(step.completion, prices);
+      const fallback = compileCostPlan(step.fallback, prices);
+      const progress = step.states.map((old, index) => {
+        if (step.actions[index] !== "roll") return null;
+        const outcomes = step.states.flatMap((next, nextIndex) =>
+          step.ranks[nextIndex] < step.ranks[index] ? [[nextIndex, next.probability]] : []);
+        const mass = outcomes.reduce((total, [, probability]) => total + probability, 0);
+        return { probability: mass / (1 - old.probability), next: sampler(outcomes) };
+      });
+      return (random) => {
+        let cost = 0;
+        let index = initial(random);
+        while (progress[index]) {
+          const stage = progress[index];
+          cost += geometric(stage.probability, random) * prices.abyss;
+          index = stage.next(random);
+        }
+        const keep = step.keepMasks[step.states[index].mask];
+        return cost + (keep ? continuation(random, keep) : fallback(random));
+      };
+    }
+    default:
+      throw new Error("지원하지 않는 어빌리티 진행 단계입니다.");
+  }
+}
+
+function compileCostPlan(plan, prices) {
+  const steps = plan.map((step) => compileCostStep(step, prices));
+  return (random) => steps.reduce((total, simulate) => total + simulate(random), 0);
+}
+
+export function calculateAbilityStrategyReach(result, settings, { trials = 100000, seed = 0x20260920 } = {}) {
+  const economic = calculateAbilityRouteReach(result, settings, { trials, seed });
+  if (economic) return { trials, quantiles: economic.quantiles, averageChance: economic.averageChance };
+  if (!result.reachPlan) return null;
+  if (!Number.isInteger(trials) || trials < 100) throw new Error("시뮬레이션 횟수가 유효하지 않습니다.");
+  const simulate = compileCostPlan(result.reachPlan, {
+    honor: settings.honorPricePer5000 / 5000,
+    abyss: settings.abyssPrice ?? 0,
+  });
+  const random = randomGenerator(seed);
+  let withinAverage = 0;
+  const costs = Float64Array.from({ length: trials }, () => {
+    const cost = simulate(random);
+    if (!Number.isFinite(cost)) throw new Error("경로 비용을 계산할 수 없습니다.");
+    if (cost <= result.expectedTotalMeso) withinAverage++;
+    return cost;
+  }).sort();
+  const quantiles = Float64Array.from({ length: 10001 }, (_, i) =>
+    costs[Math.max(0, Math.ceil(i / 10000 * trials) - 1)]);
+  return { trials, quantiles, averageChance: withinAverage / trials };
 }
 
 export function abilityRouteCostForChance(reach, chance) {

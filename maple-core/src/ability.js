@@ -927,6 +927,7 @@ function calculateHonorCompletionPlan({
   const expectedResets = Array(8).fill(Infinity);
   const expectedMeso = Array(8).fill(Infinity);
   const decisionsByMask = Array.from({ length: 8 }, () => new Map());
+  const reachByMask = Array(8).fill(null);
   actualHonor[goalMask] = 0;
   expectedScore[goalMask] = 0;
   expectedResets[goalMask] = 0;
@@ -1020,16 +1021,24 @@ function calculateHonorCompletionPlan({
       let futureResets = 0;
       let futureMeso = 0;
       let chosenProbability = 0;
+      const outcomes = [];
       for (let index = 0; index < progressEvents.length; index += 1) {
         const event = progressEvents[index];
         const chosenMask = acceptedSelection & (1 << index) ? event.bestMask : mask;
         decisionsByMask[mask].set(event.outcomeMask, chosenMask);
         if (chosenMask === mask) continue;
         chosenProbability += event.probability;
+        outcomes.push([chosenMask, event.probability]);
         futureActualHonor += event.probability * actualHonor[chosenMask];
         futureResets += event.probability * expectedResets[chosenMask];
         futureMeso += event.probability * expectedMeso[chosenMask];
       }
+      reachByMask[mask] = {
+        probability: chosenProbability / resetFactor,
+        honor: resetHonor,
+        meso: resetMeso,
+        outcomes,
+      };
       expectedScore[mask] = stateHonor;
       actualHonor[mask] = (resetHonor * resetFactor + futureActualHonor) / chosenProbability;
       expectedResets[mask] = (resetFactor + futureResets) / chosenProbability;
@@ -1047,8 +1056,13 @@ function calculateHonorCompletionPlan({
     expectedResetsByMask: expectedResets,
     expectedMesoByMask: expectedMeso,
     decisionsByMask,
+    reachByMask,
     goalMask,
   };
+}
+
+function abilityCompletionReachStep(plan, initialMask = 0) {
+  return { type: "completion", initialMask, goalMask: plan.goalMask, states: plan.reachByMask };
 }
 
 function refinementPlanTargets(targets) {
@@ -1192,6 +1206,7 @@ function calculateOrderedAbilityPlan({
   blackCount = 0,
   chaosCount = 0,
   allowSingleLineRefinement = true,
+  includeReachModel = false,
   probabilityCache,
 }) {
   const refinement = refinementPlanTargets(targets);
@@ -1255,6 +1270,7 @@ function calculateOrderedAbilityPlan({
   let expectedBlack = 0;
   let expectedChaos = 0;
   let circulatorRefinement = null;
+  let firstFallbackChance = 0;
 
   // 이미 완성된 목표가 없는 첫 단계에서만 수치 서큘레이터를 사용한다.
   // 이렇게 하면 뒤에서 블랙·카오스를 쓸 때 앞서 완성한 줄의 수치가 무너지는
@@ -1290,6 +1306,7 @@ function calculateOrderedAbilityPlan({
         partialAfterAcquire * black.failureProbability * chaos.expectedUses
       );
       circulatorRefinement = { unlimitedAverage: 1 / first.valueProbability };
+      firstFallbackChance = partialAfterAcquire * refinementFailure;
     }
   }
 
@@ -1313,7 +1330,16 @@ function calculateOrderedAbilityPlan({
     }
   });
 
+  const reachPlan = includeReachModel ? stages.flatMap(({ full, acquisition }, index) => {
+    const roll = { type: "roll", probability: full.probability, honor: full.resourcePerReset };
+    if (index !== 0 || !circulatorRefinement) return [roll];
+    return [
+      { type: "roll", probability: acquisition.probability, honor: acquisition.resourcePerReset },
+      { type: "branch", chance: firstFallbackChance, success: [roll] },
+    ];
+  }) : undefined;
   return {
+    ...(reachPlan ? { reachPlan } : {}),
     expectedHonor,
     expectedHonorResets,
     expectedCirculators: {
@@ -1369,6 +1395,7 @@ function calculateAbilityOptimalStrategyLegacy({
   chaosCount = 0,
   unlimitedCirculators = false,
   honorPricePer5000,
+  includeReachModel = false,
 } = {}) {
   const normalizedTargets = normalizeStrategyTargets(targets);
   const active = normalizedTargets
@@ -1543,6 +1570,7 @@ function calculateAbilityOptimalStrategyLegacy({
   }
 
   const steps = [];
+  let reachPlan;
   if (best.miracleLine >= 0) {
     steps.push({
       method: "miracle",
@@ -1560,6 +1588,13 @@ function calculateAbilityOptimalStrategyLegacy({
   if (best.expectedHonorResets > 0) {
     const successMask = best.miracleLine >= 0 ? 1 << best.miracleLine : 0;
     const plan = calculateHonorCompletionPlan({ targets: best.acquisitionTargets, swapLower, halfHonor });
+    if (includeReachModel && best.miracleLine < 0) {
+      reachPlan = [abilityCompletionReachStep(plan)];
+      if (best.useRefinement) reachPlan.push({
+        type: "branch", chance: Math.max(0, 1 - best.refinementSuccessProbability),
+        success: [abilityCompletionReachStep(baseline)],
+      });
+    }
     const guideOptions = { targets: best.acquisitionTargets, plan, swapLower,
       includeGrades: best.useRefinement, acquiring: best.useRefinement };
     const guide = describeAbilityLockGuide({ ...guideOptions, initialMask: successMask });
@@ -1599,6 +1634,7 @@ function calculateAbilityOptimalStrategyLegacy({
     honorSaved: Math.max(0, baseline.expectedHonor - best.expectedHonor),
     inventory,
     steps,
+    ...(reachPlan ? { reachPlan } : {}),
     error: null,
   };
 }
@@ -1619,6 +1655,7 @@ function calculateAbilityOptimalStrategyOrdered({
   blackCount = 0,
   chaosCount = 0,
   unlimitedCirculators = false,
+  includeReachModel = false,
 } = {}) {
   const normalizedTargets = normalizeStrategyTargets(targets);
   const active = normalizedTargets
@@ -1644,6 +1681,7 @@ function calculateAbilityOptimalStrategyOrdered({
     swapLower,
     halfHonor,
     probabilityCache,
+    includeReachModel,
   };
   const baseline = bestOrderedAbilityPlan({
     ...common,
@@ -1769,6 +1807,7 @@ function calculateAbilityOptimalStrategyOrdered({
     honorSaved: Math.max(0, baseline.expectedHonor - best.expectedHonor),
     inventory,
     steps,
+    ...(includeReachModel && best.miracleLine < 0 ? { reachPlan: regular.reachPlan } : {}),
     error: null,
   };
 }
@@ -1977,6 +2016,9 @@ function calculateAbilityAdvancedOptimalStrategy(options) {
     strategyCirculatorTotal(left) - strategyCirculatorTotal(right)
   ));
   const best = candidates[0];
+  const reachPlan = options.includeReachModel && (!best.seed || best.seed.reachPlan)
+    ? [...(best.seed?.reachPlan ?? []), abilityCompletionReachStep(completion, best.initialMask)]
+    : undefined;
   const steps = best.seed ? best.seed.steps.map((step) => ({ ...step })) : [];
   if (best.seed && best.expectedAdvancedResets > 0) {
     const line = Math.log2(best.initialMask);
@@ -2005,6 +2047,7 @@ function calculateAbilityAdvancedOptimalStrategy(options) {
     steps,
     resetMethod: "advanced",
     strategyMode: "advanced-adaptive",
+    ...(reachPlan ? { reachPlan } : {}),
     error: null,
   };
 }
@@ -2089,21 +2132,24 @@ function abyssOtherValueProducts(target, line, method, swapLower) {
   return result;
 }
 
-function abyssSingleLineStats(target, line, method, swapLower, count) {
+function abyssSingleLineStats(target, line, method, swapLower, count, includeReachModel) {
   const values = abilityValueDistribution(target.type, target.grade);
   const success = values.reduce((sum, [value, p]) => sum + (value >= target.minimum ? p : 0), 0);
   if (!(success > 0 && success < 1 - 1e-12)) return null;
   let failure = 0;
   let uses = 0;
+  const routes = includeReachModel ? new Map([[0, success]]) : null;
   for (const [otherProduct, weight] of abyssOtherValueProducts(target, line, method, swapLower)) {
     for (const [value, p] of values) {
       if (value >= target.minimum) continue;
-      const stats = limitedAttemptStats(Math.min(1, success / (1 - p * otherProduct)), count);
+      const chance = Math.min(1, success / (1 - p * otherProduct));
+      if (routes) routes.set(chance, (routes.get(chance) ?? 0) + weight * p);
+      const stats = limitedAttemptStats(chance, count);
       failure += weight * p * stats.failureProbability;
       uses += weight * p * stats.expectedUses;
     }
   }
-  return { failure, uses };
+  return { failure, uses, ...(routes ? { rates: [...routes] } : {}) };
 }
 
 function abyssValueStates(targets) {
@@ -2207,7 +2253,7 @@ function withAbyssCompletionStrategy(options, current) {
   function addCandidate(mode, vector, steps, extra = {}) {
     const metrics = abyssResultMetrics(vector);
     comparisons.push({ strategyMode: mode, ...metrics, ...extra });
-    candidates.push({ ...baseline, ...metrics, strategyMode: mode, steps,
+    candidates.push({ ...baseline, ...metrics, strategyMode: mode, steps, reachPlan: undefined,
       honorSaved: Math.max(0, current.baselineHonor - metrics.expectedHonor), ...extra });
   }
 
@@ -2218,7 +2264,7 @@ function withAbyssCompletionStrategy(options, current) {
     if (!target.type) continue;
     for (const acquisitionMethod of method === "advanced" && !(line > 0 && target.grade === "legendary")
       ? ["honor", "advanced"] : [method]) {
-      const stats = abyssSingleLineStats(target, line, acquisitionMethod, swapLower, count);
+      const stats = abyssSingleLineStats(target, line, acquisitionMethod, swapLower, count, options.includeReachModel);
       if (!stats) continue;
       const acquired = targets.map((entry, i) => i === line
         ? { ...entry, minimum: Math.min(...rawValues(OPTIONS_BY_ID.get(entry.type), entry.grade)) }
@@ -2250,7 +2296,14 @@ function withAbyssCompletionStrategy(options, current) {
         { method, title: "심서큘 사용 후 나머지 목표 맞추기", branches,
           expectedResets: vector[2] + vector[3] - acquisition.expectedResets,
           expectedMeso: vector[1] - acquisition.expectedMeso },
-      ], { abyssSeedLine: line, abyssAcquisitionMethod: acquisitionMethod });
+      ], {
+        abyssSeedLine: line, abyssAcquisitionMethod: acquisitionMethod,
+        ...(stats.rates && (unlimited || current.reachPlan) ? { reachPlan: [
+          abilityCompletionReachStep(acquisition),
+          { type: "abyss-seed", rates: stats.rates, count,
+            success: [abilityCompletionReachStep(plan, 1 << line)], failure: current.reachPlan },
+        ] } : {}),
+      });
     }
   }
 
@@ -2317,7 +2370,12 @@ function withAbyssCompletionStrategy(options, current) {
           { method, title: unlimited ? "심서큘 사용 후 남은 목표 맞추기" : "심서큘 소진 후 남은 목표 맞추기", branches,
             description: "목표 수치에 도달한 옵션을 선택하면 잠글 줄과 이후 순서를 확인할 수 있습니다.",
             expectedResets: policy.average[2] + policy.average[3], expectedMeso: policy.average[1] },
-        ]);
+        ], options.includeReachModel && unlimited && current.reachPlan ? { reachPlan: [
+          abilityCompletionReachStep(acquisition),
+          { type: "abyss-values", states, actions: policy.actionBands[0].actions,
+            ranks: policy.policyBands[0].ranks, keepMasks,
+            completion: abilityCompletionReachStep(plan), fallback: current.reachPlan },
+        ] } : {});
       }
     }
   }
@@ -2446,6 +2504,13 @@ export function calculateAbilityOptimalStrategy(options = {}) {
   const result = calculateAbilityOptimalStrategyInternal(options);
   return options.honorPricePer5000 === undefined ? result : withEconomicAbilityStrategy(options, result);
 }
+export function recommendedAbilityStrategy(result, useAdvanced) {
+  const practical = result.practicalStrategy;
+  const preferSingleLine = !useAdvanced && result.strategyMode === "ordered-refinement" &&
+    result.expectedCirculators.chaos > 0 && practical && result.expectedTotalMeso < practical.expectedTotalMeso;
+  return preferSingleLine ? result : practical ?? result;
+}
+
 function withEconomicAbilityStrategy(options, current) {
   if (current.error) return current;
   const priced = (result) => ({ ...result, objective: "meso", honorPricePer5000: options.honorPricePer5000,
@@ -2507,7 +2572,7 @@ function withEconomicAbilityStrategy(options, current) {
   const { placementRecommendation, ...base } = current;
   const best = abilityStrategyScore(options, metrics) >= abilityStrategyScore(options, current) - Math.max(1, abilityStrategyScore(options, current) * 1e-10)
     ? priced(current) : priced({ ...base, ...metrics, inventory: { ...current.inventory, [itemMethod]: count },
-    strategyMode: "economic-adaptive", honorSaved: Math.max(0, current.baselineHonor - metrics.expectedHonor),
+    strategyMode: "economic-adaptive", reachPlan: undefined, honorSaved: Math.max(0, current.baselineHonor - metrics.expectedHonor),
     steps: [{ method, title: "현재 수치에 따라 배치와 진행 순서 선택", economicGuide: candidate.guide }] });
   if (options.includePractical) {
     const chaosCount = method === "honor" && options.allowChaos !== false ? normalizeInventory(options.chaosCount) : 0;
