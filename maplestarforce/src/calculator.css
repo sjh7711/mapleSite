@@ -1610,14 +1610,12 @@
   margin-top: 10px;
 }
 
-.page--calculator .potential-prime-controls {
-  display: grid;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.page--calculator .potential-prime-controls > .chip {
-  justify-self: start;
+.page--calculator .potential-prime-first__label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
 }
 
 .page--calculator .potential-calculation-mode {

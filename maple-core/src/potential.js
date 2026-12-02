@@ -2316,6 +2316,58 @@ export function calculatePrimePotentialCostComparison({
   return { meso, prime, breakEvenPrice };
 }
 
+/** Price a fixed first line against meso rerolls for the selected lower-line goals. */
+export function calculatePrimePotentialGoalComparison({
+  tables,
+  fixedFirstOption,
+  targetSets,
+  basis = "options",
+  ...options
+}) {
+  if (basis === "options") {
+    return calculatePrimePotentialCostComparison({
+      ...options, tables, fixedFirstOption, targetSets, keepFirstOption: true, ignoreFirstLine: true,
+    });
+  }
+
+  const firstScore = calculatePotentialOptionsStatEquivalent({
+    ...options, optionNames: [fixedFirstOption],
+  });
+  const firstCooldown = parsePotentialOption(fixedFirstOption).cooldown;
+  const scoredTypes = new Set([
+    ...STAT_PERCENT_TARGETS, ...FLAT_STAT_TARGETS, ...PER_NINE_STAT_TARGETS,
+    "stat-percent", "all-stat-percent", "all-stat-flat", "attack-power-flat",
+    "magic-power-flat", "critical-damage", "stat-equivalent",
+  ]);
+  const keepFirstOption = !(firstScore > 0 || firstCooldown > 0);
+  const equivalentTargetSets = targetSets.map((targets) => {
+    let score = firstScore;
+    let cooldown = firstCooldown;
+    const conditions = [];
+    for (const goal of targets) {
+      if (goal.targetType === "cooldown") {
+        cooldown += goal.target;
+        continue;
+      }
+      const equivalent = scoredTypes.has(goal.targetType)
+        ? convertPotentialTargetToEquivalents({ ...options, ...goal }).mainStatPercent
+        : null;
+      if (equivalent > 0) score += equivalent;
+      else conditions.push(goal);
+    }
+    if (cooldown > 0) conditions.push({ targetType: "cooldown", target: cooldown });
+    if (score > 0) conditions.push({ targetType: "stat-equivalent", target: score });
+    return conditions;
+  });
+  return {
+    ...calculatePrimePotentialCostComparison({
+      ...options, tables, fixedFirstOption, targetSets: equivalentTargetSets,
+      keepFirstOption, ignoreFirstLine: keepFirstOption,
+    }),
+    equivalentTargetSets,
+  };
+}
+
 function enumeratePotentialScoreDistribution({
   tables,
   conditions,
