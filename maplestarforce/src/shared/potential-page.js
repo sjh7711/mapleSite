@@ -1491,7 +1491,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return result;
   }
 
-  function appendPrimeComparison(section, targetSets, profile, equipment) {
+  function appendPrimeComparison(section, activeTargetSets, profile, equipment) {
     if (!tables[0].some(({ name }) => name === state.primeFirstOption)) {
       section.append(element("div", "result-empty", "목표 옵션에서 현재 첫 줄을 선택해 주세요."));
       return;
@@ -1505,7 +1505,9 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     picker.setAttribute("aria-label", "적정가 비교 기준");
     section.append(picker);
 
-    const { meso, prime, breakEvenPrice, equivalentTargetSets } = primeComparisonResults(targetSets, profile, basis);
+    const targetSets = activeTargetSets.map(({ targets }) => targets);
+    const { meso, prime, breakEvenPrice, equivalentTargetSets, ignoreFirstLine } =
+      primeComparisonResults(targetSets, profile, basis);
     const label = activeResetMethod().shortLabel;
     const reachable = Number.isFinite(prime.expectedResets);
     const averageCubeCount = reachable
@@ -1529,7 +1531,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         const summary = conditions.map(({ targetType, target }) => targetSummary({
           type: targetType, value: Number(target.toFixed(4)),
         })).join(" + ");
-        section.append(resultLine(`세트 ${index + 1} 환산 목표`, summary));
+        section.append(resultLine(`세트 ${activeTargetSets[index].number} 환산 목표`, summary));
       }
       section.append(note(profile.source === "character" ? `환산 기준 · ${profile.character?.name ?? "내 캐릭터"}` : "환산 기준 · 기본 주스탯 환산값", "fine-print"));
     }
@@ -1538,8 +1540,19 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     } else if (breakEvenPrice >= 0 && breakEvenPrice !== null) {
       section.append(note(`${label} 가격이 적정가보다 낮으면 큐브의 평균 비용이 더 저렴합니다.`, "fine-print"));
     }
-    section.append(resultLine("장비", equipment));
-    section.append(note("큐브 사용 메소는 장비 레벨별 기존 큐브 비용식으로 추정합니다.", "fine-print"));
+    const successSets = equivalentTargetSets
+      ? activeTargetSets.map(({ number }, index) => ({
+        number,
+        targets: equivalentTargetSets[index].map(({ targetType, target }) => ({
+          type: targetType, value: target,
+        })),
+      }))
+      : activeTargetSets;
+    section.append(
+      successConditions(successSets, profile, { fixedFirstOption: state.primeFirstOption, ignoreFirstLine }),
+      resultLine("장비", equipment),
+      note("큐브 사용 메소는 장비 레벨별 기존 큐브 비용식으로 추정합니다.", "fine-print"),
+    );
     section.append(note(basis === "options"
       ? "메소 재설정도 현재 첫 줄과 같은 옵션·수치 이상, 그리고 아래 두 줄 목표를 기준으로 비교합니다."
       : "쿨감과 주스탯으로 환산되지 않는 목표는 별도 조건으로 반영합니다.", "fine-print"));
@@ -1551,18 +1564,18 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     });
   }
 
-  function targetSuccessCondition(targets, profile, setNumber) {
+  function targetSuccessCondition(targets, profile, setNumber, primeOptions) {
     const statEquivalent = targets.length === 1 && targets[0].type === "stat-equivalent";
     const threshold = Number(targets[0].value);
     const title = statEquivalent
       ? `주스탯 ${formatGrade(threshold)}%급 이상 조합`
       : `${targetSetSummary(targets)} 이상 조합`;
     const combinationOptions = {
-      tables: activeResetMethod().fixedFirstLine ? tables.slice(1) : tables,
+      tables,
       limit: MAX_STAT_EQUIVALENT_COMBINATIONS,
       sortDirection: state.statEquivalentSortDirection,
     };
-    const result = statEquivalent
+    const result = statEquivalent && !primeOptions.fixedFirstOption
       ? getStatEquivalentSuccessCombinations({
         ...combinationOptions,
         target: threshold,
@@ -1570,6 +1583,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       })
       : getPotentialSuccessCombinations({
         ...combinationOptions,
+        ...primeOptions,
         ...profile,
         enemyDefense: Number(state.enemyDefense),
         targets: targets.map(({ type, value }) => ({ targetType: type, target: Number(value) })),
@@ -1579,19 +1593,20 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       setNumber,
       result,
       ...(statEquivalent ? {
-        formatTotal: ({ score }) => `${formatOptionGrade(score)}%급`,
+        formatTotal: ({ score, scores }) => `${formatOptionGrade(score ?? scores[0])}%급`,
         emptyMessage: `현재 확률표에는 ${formatGrade(threshold)}%급 이상이 되는 옵션 조합이 없습니다.`,
       } : {}),
     });
   }
 
-  function successConditions(targetSets, profile) {
+  function successConditions(targetSets, profile, primeOptions = {}) {
     const list = element("div", "success-conditions");
+    if (primeOptions.fixedFirstOption) list.append(resultLine("고정 첫 줄", primeOptions.fixedFirstOption));
     targetSets.forEach((targetSet, index) => {
       if (index > 0) list.append(element("span", "success-conditions__or", "또는"));
       const item = element("div", "success-condition");
       item.classList.add("success-condition--stat-equivalent");
-      item.append(targetSuccessCondition(targetSet.targets, profile, targetSet.number));
+      item.append(targetSuccessCondition(targetSet.targets, profile, targetSet.number, primeOptions));
       list.append(item);
     });
     const node = details("성공 조건 보기", list);
@@ -1860,7 +1875,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     let result;
     try {
       if (usesPrimeLowerTargets()) {
-        appendPrimeComparison(section, targetSets, profile, equipment);
+        appendPrimeComparison(section, activeTargetSets, profile, equipment);
         return section;
       }
       result = calculateTargetSets(targetSets, profile);
