@@ -1533,12 +1533,12 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         })).join(" + ");
         section.append(resultLine(`세트 ${activeTargetSets[index].number} 환산 목표`, summary));
       }
-      section.append(note(profile.source === "character" ? `환산 기준 · ${profile.character?.name ?? "내 캐릭터"}` : "환산 기준 · 기본 주스탯 환산값", "fine-print"));
+      if (profile.source === "character") {
+        section.append(note(`환산 기준 · ${profile.character?.name ?? "내 캐릭터"}`, "fine-print"));
+      }
     }
     if (!reachable) {
       section.append(note(`${label}로 현재 첫 줄을 유지하면 선택한 목표에 도달할 수 없습니다.`));
-    } else if (breakEvenPrice >= 0 && breakEvenPrice !== null) {
-      section.append(note(`${label} 가격이 적정가보다 낮으면 큐브의 평균 비용이 더 저렴합니다.`, "fine-print"));
     }
     const successSets = equivalentTargetSets
       ? activeTargetSets.map(({ number }, index) => ({
