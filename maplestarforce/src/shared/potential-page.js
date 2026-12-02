@@ -1159,7 +1159,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       "목표 옵션",
       targetActions,
       presetAction,
-      usesPrimeLowerTargets() ? note("현재 첫 줄은 고정됩니다. 아래 두 칸에는 둘째·셋째 줄에서 얻을 목표를 입력하세요.", "fine-print") : null,
+      usesPrimeLowerTargets() ? note("현재 첫 줄은 고정됩니다. 2, 3번째 줄에 원하는 옵션을 입력하세요.", "fine-print") : null,
       setList,
       ...extras,
       addSet,
