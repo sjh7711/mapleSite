@@ -133,10 +133,10 @@ test("윗잠·아랫잠·통합 화면은 같은 재설정 메소 가격 패널�
   assert.match(component, /element\("strong", "", formatCost\(cost\)\)/u);
   assert.match(potentialPage, /potentialResetCostPanel\(\[\{/u);
   assert.match(potentialPage, /system === "regular" \? "윗잠" : "아랫잠"/u);
-  assert.match(potentialPage, /"1회 큐브 사용 메소"/u);
-  assert.match(potentialPage, /"평균 큐브 사용 메소"/u);
-  assert.match(potentialPage, /formatCost: \(cost\) => formatPotentialResetMeso\(cost, methodInfo\)/u);
-  assert.match(potentialPage, /큐브 자체 가치는 포함하지 않습니다/u);
+  assert.doesNotMatch(potentialPage, /"1회 큐브 사용 메소"/u);
+  assert.doesNotMatch(potentialPage, /"평균 큐브 사용 메소"|"성공 판정"|"1회 성공 확률"/u);
+  assert.match(potentialPage, /methodInfo\.usesMeso && result\.resetCost !== null/u);
+  assert.match(potentialPage, /method\.usesMeso && Number\.isFinite\(expectation\?\.expectedCost\)/u);
   assert.match(combinedPage, /potentialResetCostPanel\(\[/u);
   assert.match(styles, /\.potential-reset-cost\[data-count="1"\] \.potential-reset-cost__item/u);
   assert.doesNotMatch(styles, /\.combined-potential-reset-cost/u);

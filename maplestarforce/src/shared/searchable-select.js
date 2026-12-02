@@ -1,3 +1,5 @@
+import { expandKoreanConsonants, koreanInitials, koreanSyllableInitial } from "./korean-search.js";
+
 /*
  * 계산기 전체에서 쓰는 검색형 선택창.
  *
@@ -11,15 +13,13 @@ let openedSelect = null;
 
 const text = (value) => String(value ?? "");
 const searchText = (value) => text(value).normalize("NFKC").toLocaleLowerCase("ko-KR");
-const initials = "ᄀᄁᄂᄃᄄᄅᄆᄇᄈᄉᄊᄋᄌᄍᄎᄏᄐᄑᄒ";
-
 export function matchesKoreanInitials(value, query) {
-  const needle = searchText(query).replace(/\s+/gu, "");
-  if (!needle || ![...needle].every((letter) => initials.includes(letter))) return false;
-  const indexed = [...searchText(value).replace(/\s+/gu, "")].map((letter) => {
-    const syllable = letter.codePointAt(0) - 0xac00;
-    return syllable >= 0 && syllable < 11172 ? initials[Math.floor(syllable / 588)] : letter;
-  }).join("");
+  // 입력기가 합친 자음은 검색어에서만 두 초성으로 펼친다.
+  const needle = expandKoreanConsonants(searchText(query).replace(/\s+/gu, ""));
+  if (!needle || ![...needle].every((letter) => koreanInitials.includes(letter))) return false;
+  const indexed = [...searchText(value).replace(/\s+/gu, "")]
+    .map((letter) => koreanSyllableInitial(letter) ?? letter)
+    .join("");
   return indexed.includes(needle);
 }
 

@@ -7,15 +7,20 @@ function chaosStageGoals(pair, mask) {
     ? [`${pair.names[i]} ${target.minimum}${getAbilityOption(target.type).unit ?? ""}`] : []).join(" + ");
 }
 
-export function circulatorStageAverageMetric(expected, goals) {
+export function circulatorStageAverageMetric(expected, {
+  goals = "",
+  label = "서큘레이터 단계 평균 사용량",
+} = {}) {
   const average = Number.isFinite(expected) ? `${expected.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개` : "도달 불가";
-  return metric("서큘레이터 단계 평균 사용량", average, goals ? `${goals} · 무제한 기준` : "");
+  return metric(label, average, goals ? `${goals} · 무제한 기준` : "");
 }
 
-export function abilityChaosStageAverageMetric(pair, { showGoals = true } = {}) {
+export function abilityChaosStageAverageMetric(pair, { showGoals = true, label } = {}) {
   const focus = pair.practical.focusMask;
-  return circulatorStageAverageMetric(getAbilityChaosStageUnlimitedAverage(pair.full.states, focus),
-    showGoals ? chaosStageGoals(pair, focus) : "");
+  return circulatorStageAverageMetric(getAbilityChaosStageUnlimitedAverage(pair.full.states, focus), {
+    goals: showGoals ? chaosStageGoals(pair, focus) : "",
+    label,
+  });
 }
 
 // Only milestone state is entered. The priced practical policy, including its

@@ -165,3 +165,21 @@ test("에테르 가격 저장은 출처·형식·범위·요청 크기를 검증
     body: { revision: 0, prices: [1, 2, 3, 4], extra: "x".repeat(20_000) } })).status, 413);
   assert.equal((await (await call("/api/soul-ether-prices")).json()).revision, 0);
 });
+
+test("어빌리티 명훈 기본값은 검증 후 저장하고 장비 가격 수정 시에도 유지한다", async () => {
+  const cookie = await login();
+  const endpoint = "/api/admin/starforce-prices";
+  assert.equal((await (await call("/api/starforce-prices")).json()).abilityHonorPriceMan, 300);
+  const save = (body) => call(endpoint, { method: "PUT", cookie, body });
+  for (const abilityHonorPriceMan of [-1, "450", null, Number.MAX_SAFE_INTEGER]) {
+    assert.equal((await save({ revision: 0, prices: {}, abilityHonorPriceMan })).status, 400);
+  }
+  const onlyHonor = { revision: 0, prices: {}, abilityHonorPriceMan: 451.5 };
+  assert.equal((await save(onlyHonor)).status, 200);
+  assert.equal((await save(onlyHonor)).status, 409);
+  assert.equal((await save({ revision: 1, prices: { "giant-fear": 59 } })).status, 200);
+  const result = await (await call("/api/starforce-prices")).json();
+  assert.equal(result.revision, 2);
+  assert.equal(result.abilityHonorPriceMan, 451.5);
+  assert.equal(result.prices["giant-fear"], 59);
+});

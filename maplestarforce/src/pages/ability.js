@@ -13,7 +13,9 @@ import {
   getAbilityOption,
   getAbilityTargetOptions,
   getAbilityTargetValues,
+  recommendedAbilityStrategy,
 } from "maple-core/ability";
+import { abilityRouteCostForChance } from "maple-core/ability-route-reach";
 import {
   ABILITY_JOB_PRESETS,
 } from "../data/ability-job-presets.js";
@@ -38,6 +40,7 @@ import {
 import { renderToolNav } from "../shared/shell.js";
 import { chip, field, numberInput, toggleChip } from "../shared/ui.js";
 import { formatHonorAmount } from "../shared/korean-large-number.js";
+import { DEFAULT_ABILITY_HONOR_PRICE_MAN, fetchPublishedAbilityHonorPrice, PUBLISHED_PRICE_UPDATE_KEY } from "../shared/ability-price-defaults.js";
 
 import { abilityChaosStageAverageMetric, abilityPracticalGuide, circulatorStageAverageMetric } from "../shared/ability-practical-guide.js";
 
@@ -103,7 +106,8 @@ const defaults = {
   useAdvanced: false,
   useCirculator: false,
   normalCirculatorCount: 0,
-  honorPriceMan: 300,
+  honorPriceMan: DEFAULT_ABILITY_HONOR_PRICE_MAN,
+  honorPriceOverride: false,
   abyssPriceEok: 2.2,
   swapLower: true,
   halfHonor: false,
@@ -129,6 +133,8 @@ function safeLoad() {
     return saved && typeof saved === "object"
       ? { ...structuredClone(defaults), ...saved, method: isSharedResult() ? saved.method : defaults.method, useAdvanced,
         normalCirculatorCount,
+        honorPriceOverride: saved.honorPriceOverride ??
+          (saved.honorPriceMan != null && Number(saved.honorPriceMan) !== DEFAULT_ABILITY_HONOR_PRICE_MAN),
         useCirculator: typeof saved.useCirculator === "boolean" ? saved.useCirculator
           : useAdvanced ? legacyAbyssCount > 0 && saved.allowAbyss !== false
           : normalCirculatorCount > 0 && saved.allowBlackChaos !== false }
@@ -640,6 +646,7 @@ function setupCard() {
     const inputs = element("div", "ability-strategy-prices");
     const honorPrice = numberInput(state.honorPriceMan, (next) => update(() => {
       state.honorPriceMan = Number.isFinite(Number(next)) ? Math.max(0, Number(next)) : defaults.honorPriceMan;
+      state.honorPriceOverride = true;
     }), { min: 0, step: 1, inputMode: "decimal" });
     honorPrice.dataset.key = "ability-honor-price";
     honorPrice.title = "명성치 5,000당 가격";
@@ -665,7 +672,7 @@ function setupCard() {
     options.append(inputs);
   }
   const resetStrategy = isOptimal ? resetAction("초기화", () => update(() => {
-    for (const key of ["useCirculator", "normalCirculatorCount", "honorPriceMan", "abyssPriceEok"]) {
+    for (const key of ["useCirculator", "normalCirculatorCount", "honorPriceMan", "honorPriceOverride", "abyssPriceEok"]) {
       state[key] = defaults[key];
     }
     pendingPresetPlacement = "";
@@ -1429,6 +1436,34 @@ function economicAbilityGuide(guide, heading) {
   return section;
 }
 
+function optimalReachChanceControl(reach, expectedCost) {
+  if (!reach) return null;
+  const averageChance = () => Number((reach.averageChance * 100).toFixed(2));
+  const budget = metric("목표 도달 예상 비용", "-");
+  return createReachChanceControl({
+    id: "ability-optimal-target-chance-range",
+    className: "ability-reach-control",
+    rangeKey: "ability-optimal-target-chance-range",
+    numberKey: "ability-optimal-target-chance-number",
+    value: state.targetChanceAverage ? averageChance() : state.targetChancePercent,
+    min: TARGET_CHANCE_MIN,
+    max: TARGET_CHANCE_MAX,
+    average: state.targetChanceAverage,
+    averageValue: averageChance,
+    resetTitle: "추천 전략의 평균 비용 기준으로 봅니다.",
+    metrics: [budget],
+    normalize: normalizeTargetChance,
+    onChange: (value, { average }) => {
+      state.targetChancePercent = value;
+      state.targetChanceAverage = average;
+      budget.querySelector("strong").textContent = formatMeso(
+        average ? expectedCost : abilityRouteCostForChance(reach, value / 100),
+      );
+    },
+    onCommit: () => safeSave(state),
+  });
+}
+
 function optimalResultCard() {
   const unlimitedAbyss = state.useAdvanced && state.useCirculator;
   const request = requestOptimalStrategy({
@@ -1459,11 +1494,7 @@ function optimalResultCard() {
     return section;
   }
   const detailedResult = request.result;
-  const practical = detailedResult.practicalStrategy;
-  const preferSingleLine = !state.useAdvanced && detailedResult.strategyMode === "ordered-refinement" &&
-    detailedResult.expectedCirculators.chaos > 0 && practical &&
-    detailedResult.expectedTotalMeso < practical.expectedTotalMeso;
-  const result = preferSingleLine ? detailedResult : practical ?? detailedResult;
+  const result = recommendedAbilityStrategy(detailedResult, state.useAdvanced);
   if (pendingPresetPlacement && state.useAdvanced && state.presetMode === "boss-legendary" &&
       pendingPresetPlacement === JSON.stringify(state.targets)) {
     pendingPresetPlacement = "";
@@ -1504,10 +1535,11 @@ function optimalResultCard() {
       ? result.steps.find(({ economicGuide }) => economicGuide?.practical && economicGuide.chaosCount > 0)?.economicGuide.pairs[0]
       : null;
     const refinement = result.steps.find((step) => step.circulatorRefinement)?.circulatorRefinement;
+    const averageUsageLabel = "보유량 고려 서큘 평균 사용량";
     if (chaosStage) {
-      metrics.push(abilityChaosStageAverageMetric(chaosStage, { showGoals: false }));
+      metrics.push(abilityChaosStageAverageMetric(chaosStage, { showGoals: false, label: averageUsageLabel }));
     } else if (refinement) {
-      metrics.push(circulatorStageAverageMetric(refinement.unlimitedAverage));
+      metrics.push(circulatorStageAverageMetric(refinement.unlimitedAverage, { label: averageUsageLabel }));
     } else {
       metrics.push(metric(
         state.useAdvanced ? "평균 심서큘 사용" : "평균 서큘레이터 사용",
@@ -1516,6 +1548,10 @@ function optimalResultCard() {
     }
   }
   section.append(hero, metricGrid(...metrics));
+  const reachControl = optimalReachChanceControl(detailedResult.goalReach, result.expectedTotalMeso);
+  if (reachControl) {
+    section.append(reachControl, note("확률별 비용은 추천 전략을 10만 회 시뮬레이션한 추정값입니다.", "fine-print"));
+  }
   if (result.objective !== "meso" && result.honorSaved > 0.5) {
     section.append(resultLine(
       state.useAdvanced
@@ -1701,7 +1737,22 @@ function resultCard() {
   return section;
 }
 
+let jobSearchRenderObserver = null;
+
 function render() {
+  const active = document.activeElement;
+  if (active?.matches('[data-key="ability-job"][aria-expanded="true"]')) {
+    // 가격 조회나 전략 계산이 끝나도 검색 중인 입력란을 교체하지 않는다.
+    if (!jobSearchRenderObserver) {
+      jobSearchRenderObserver = new MutationObserver(() => {
+        if (active.getAttribute("aria-expanded") !== "true") render();
+      });
+      jobSearchRenderObserver.observe(active, { attributeFilter: ["aria-expanded"] });
+    }
+    return;
+  }
+  jobSearchRenderObserver?.disconnect();
+  jobSearchRenderObserver = null;
   if (state.method !== "optimal") stopOptimalStrategyWorker();
   const grid = element("div", "calculator-grid calculator-grid--ability");
   const controls = element("div", "calculator-column");
@@ -1712,7 +1763,23 @@ function render() {
   renderWithFocus(root, [grid]);
 }
 
+async function refreshHonorPrice() {
+  if (isSharedResult()) return;
+  const price = await fetchPublishedAbilityHonorPrice().catch(() => null);
+  if (price === null) return;
+  defaults.honorPriceMan = price;
+  if (!state.honorPriceOverride && state.honorPriceMan !== price) {
+    state.honorPriceMan = price;
+    safeSave(state);
+    render();
+  }
+}
+
 render();
+void refreshHonorPrice();
+window.addEventListener("storage", (event) => {
+  if (event.key === PUBLISHED_PRICE_UPDATE_KEY) void refreshHonorPrice();
+});
 window.addEventListener("pagehide", stopOptimalStrategyWorker, { once: true });
 
 registerResultShare(() => ({ local: { [STORAGE_KEY]: state } }));
