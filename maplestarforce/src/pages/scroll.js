@@ -41,7 +41,7 @@ import {
 renderToolNav(document.querySelector("#toolnav"), "scroll");
 
 const METHODS = {
-  trace: { name: "주흔작", kind: "slot", description: "주문의 흔적과 순백·이노센트 재고를 반영한 비용 전략" },
+  trace: { name: "주흔작", kind: "slot" },
   earring: { name: "귀지작", kind: "slot", description: "10% 귀 장식 주문서 완작" },
   firstChaos: { name: "놀긍첫작", kind: "firstChaos", description: "원하는 놀긍 첫작이 붙을 때까지의 평균 비용" },
   chaosReturn: { name: "놀긍리턴", kind: "return", description: "누적 목표에 맞춰 놀긍 결과를 채택하고 리턴" },
@@ -1930,7 +1930,7 @@ function render() {
           "scroll-trace-rates",
         )
       : null,
-    note(method.description),
+    method.description ? note(method.description) : null,
   );
   let chaosSettingsCard = null;
   let equipmentSettingsCard = null;

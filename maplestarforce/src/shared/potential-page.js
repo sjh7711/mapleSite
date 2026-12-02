@@ -59,6 +59,7 @@ import {
   formatAttempts,
   formatMeso,
   formatMesoPreciseMan,
+  formatReachChancePercent,
   metric,
   metricGrid,
   searchableSelect,
@@ -1626,49 +1627,50 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return panel;
   }
 
-  function formatTargetChance(value) {
-    return Number(value).toLocaleString("ko-KR", {
-      maximumFractionDigits: 2,
-    });
-  }
-
   function formatRange(values, format) {
     const min = Math.min(...values);
     const max = Math.max(...values);
     return min === max ? format(min) : `${format(min)} ~ ${format(max)}`;
   }
 
+  function reachComparison({ usesMeso, averageAttempts, averageCost = null }) {
+    const quantity = usesMeso ? "재설정" : "큐브";
+    const attempts = metric(`기대 ${quantity}`, "-");
+    const cost = averageCost === null ? null : metric("기대 비용", "-");
+    attempts.querySelector("strong").dataset.targetChanceAttempts = "";
+    if (cost) cost.querySelector("strong").dataset.targetChanceCost = "";
+    return {
+      metrics: [
+        metric(`평균 ${quantity}`, averageAttempts),
+        attempts,
+        cost ? metric("평균 비용", averageCost) : null,
+        cost,
+      ],
+      update(chancePercent, attemptsText, costText) {
+        const label = chancePercent === null ? "기대" : `${formatReachChancePercent(chancePercent)} 기대`;
+        attempts.querySelector("span").textContent = `${label} ${quantity}`;
+        attempts.querySelector("strong").textContent = attemptsText;
+        if (cost) {
+          cost.querySelector("span").textContent = `${label} 비용`;
+          cost.querySelector("strong").textContent = costText;
+        }
+      },
+    };
+  }
+
   function reachChanceSection(result, methodInfo) {
-    const attemptsMetric = metric("목표 도달 재설정", "-");
-    const attemptsLabel = attemptsMetric.querySelector("span");
-    const attemptsValue = attemptsMetric.querySelector("strong");
-    attemptsValue.dataset.targetChanceAttempts = "";
-    let costLabel = null;
-    let costValue = null;
-    const metricItems = [attemptsMetric];
-    if (methodInfo.usesMeso && result.resetCost !== null) {
-      const costMetric = metric("목표 도달 비용", "-");
-      costLabel = costMetric.querySelector("span");
-      costValue = costMetric.querySelector("strong");
-      costValue.dataset.targetChanceCost = "";
-      metricItems.push(costMetric);
-    }
+    const hasCost = methodInfo.usesMeso && result.resetCost !== null;
+    const expectedCounts = result.dependsOnFirstLine ? result.expectedResetsRange : [result.expectedResets];
+    const comparison = reachComparison({
+      usesMeso: methodInfo.usesMeso,
+      averageAttempts: formatRange(expectedCounts, formatAttempts),
+      averageCost: hasCost ? formatRange(
+        result.dependsOnFirstLine ? result.expectedCostRange : [result.expectedCost],
+        formatMeso,
+      ) : null,
+    });
     const averageChance = result.dependsOnFirstLine ? null
       : calculateGeometricMeanChance(result.probability) * 100;
-    const updateReadout = (chancePercent, average) => {
-      const counts = result.dependsOnFirstLine
-        ? average ? result.expectedResetsRange
-          : result.probabilityRange.map((p) => calculateResetsForChance(p, chancePercent / 100))
-        : [average ? result.expectedResets : calculateResetsForChance(result.probability, chancePercent / 100)];
-      const chanceLabel = average ? "평균" : `${formatTargetChance(chancePercent)}% 도달`;
-      attemptsLabel.textContent = `${chanceLabel} ${methodInfo.usesMeso ? "재설정" : "큐브"}`;
-      attemptsValue.textContent = formatRange(counts, formatAttempts);
-      if (costLabel && costValue) {
-        costLabel.textContent = `${chanceLabel} 비용`;
-        costValue.textContent = formatRange(counts, (count) => Number.isFinite(count)
-          ? formatMeso(count * result.resetCost) : "도달 불가");
-      }
-    };
     const control = createReachChanceControl({
       id: `${toolId}-target-chance-range`,
       value: state.targetChancePercent,
@@ -1677,15 +1679,20 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       averageValue: averageChance,
       averagePlaceholder: "범위",
       resetTitle: methodInfo.usesMeso
-        ? "실제 평균 횟수·비용으로 봅니다. 확률은 평균 비용 이내의 성공 확률입니다."
+        ? "평균 재설정 횟수와 비용 기준으로 봅니다."
         : "평균 큐브 사용 횟수 기준으로 봅니다.",
       rangeKey: "target-chance-range", numberKey: "target-chance-number",
-      metrics: metricItems,
+      metrics: comparison.metrics,
       normalize: normalizePotentialTargetChance,
       onChange: (value, { average }) => {
         if (value !== null) state.targetChancePercent = value;
         state.targetChanceAverage = average;
-        updateReadout(value, average);
+        const probabilities = result.dependsOnFirstLine ? result.probabilityRange : [result.probability];
+        const counts = average ? expectedCounts : probabilities.map((p) => calculateResetsForChance(p, value / 100));
+        comparison.update(value, formatRange(counts, formatAttempts), hasCost
+          ? formatRange(counts, (count) => Number.isFinite(count)
+            ? formatMeso(count * result.resetCost) : "도달 불가")
+          : null);
       },
       onCommit: persist,
     });
@@ -1697,10 +1704,13 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return control;
   }
 
-  function rankUpReachChanceSection(plan, methodInfo, onSelectionChange = () => {}) {
-    const attemptsMetric = metric("평균 재설정", "-");
+  function rankUpReachChanceSection(plan, methodInfo, onSelectionChange) {
     const hasCost = methodInfo.usesMeso && plan.expectedCost !== null;
-    const costMetric = hasCost ? metric("평균 비용", "-") : null;
+    const comparison = reachComparison({
+      usesMeso: methodInfo.usesMeso,
+      averageAttempts: formatAttempts(plan.expectedAttempts),
+      averageCost: hasCost ? formatMeso(plan.expectedCost) : null,
+    });
     const averageChance = calculatePotentialRankUpChanceWithinBudget(plan,
       hasCost ? plan.expectedCost : plan.expectedAttempts, { attempts: !hasCost }) * 100;
     return createReachChanceControl({
@@ -1710,23 +1720,18 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       average: state.targetChanceAverage,
       averageValue: averageChance,
       resetTitle: methodInfo.usesMeso
-        ? "실제 평균 횟수·비용으로 봅니다. 확률은 평균 비용 이내의 성공 확률입니다."
+        ? "평균 재설정 횟수와 비용 기준으로 봅니다."
         : "평균 큐브 사용 횟수 기준으로 봅니다.",
       rangeKey: "rank-up-target-chance-range", numberKey: "rank-up-target-chance-number",
-      metrics: [attemptsMetric, costMetric],
+      metrics: comparison.metrics,
       normalize: normalizePotentialTargetChance,
       onChange: (value, { average }) => {
         state.targetChancePercent = value;
         state.targetChanceAverage = average;
         const reach = average ? { attempts: plan.expectedAttempts, cost: plan.expectedCost }
           : calculatePotentialRankUpReachForChance(plan, value / 100);
-        const label = average ? "평균" : `${formatTargetChance(value)}% 도달`;
-        attemptsMetric.querySelector("span").textContent = `${label} ${methodInfo.usesMeso ? "재설정" : "큐브"}`;
-        attemptsMetric.querySelector("strong").textContent = formatAttempts(reach.attempts);
-        if (costMetric) {
-          costMetric.querySelector("span").textContent = `${label} 비용`;
-          costMetric.querySelector("strong").textContent = formatMeso(reach.cost);
-        }
+        comparison.update(value, formatAttempts(reach.attempts), hasCost ? formatMeso(reach.cost) : null);
+        const label = average ? "평균" : `${formatReachChancePercent(value)} 기대`;
         onSelectionChange({ chance: value / 100, average, label });
       },
       onCommit: persist,
@@ -1750,15 +1755,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         return section;
       }
       const methodInfo = activeResetMethod();
-      const averageMetrics = [
-        metric(
-          methodInfo.usesMeso ? "평균 재설정" : "평균 큐브",
-          formatAttempts(plan.expectedAttempts),
-        ),
-      ];
-      if (methodInfo.usesMeso && plan.expectedCost !== null) {
-        averageMetrics.push(metric("평균 총비용", formatMeso(plan.expectedCost)));
-      }
       const stageDetails = details("단계별 기댓값");
       stageDetails.dataset.detailsKey = "rank-up";
       const stageRows = plan.stages.map((stage) => {
@@ -1781,7 +1777,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         stageNote.hidden = average;
       };
       section.append(
-        metricGrid(...averageMetrics),
         rankUpReachChanceSection(plan, methodInfo, updateStages),
         resultLine(
           "목표 등급",
@@ -1857,24 +1852,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       return section;
     }
     const methodInfo = activeResetMethod();
-    const averageMetrics = [
-      metric(
-        methodInfo.usesMeso ? "평균 재설정" : "평균 큐브",
-        result.dependsOnFirstLine
-          ? formatRange(result.expectedResetsRange, formatAttempts)
-          : formatAttempts(result.expectedResets),
-      ),
-    ];
-    if (methodInfo.usesMeso && result.resetCost !== null) {
-      averageMetrics.push(metric(
-        "평균 비용",
-        result.dependsOnFirstLine
-          ? formatRange(result.expectedCostRange, formatMeso)
-          : formatMeso(result.expectedCost),
-      ));
-    }
     section.append(
-      metricGrid(...averageMetrics),
       reachChanceSection(result, methodInfo),
       successConditions(activeTargetSets, profile),
       resultLine("장비", equipment),

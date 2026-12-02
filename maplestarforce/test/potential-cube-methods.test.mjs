@@ -24,7 +24,7 @@ test("잠재 페이지가 선택한 큐브의 공식 표와 등업 정보를 함
   assert.match(source, /`rank-progress-\$\{stage\.fromGrade\}`/);
   assert.match(source, /스택 \(최대 \$\{maxProgress\}\)/);
   assert.doesNotMatch(source, /현재 천장 진행은 시작 등급에만 적용합니다\./);
-  assert.match(source, /평균 총비용/);
+  assert.match(source, /metric\("평균 비용", averageCost\)/u);
   assert.match(
     source,
     /rankUpReachChanceSection\(\s*plan,\s*methodInfo,\s*updateStages,?\s*\)/u,

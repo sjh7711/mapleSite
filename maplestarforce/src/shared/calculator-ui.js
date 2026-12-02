@@ -68,7 +68,7 @@ export function resetAction(label, onClick, {
 }
 
 export { searchableSelect };
-export { createReachChanceControl } from "./reach-control.js";
+export { createReachChanceControl, formatReachChancePercent } from "./reach-control.js";
 
 export function textInput(value, onInput, attributes = {}) {
   const input = document.createElement("input");

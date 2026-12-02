@@ -19,6 +19,13 @@ function finiteNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+export function formatReachChancePercent(value) {
+  return value.toLocaleString("ko-KR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }) + "%";
+}
+
 export function createReachChanceControl({
   id,
   label = "목표 도달 확률",
@@ -31,6 +38,7 @@ export function createReachChanceControl({
   step = 0.01,
   average = false,
   averageValue = value,
+  enableRangeWithoutAverage = false,
   averagePlaceholder = "—",
   resetTitle = "평균 기댓값으로 돌아갑니다.",
   rangeKey = "",
@@ -87,9 +95,11 @@ export function createReachChanceControl({
   inputs.append(range, numberControl);
 
   const metricsNode = element("div", "metric-grid reach-control__metrics");
-  metricsNode.append(...metrics.filter(Boolean));
+  const metricItems = metrics.filter(Boolean);
+  metricsNode.append(...metricItems);
 
   let currentValue = Number(value);
+  let manualValue = currentValue;
   let averageMode = Boolean(average);
 
   const normalizeCandidate = (raw, { live = false, mean = false } = {}) => {
@@ -115,7 +125,7 @@ export function createReachChanceControl({
       input.max = String(averageMode ? 100 : max);
     }
     number.placeholder = averagePlaceholder;
-    range.disabled = averageMode && currentValue === null;
+    range.disabled = averageMode && currentValue === null && !enableRangeWithoutAverage;
   };
 
   const apply = (next, {
@@ -131,8 +141,9 @@ export function createReachChanceControl({
       source,
       phase,
     }));
+    if (!averageMode && next !== null) manualValue = next;
     paintMode();
-    range.value = String(next ?? 50);
+    range.value = String(next ?? (enableRangeWithoutAverage ? manualValue : 50));
     if (syncNumber) number.value = next === null ? "" : String(next);
     onChange(next, {
       average: averageMode,
@@ -173,6 +184,7 @@ export function createReachChanceControl({
   });
   number.addEventListener("change", () => {
     const next = normalizeCandidate(number.value) ?? currentValue;
+    if (next === null) return;
     apply(next, { syncNumber: true, phase: "change", source: "number" });
     commit("change", "number");
   });
@@ -189,7 +201,8 @@ export function createReachChanceControl({
     commit("reset", "reset");
   });
 
-  control.append(head, inputs, metricsNode);
+  control.append(head, inputs);
+  if (metricItems.length) control.append(metricsNode);
   const meanValue = typeof averageValue === "function" ? averageValue() : averageValue;
   const initial = average ? normalizeCandidate(meanValue, { mean: true })
     : normalizeCandidate(currentValue) ?? min;

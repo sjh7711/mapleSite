@@ -112,7 +112,7 @@ test("공통 카드·분할 선택·초기화·결과 카드 도구를 제공한
   assert.match(component, /export function segmentedControl\(/u);
   assert.match(component, /export function resetAction\(/u);
   assert.match(component, /export function resultCard\(/u);
-  assert.match(component, /export \{ createReachChanceControl \}/u);
+  assert.match(component, /export \{ createReachChanceControl\b[^}]*\} from "\.\/reach-control\.js";/u);
   assert.match(reachControl, /export function createReachChanceControl\(/u);
   assert.match(reachControl, /range\.addEventListener\("input"/u);
   assert.match(reachControl, /number\.addEventListener\("change"/u);
