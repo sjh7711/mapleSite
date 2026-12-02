@@ -78,7 +78,7 @@
 /* 비활성 표시는 배경과 글자색으로 구분하고, 부모·자식의 투명도를 겹치지 않는다. */
 :root[data-theme] .page--calculator .target-item[data-disabled="true"],
 :root[data-theme] .page--calculator .add-option-equivalence .search-select[data-disabled="true"],
-:root[data-theme] .page--pet .pet-reach-control .reach-control__inputs[data-active="false"] {
+:root[data-theme] .page--pet .pet-reach-control[data-mode="average"] .reach-control__inputs {
   opacity: 1;
 }
 

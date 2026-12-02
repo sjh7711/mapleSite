@@ -6,6 +6,7 @@ import {
   getAddOptionSourceLabel,
   orderAddOptionSources,
 } from "../src/shared/add-option-display.js";
+import { restoreAddOptionFlamePriceOverrides } from "../src/shared/add-option-prices.js";
 
 test("환불 결과는 검환불·심환불·강환불 순서와 약칭을 사용한다", () => {
   const sources = [
@@ -22,6 +23,13 @@ test("환불 결과는 검환불·심환불·강환불 순서와 약칭을 사�
   );
 });
 
+test("기존 기본가 0은 새 기본가를 따르고 개인 시세와 공유 시세를 보존한다", () => {
+  const legacy = { abyssPrice: 0, strongPrice: 75 };
+  assert.deepEqual(restoreAddOptionFlamePriceOverrides(legacy), { abyssPrice: null, strongPrice: 75 });
+  assert.deepEqual(restoreAddOptionFlamePriceOverrides(legacy, { preservePrices: true }), legacy);
+  assert.deepEqual(restoreAddOptionFlamePriceOverrides({ ...legacy, flamePriceRevision: 1 }), legacy);
+});
+
 test("추가옵션 화면의 시세·결과 문구와 카드 순서를 유지한다", async () => {
   const source = await readFile(
     new URL("../src/pages/add-option.js", import.meta.url),
@@ -32,10 +40,14 @@ test("추가옵션 화면의 시세·결과 문구와 카드 순서를 유지한
   assert.match(source, /"검환불\(메소\) 1회 비용"/);
   assert.match(source, /headRow\.append\(element\("th", "", "환불"\), element\("th", "", "평균"\), chanceHeading\)/);
   assert.doesNotMatch(source, /"1회 확률"/);
-  assert.match(source, /averageValue: null,\s*enableRangeWithoutAverage: true/);
-  assert.match(source, /chanceHeading\.hidden = average/);
-  assert.match(source, /chanceHeading\.textContent = `\$\{formatReachChancePercent\(chancePercent\)\} 기대`/);
-  assert.match(source, /calculateResetsForChance\(probability, chancePercent \/ 100\)/);
+  assert.match(source, /calculateGeometricMeanChance\(averageSource\.probability\)/);
+  assert.match(source, /averageValue: averageChance === null \? null : averageChance \* 100/);
+  assert.match(source, /if \(!average && chancePercent !== null\) state\.targetChancePercent = chancePercent/);
+  assert.match(source, /comparison: wrap/);
+  assert.match(source, /chanceHeading\.textContent = formatReachChanceHeading\(average \? null : chancePercent\)/);
+  assert.match(source, /cell\.setAttribute\("aria-hidden", String\(average\)\)/);
+  assert.match(source, /calculateResetsForChance\(probability, state\.targetChancePercent \/ 100\)/);
+  assert.doesNotMatch(source, /시세가 0인 환불은 사용 개수만 표시합니다\./);
   assert.match(source, /function setupCard\(\)/);
   assert.match(
     source,

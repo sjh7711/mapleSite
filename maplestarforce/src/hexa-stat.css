@@ -21,8 +21,8 @@
 
 .hexa-summary {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   margin: 0 0 10px;
   padding: 12px;
   border: 1px solid var(--border-soft, var(--line));
@@ -31,13 +31,9 @@
 }
 
 .hexa-summary > div { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
-.hexa-summary > div:nth-child(2) { padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
 .hexa-summary .hexa-summary__chance { grid-column: 1 / -1; padding-block-start: 10px; border-block-start: 1px solid var(--line); }
 .hexa-summary dt { color: var(--muted); font-size: 0.78rem; word-break: keep-all; }
 .hexa-summary dd { margin: 0; font-size: 1.25rem; font-weight: 750; font-variant-numeric: tabular-nums; }
-
-.page--hexa-stat .reach-control__metrics { grid-template-columns: minmax(0, 1fr); }
-.page--hexa-stat .reach-control__metrics strong { font-variant-numeric: tabular-nums; }
 
 .hexa-policy { width: 100%; margin-top: 5px; border-collapse: collapse; font-size: 0.85rem; }
 .page--hexa-stat table.hexa-policy :is(th, td) { padding: 6px; border-block-end: 1px solid var(--border-soft, var(--line)); text-align: left; }

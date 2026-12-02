@@ -26,24 +26,27 @@ export function formatReachChancePercent(value) {
   }) + "%";
 }
 
+export function formatReachChanceHeading(value) {
+  return value === null ? "도달 기준" : formatReachChancePercent(value) + " 도달";
+}
+
 export function createReachChanceControl({
   id,
   label = "목표 도달 확률",
   className = "",
-  modeClassName = "",
-  actionsClassName = "",
   value,
   min,
   max,
   step = 0.01,
   average = false,
   averageValue = value,
-  enableRangeWithoutAverage = false,
+  averageLabel = "평균",
+  keepManualValueInAverage = false,
   averagePlaceholder = "—",
   resetTitle = "평균 기댓값으로 돌아갑니다.",
   rangeKey = "",
   numberKey = "",
-  metrics = [],
+  comparison = null,
   normalize = (next) => next,
   deriveAverage = ({ requestedAverage }) => requestedAverage,
   onChange = () => {},
@@ -55,18 +58,11 @@ export function createReachChanceControl({
   );
   const labelNode = element("label", "reach-control__label", label);
   labelNode.htmlFor = id;
-  const modeStatus = element(
-    "span",
-    `reach-control__mode${modeClassName ? ` ${modeClassName}` : ""}`,
-    "평균",
-  );
+  const modeStatus = element("span", "reach-control__mode", averageLabel);
   const reset = element("button", "reach-control__reset", "평균으로 보기");
   reset.type = "button";
   reset.title = resetTitle;
-  const actions = element(
-    "div",
-    `reach-control__actions${actionsClassName ? ` ${actionsClassName}` : ""}`,
-  );
+  const actions = element("div", "reach-control__actions");
   actions.append(modeStatus, reset);
   const head = element("div", "reach-control__head");
   head.append(labelNode, actions);
@@ -94,10 +90,6 @@ export function createReachChanceControl({
   const inputs = element("div", "reach-control__inputs");
   inputs.append(range, numberControl);
 
-  const metricsNode = element("div", "metric-grid reach-control__metrics");
-  const metricItems = metrics.filter(Boolean);
-  metricsNode.append(...metricItems);
-
   let currentValue = Number(value);
   let manualValue = currentValue;
   let averageMode = Boolean(average);
@@ -118,14 +110,14 @@ export function createReachChanceControl({
     modeStatus.hidden = !averageMode;
     reset.hidden = averageMode;
     reset.disabled = averageMode;
-    inputs.dataset.active = String(!averageMode);
-    // Manual quantiles exclude 0/100; a mean budget can have exactly 0/100% CDF.
+    // A mean budget can have exactly 0/100% CDF. The retained manual value uses the regular range.
+    const showAverageChance = averageMode && currentValue !== null;
     for (const input of [range, number]) {
-      input.min = String(averageMode ? 0 : min);
-      input.max = String(averageMode ? 100 : max);
+      input.min = String(showAverageChance ? 0 : min);
+      input.max = String(showAverageChance ? 100 : max);
     }
     number.placeholder = averagePlaceholder;
-    range.disabled = averageMode && currentValue === null && !enableRangeWithoutAverage;
+    range.disabled = averageMode && currentValue === null && !keepManualValueInAverage;
   };
 
   const apply = (next, {
@@ -143,15 +135,15 @@ export function createReachChanceControl({
     }));
     if (!averageMode && next !== null) manualValue = next;
     paintMode();
-    range.value = String(next ?? (enableRangeWithoutAverage ? manualValue : 50));
-    if (syncNumber) number.value = next === null ? "" : String(next);
+    const displayedValue = next ?? (keepManualValueInAverage ? manualValue : null);
+    range.value = String(displayedValue ?? 50);
+    if (syncNumber) number.value = displayedValue === null ? "" : String(displayedValue);
     onChange(next, {
       average: averageMode,
       phase,
       source,
       control,
       inputs,
-      metrics: metricsNode,
       range,
       number,
     });
@@ -164,7 +156,6 @@ export function createReachChanceControl({
       source,
       control,
       inputs,
-      metrics: metricsNode,
       range,
       number,
     });
@@ -184,6 +175,10 @@ export function createReachChanceControl({
   });
   number.addEventListener("change", () => {
     const next = normalizeCandidate(number.value) ?? currentValue;
+    if (averageMode && currentValue === null && keepManualValueInAverage && (next === null || next === manualValue)) {
+      number.value = String(manualValue);
+      return;
+    }
     if (next === null) return;
     apply(next, { syncNumber: true, phase: "change", source: "number" });
     commit("change", "number");
@@ -202,7 +197,7 @@ export function createReachChanceControl({
   });
 
   control.append(head, inputs);
-  if (metricItems.length) control.append(metricsNode);
+  if (comparison) control.append(comparison);
   const meanValue = typeof averageValue === "function" ? averageValue() : averageValue;
   const initial = average ? normalizeCandidate(meanValue, { mean: true })
     : normalizeCandidate(currentValue) ?? min;

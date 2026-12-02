@@ -212,8 +212,10 @@ test("목표 도달 확률의 평균으로 보기는 평균 재설정과 같은 
   assert.match(source, /targetChanceAverage: true/u);
   assert.match(source, /function averageEquivalentTargetChancePercent/u);
   assert.match(source, /calculateGeometricMeanChance\(probability\)/u);
-  assert.match(source, /const label = averageMode \? "평균"/u);
-  assert.match(source, /averageMode\s*\? result\.expectedResets\s*:\s*state\.method === "abyss" \? calculateAbilityAbyssAttemptsForChance/su);
+  assert.match(source, /average: formatAttempts\(result\.expectedResets\)/u);
+  assert.doesNotMatch(source, /metric\("명성치 환산 비용"/u);
+  assert.match(source, /if \(average\) \{\s*comparison\.update\(null\);\s*return;/u);
+  assert.match(source, /state\.method === "abyss" \? calculateAbilityAbyssAttemptsForChance/u);
   assert.match(
     source,
     /averageValue: averageChance/u,

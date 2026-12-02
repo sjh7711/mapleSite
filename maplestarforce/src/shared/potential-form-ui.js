@@ -51,6 +51,7 @@ export function potentialSuccessCombinationList({
   title,
   setNumber,
   result,
+  fixedFirstOption,
   formatTotal,
   emptyMessage = "현재 확률표에는 모든 목표를 만족하는 옵션 조합이 없습니다.",
 }) {
@@ -62,6 +63,11 @@ export function potentialSuccessCombinationList({
     element("h4", "stat-combinations__title", title),
   );
   content.append(head);
+  if (fixedFirstOption) {
+    const fixed = element("p", "stat-combinations__fixed-option");
+    fixed.append(element("span", "", "고정 첫 줄"), element("strong", "", fixedFirstOption));
+    content.append(fixed);
+  }
 
   if (combinations.length === 0) {
     content.append(element("p", "stat-combinations__empty", emptyMessage));

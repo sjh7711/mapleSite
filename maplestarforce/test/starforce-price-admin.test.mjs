@@ -183,3 +183,29 @@ test("어빌리티 명훈 기본값은 검증 후 저장하고 장비 가격 수
   assert.equal(result.abilityHonorPriceMan, 451.5);
   assert.equal(result.prices["giant-fear"], 59);
 });
+
+test("환불 기본가는 인증된 관리자가 저장하며 기존 스페어값과 충돌 처리를 유지한다", async () => {
+  const publicEndpoint = "/api/starforce-prices";
+  const adminEndpoint = "/api/admin/starforce-prices";
+  const read = async () => (await call(publicEndpoint)).json();
+  assert.deepEqual((await read()).addOptionFlamePrices, { abyssPrice: 6000, strongPrice: 80 });
+  const update = { revision: 0, prices: {}, addOptionFlamePrices: { abyssPrice: 6200, strongPrice: 0 } };
+  assert.equal((await call(adminEndpoint, { method: "PUT", body: update })).status, 401);
+  const cookie = await login();
+  const save = (body) => call(adminEndpoint, { method: "PUT", cookie, body });
+  for (const addOptionFlamePrices of [
+    {}, { abyssPrice: 6000 }, { abyssPrice: -1, strongPrice: 80 },
+    { abyssPrice: 6000, strongPrice: "80" }, { abyssPrice: Number.MAX_SAFE_INTEGER, strongPrice: 80 },
+  ]) {
+    assert.equal((await save({ ...update, addOptionFlamePrices })).status, 400);
+  }
+  assert.equal((await save(update)).status, 200);
+  assert.equal((await save(update)).status, 409);
+  assert.equal((await save({ revision: 1, prices: { "giant-fear": 59 } })).status, 200);
+  const document = await read();
+  assert.deepEqual(document.addOptionFlamePrices, update.addOptionFlamePrices);
+  assert.equal(document.prices["giant-fear"], 59);
+  assert.equal(document.abilityHonorPriceMan, 300);
+  const admin = await call(adminEndpoint, { cookie });
+  assert.deepEqual((await admin.json()).addOptionFlamePrices, document.addOptionFlamePrices);
+});

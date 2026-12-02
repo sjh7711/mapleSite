@@ -1,5 +1,13 @@
-import { calculatorStorage, registerResultShare } from "../shared/result-share-state.js";
-import { calculateResetsForChance } from "maple-core/potential";
+import { calculatorStorage, isSharedResult, registerResultShare } from "../shared/result-share-state.js";
+import { calculateGeometricMeanChance, calculateResetsForChance } from "maple-core/potential";
+import { PUBLISHED_PRICE_UPDATE_KEY } from "../shared/ability-price-defaults.js";
+import {
+  DEFAULT_ADD_OPTION_FLAME_PRICES,
+  MAX_ADD_OPTION_FLAME_PRICE_MAN,
+  isAddOptionFlamePrices,
+  restoreAddOptionFlamePriceOverrides,
+} from "../shared/add-option-prices.js";
+import { fetchPublishedStarforcePrices } from "../shared/starforce-price-defaults.js";
 import {
   ADD_OPTION_TABLES_SNAPSHOT,
   BLACK_FLAME_MESO,
@@ -33,7 +41,7 @@ import {
   element,
   formatAttempts,
   formatMeso,
-  formatReachChancePercent,
+  formatReachChanceHeading,
   searchableSelect,
   note,
   renderWithFocus,
@@ -83,8 +91,10 @@ const defaults = {
   demonAvengerStrToDamagePercent: 0.25,
   demonAvengerAttackToDamagePercent: 4,
   demonAvengerAllStatToDamagePercent: 0,
-  abyssPrice: 0,
-  strongPrice: 0,
+  abyssPrice: null,
+  strongPrice: null,
+  publishedFlamePrices: DEFAULT_ADD_OPTION_FLAME_PRICES,
+  flamePriceRevision: 1,
   targetChancePercent: 80,
   targetChanceAverage: true,
 };
@@ -97,6 +107,10 @@ function loadState() {
       ...defaults,
       ...stored,
       ...normalizeAddOptionDamageEquivalence(stored),
+      ...restoreAddOptionFlamePriceOverrides(stored, { preservePrices: isSharedResult() }),
+      publishedFlamePrices: isAddOptionFlamePrices(stored.publishedFlamePrices)
+        ? stored.publishedFlamePrices : DEFAULT_ADD_OPTION_FLAME_PRICES,
+      flamePriceRevision: defaults.flamePriceRevision,
       targetChancePercent: normalizePotentialTargetChance(stored.targetChancePercent, defaults.targetChancePercent),
       targetChanceAverage: typeof stored.targetChanceAverage === "boolean"
         ? stored.targetChanceAverage
@@ -126,8 +140,8 @@ function update(mutator) {
   render();
 }
 
-function num(key, options = {}) {
-  const input = numberInput(state[key], (value) => update(() => {
+function num(key, options = {}, value = state[key]) {
+  const input = numberInput(value, (value) => update(() => {
     state[key] = value;
   }), options);
   input.dataset.key = key;
@@ -584,16 +598,20 @@ function targetSection() {
   return section;
 }
 
+function flamePriceMan(key) {
+  return state[key] ?? state.publishedFlamePrices[key];
+}
+
 function marketSection() {
+  const priceInputOptions = { min: "0", max: String(MAX_ADD_OPTION_FLAME_PRICE_MAN), step: "any" };
   return setupSection(
     "환불 시세",
     "add-option-setup-section--market",
     row(
-      field("심환불 1개 (만 메소)", num("abyssPrice", { min: "0", step: "1" })),
-      field("강환불 1개 (만 메소)", num("strongPrice", { min: "0", step: "1" })),
+      field("심환불 1개 (만 메소)", num("abyssPrice", priceInputOptions, flamePriceMan("abyssPrice"))),
+      field("강환불 1개 (만 메소)", num("strongPrice", priceInputOptions, flamePriceMan("strongPrice"))),
     ),
     resultLine("검환불(메소) 1회 비용", formatMeso(BLACK_FLAME_MESO)),
-    note("시세가 0인 환불은 사용 개수만 표시합니다."),
   );
 }
 
@@ -608,8 +626,8 @@ function setupCard() {
 
 function sourcePrice(key) {
   if (key === "black") return BLACK_FLAME_MESO;
-  const prices = { abyss: state.abyssPrice, strong: state.strongPrice };
-  const price = Number(prices[key]) * MAN;
+  const field = key === "abyss" ? "abyssPrice" : "strongPrice";
+  const price = flamePriceMan(field) * MAN;
   return Number.isFinite(price) && price > 0 ? price : null;
 }
 
@@ -685,7 +703,10 @@ function resultCard() {
   headRow.append(element("th", "", "환불"), element("th", "", "평균"), chanceHeading);
   thead.append(headRow);
   const tbody = document.createElement("tbody");
-  const chanceRows = orderAddOptionSources(result.sources).map((source) => {
+  const sources = orderAddOptionSources(result.sources);
+  const averageSource = sources.find(({ probability }) => probability > 0);
+  const averageChance = averageSource ? calculateGeometricMeanChance(averageSource.probability) : null;
+  const chanceRows = sources.map((source) => {
     const row = document.createElement("tr");
     const name = element("th", "", getAddOptionSourceLabel(source.key));
     name.scope = "row";
@@ -708,22 +729,23 @@ function resultCard() {
     min: MIN_TARGET_CHANCE_PERCENT,
     max: MAX_TARGET_CHANCE_PERCENT,
     average: state.targetChanceAverage,
-    averageValue: null,
-    enableRangeWithoutAverage: true,
+    averageValue: averageChance === null ? null : averageChance * 100,
+    averageLabel: averageSource ? getAddOptionSourceLabel(averageSource.key) + " 평균" : "평균",
+    keepManualValueInAverage: true,
+    comparison: wrap,
     resetTitle: "환불별 평균 개수와 비용을 표시합니다.",
     normalize: normalizePotentialTargetChance,
     onChange: (chancePercent, { average }) => {
       state.targetChanceAverage = average;
-      if (chancePercent !== null) state.targetChancePercent = chancePercent;
-      chanceHeading.hidden = average;
-      if (!average) chanceHeading.textContent = `${formatReachChancePercent(chancePercent)} 기대`;
+      if (!average && chancePercent !== null) state.targetChancePercent = chancePercent;
+      chanceHeading.textContent = formatReachChanceHeading(average ? null : chancePercent);
       for (const { probability, price, cell } of chanceRows) {
-        cell.hidden = average;
-        if (!average) paintSourceEstimate(cell, calculateResetsForChance(probability, chancePercent / 100), price);
+        cell.setAttribute("aria-hidden", String(average));
+        paintSourceEstimate(cell, calculateResetsForChance(probability, state.targetChancePercent / 100), price);
       }
     },
     onCommit: save,
-  }), wrap);
+  }));
   return section;
 }
 
@@ -749,4 +771,26 @@ const unsubscribe = subscribeCharacterProfile(render);
 window.addEventListener("pagehide", unsubscribe, { once: true });
 render();
 
-registerResultShare(() => ({ local: { [STORAGE_KEY]: state } }));
+let lastPriceRevision = -1;
+async function refreshFlamePrices() {
+  if (isSharedResult()) return;
+  const document = await fetchPublishedStarforcePrices().catch(() => null);
+  if (!isAddOptionFlamePrices(document?.addOptionFlamePrices) || document.revision < lastPriceRevision) return;
+  lastPriceRevision = document.revision;
+  const prices = document.addOptionFlamePrices;
+  if (state.publishedFlamePrices.abyssPrice !== prices.abyssPrice ||
+      state.publishedFlamePrices.strongPrice !== prices.strongPrice) {
+    update(() => { state.publishedFlamePrices = prices; });
+  }
+}
+
+void refreshFlamePrices();
+window.addEventListener("storage", (event) => {
+  if (event.key === PUBLISHED_PRICE_UPDATE_KEY) void refreshFlamePrices();
+});
+
+registerResultShare(() => ({ local: { [STORAGE_KEY]: {
+  ...state,
+  abyssPrice: flamePriceMan("abyssPrice"),
+  strongPrice: flamePriceMan("strongPrice"),
+} } }));

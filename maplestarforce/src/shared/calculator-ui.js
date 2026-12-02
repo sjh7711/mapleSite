@@ -68,8 +68,8 @@ export function resetAction(label, onClick, {
 }
 
 export { searchableSelect };
-import { formatReachChancePercent } from "./reach-control.js";
-export { createReachChanceControl, formatReachChancePercent } from "./reach-control.js";
+import { formatReachChanceHeading } from "./reach-control.js";
+export { createReachChanceControl, formatReachChanceHeading } from "./reach-control.js";
 
 export function textInput(value, onInput, attributes = {}) {
   const input = document.createElement("input");
@@ -121,25 +121,30 @@ export function metric(label, value, hint = "") {
   return box;
 }
 
-export function createReachComparison({ quantity, averageAttempts, averageCost = null }) {
-  const attempts = metric('기대 ' + quantity, "-");
-  const cost = averageCost === null ? null : metric("기대 비용", "-");
-  attempts.lastElementChild.dataset.targetChanceAttempts = "";
-  if (cost) cost.lastElementChild.dataset.targetChanceCost = "";
+export function createReachComparison(rows) {
+  const node = element("div", "reach-comparison");
+  const selectedHeading = element("span", "reach-comparison__heading", formatReachChanceHeading(null));
+  node.append(element("span", "reach-comparison__heading", "평균"), selectedHeading);
+
+  const selectedValues = rows.map(({ label, average, highlight = false }) => {
+    const mean = metric(label, average);
+    const selected = metric(label, average);
+    selected.lastElementChild.classList.add("reach-comparison__target");
+    if (highlight) {
+      mean.classList.add("reach-comparison__highlight");
+      selected.classList.add("reach-comparison__highlight");
+    }
+    node.append(mean, selected);
+    return selected.lastElementChild;
+  });
+
   return {
-    metrics: [
-      metric("평균 " + quantity, averageAttempts),
-      attempts,
-      cost ? metric("평균 비용", averageCost) : null,
-      cost,
-    ],
-    update(chancePercent, attemptsText, costText) {
-      const label = chancePercent === null ? "기대" : formatReachChancePercent(chancePercent) + " 기대";
-      attempts.firstElementChild.textContent = label + " " + quantity;
-      attempts.lastElementChild.textContent = attemptsText;
-      if (cost) {
-        cost.firstElementChild.textContent = label + " 비용";
-        cost.lastElementChild.textContent = costText;
+    node,
+    update(chance, ...values) {
+      selectedHeading.textContent = formatReachChanceHeading(chance);
+      for (const [index, value] of selectedValues.entries()) {
+        value.setAttribute("aria-hidden", String(chance === null));
+        if (chance !== null) value.textContent = values[index];
       }
     },
   };
