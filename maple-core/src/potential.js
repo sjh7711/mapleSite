@@ -1944,10 +1944,12 @@ export function calculatePotentialOptionStatEquivalent(options) {
  * 목표를 만족하는 실제 옵션 조합을 표시용으로 열거한다.
  * 확률 계산과 같은 누적·목표 확장·중복 제한을 사용한다. 목표에 기여하지
  * 않는 줄은 생략하며, 성공한 조합에 유효 옵션이 더 붙는 상위 조합도 남긴다.
- * 프라임의 표시에는 호출자가 고정 첫 줄을 제외한 두 줄 표를 전달한다.
+ * 프라임의 고정 첫 줄은 중복 제한 및 필요한 합계에 반영하고 표시 조합에서 생략한다.
  */
 export function getPotentialSuccessCombinations({
   tables,
+  fixedFirstOption = null,
+  ignoreFirstLine = false,
   targets,
   mainStat,
   subStat = getDefaultSubStat(mainStat),
@@ -1978,7 +1980,16 @@ export function getPotentialSuccessCombinations({
     return 0;
   };
   const compareNames = (left, right) => left.localeCompare(right, "ko");
-  const lines = tables.map((line) => {
+  const [fixedOption] = fixedFirstOption === null
+    ? []
+    : getFixedFirstPotentialTables(tables, fixedFirstOption)[0];
+  const fixedRestriction = fixedOption ? getRestriction(fixedOption.name) : null;
+  const initialRestrictions = fixedRestriction ? { [fixedRestriction.key]: 1 } : {};
+  const initialState = fixedOption && !ignoreFirstLine
+    ? addMetrics(createState(), parsePotentialOption(fixedOption.name), fixedOption.name)
+    : createState();
+  const rolledTables = fixedOption ? tables.slice(1) : tables;
+  const lines = rolledTables.map((line) => {
     const seen = new Set();
     return enrichTable(line.filter((option) => {
       if (!(option.probability > 0) || seen.has(option.name)) return false;
@@ -2021,7 +2032,7 @@ export function getPotentialSuccessCombinations({
       );
     }
   }
-  visit(0, createState(), {}, []);
+  visit(0, initialState, initialRestrictions, []);
   const direction = sortDirection === "desc" ? -1 : 1;
   const ordered = [...combinations.values()].toSorted((left, right) =>
     direction * compareScores(left.scores, right.scores) ||
@@ -2070,6 +2081,7 @@ export function getFixedFirstPotentialTables(tables, fixedFirstOption) {
 export function calculatePotentialExpected({
   tables,
   fixedFirstOption = null,
+  acceptedFirstOptions = null,
   lineTargets = null,
   lineTargetSets = null,
   ignoreFirstLine = false,
@@ -2143,7 +2155,8 @@ export function calculatePotentialExpected({
   let failureRepeatWeight = 0;
   let failureCollision = 0;
 
-  function visit(lineIndex, probability, state, restrictions, lineMatches = lineConditionSets?.map(() => true)) {
+  const requiredFirstOptions = acceptedFirstOptions === null ? null : new Set(acceptedFirstOptions);
+  function visit(lineIndex, probability, state, restrictions, firstMatches = true, lineMatches = lineConditionSets?.map(() => true)) {
     if (lineIndex === enriched.length) {
       totalProbability += probability;
       const success = lineConditionSets ? lineMatches.some(Boolean) : conditionSets.some((conditions) => {
@@ -2168,7 +2181,7 @@ export function calculatePotentialExpected({
           return scores.get(condition.targetType) + Number.EPSILON >= condition.target;
         });
       });
-      if (success) successProbability += probability;
+      if (firstMatches && success) successProbability += probability;
       else if (probability > 0 && probability < 1) {
         failureRepeatWeight += probability / (1 - probability);
         failureCollision += probability ** 2;
@@ -2198,6 +2211,7 @@ export function calculatePotentialExpected({
         probability * (option.probability / availableWeight),
         ignoreFirstLine && lineIndex === 0 ? state : addMetrics(state, option.metrics, option.name),
         nextRestrictions,
+        firstMatches && (lineIndex !== 0 || !requiredFirstOptions || requiredFirstOptions.has(option.name)),
         lineConditionSets?.map((conditions, index) => {
           const condition = conditions[lineIndex - 1];
           return lineMatches[index] && (!condition || getTargetScore({
@@ -2279,6 +2293,93 @@ export function calculatePrimePotentialExpected(options) {
     resets50: dependsOnFirstLine ? null : variants[0].resets50,
     resets95: dependsOnFirstLine ? null : variants[0].resets95,
     variants,
+  };
+}
+
+/** Compare the same three-line target with and without keeping the current first option. */
+export function calculatePrimePotentialCostComparison({
+  tables,
+  fixedFirstOption,
+  keepFirstOption = false,
+  ...options
+}) {
+  const prime = calculatePotentialExpected({ ...options, tables, resetMethod: "prime", fixedFirstOption });
+  // Prefer the signed amount so a fixed qualifier like "per 9 levels" stays part of the option name.
+  // Unsigned effects use their last value, and skill names without a value match exactly.
+  const optionValue = /(?<=[+-])\d+(?:\.\d+)?/u;
+  const lastValue = /\d+(?:\.\d+)?(?=\D*$)/u;
+  const numericValue = optionValue.test(fixedFirstOption) ? optionValue : lastValue;
+  const current = fixedFirstOption.match(numericValue);
+  const acceptedFirstOptions = keepFirstOption
+    ? tables[0].map(({ name }) => name).filter((name) => {
+        if (name === fixedFirstOption) return true;
+        const candidate = name.match(numericValue);
+        return current && candidate &&
+          name.replace(numericValue, "#") === fixedFirstOption.replace(numericValue, "#") &&
+          Number(candidate[0]) >= Number(current[0]);
+      })
+    : null;
+  const meso = calculatePotentialExpected({ ...options, tables, resetMethod: "meso", acceptedFirstOptions });
+  const breakEvenPrice = Number.isFinite(meso.expectedCost) &&
+    Number.isFinite(prime.expectedResets) && prime.expectedResets > 0 && prime.resetCost !== null
+    ? meso.expectedCost / prime.expectedResets - prime.resetCost
+    : null;
+  return { meso, prime, breakEvenPrice };
+}
+
+/** Price a fixed first line against meso rerolls for the selected lower-line goals. */
+export function calculatePrimePotentialGoalComparison({
+  tables,
+  fixedFirstOption,
+  targetSets,
+  basis = "options",
+  ...options
+}) {
+  if (basis === "options") {
+    return {
+      ...calculatePrimePotentialCostComparison({
+        ...options, tables, fixedFirstOption, targetSets, keepFirstOption: true, ignoreFirstLine: true,
+      }),
+      ignoreFirstLine: true,
+    };
+  }
+
+  const firstScore = calculatePotentialOptionsStatEquivalent({
+    ...options, optionNames: [fixedFirstOption],
+  });
+  const firstCooldown = parsePotentialOption(fixedFirstOption).cooldown;
+  const scoredTypes = new Set([
+    ...STAT_PERCENT_TARGETS, ...FLAT_STAT_TARGETS, ...PER_NINE_STAT_TARGETS,
+    "stat-percent", "all-stat-percent", "all-stat-flat", "attack-power-flat",
+    "magic-power-flat", "critical-damage", "stat-equivalent",
+  ]);
+  const keepFirstOption = !(firstScore > 0 || firstCooldown > 0);
+  const equivalentTargetSets = targetSets.map((targets) => {
+    let score = firstScore;
+    let cooldown = firstCooldown;
+    const conditions = [];
+    for (const goal of targets) {
+      if (goal.targetType === "cooldown") {
+        cooldown += goal.target;
+        continue;
+      }
+      const equivalent = scoredTypes.has(goal.targetType)
+        ? convertPotentialTargetToEquivalents({ ...options, ...goal }).mainStatPercent
+        : null;
+      if (equivalent > 0) score += equivalent;
+      else conditions.push(goal);
+    }
+    if (cooldown > 0) conditions.push({ targetType: "cooldown", target: cooldown });
+    if (score > 0) conditions.push({ targetType: "stat-equivalent", target: score });
+    return conditions;
+  });
+  return {
+    ...calculatePrimePotentialCostComparison({
+      ...options, tables, fixedFirstOption, targetSets: equivalentTargetSets,
+      keepFirstOption, ignoreFirstLine: keepFirstOption,
+    }),
+    equivalentTargetSets,
+    ignoreFirstLine: keepFirstOption,
   };
 }
 

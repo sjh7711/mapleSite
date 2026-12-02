@@ -41,8 +41,10 @@ test("윗잠·아랫잠·통합은 부위와 장비 레벨을 공통 저장한�
     readFile(new URL("../src/shared/potential-page.js", import.meta.url), "utf8"),
     readFile(new URL("../src/shared/combined-potential-page.js", import.meta.url), "utf8"),
   ]);
+  assert.match(potentialPage, /const sharedEquipment = loadSharedPotentialEquipment\(state\)/u);
+  assert.match(potentialPage, /Object\.assign\(state, sharedEquipment\)/u);
+  assert.match(combinedPage, /Object\.assign\(state, loadSharedPotentialEquipment\(state\)\)/u);
   for (const source of [potentialPage, combinedPage]) {
-    assert.match(source, /Object\.assign\(state, loadSharedPotentialEquipment\(state\)\)/u);
     assert.match(source, /function persist\(\) \{[\s\S]*saveSharedPotentialEquipment\(state\)/u);
   }
 });

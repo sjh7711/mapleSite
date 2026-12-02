@@ -114,3 +114,32 @@ test("쓸만한 스킬 중복 제한을 지키고 표·목표를 변경하지 �
   assert.equal(getPotentialSuccessCombinations({ tables, targets }).totalCount, 0);
   assert.deepEqual({ tables, targets }, before);
 });
+
+test("프라임 성공 조합은 고정 쿨감을 환산 목표에 반영하고 새로 뽑을 줄만 표시한다", () => {
+  const cooldown = "스킬 재사용 대기시간 -1초";
+  const tables = [
+    [option(cooldown), option("STR +12%")],
+    [option("STR +9%"), option("DEX +9%")],
+    [option("STR +9%"), option("DEX +9%")],
+  ];
+  const targets = [condition("cooldown", 1), condition("stat-equivalent", 9)];
+  const args = { tables, fixedFirstOption: cooldown, targets, mainStat: "STR", characterLevel: 290 };
+  const result = getPotentialSuccessCombinations(args);
+  assert.ok(result.combinations.some((entry) => key(entry) === "STR +9%"));
+  assert.ok(result.combinations.every(({ scores }) => scores[0] === 1));
+  assert.ok(result.combinations.every((entry) => !key(entry).includes(cooldown)));
+  assert.equal(getPotentialSuccessCombinations({ ...args, ignoreFirstLine: true }).totalCount, 0);
+});
+
+test("프라임의 고정 첫 줄은 아랫줄 조합의 중복 제한을 차지한다", () => {
+  const skill = "쓸만한 샤프 아이즈 스킬 사용 가능";
+  const tables = [
+    [option(skill), option("STR +12%")],
+    [option(skill), option("STR +9%")],
+    [option("STR +9%")],
+  ];
+  const targets = [condition(encodeExactPotentialTargetType(skill), 1)];
+  const args = { tables, targets };
+  assert.equal(getPotentialSuccessCombinations({ ...args, fixedFirstOption: skill, ignoreFirstLine: true }).totalCount, 0);
+  assert.equal(getPotentialSuccessCombinations({ ...args, fixedFirstOption: "STR +12%", ignoreFirstLine: true }).totalCount, 1);
+});

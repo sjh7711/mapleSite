@@ -4,9 +4,10 @@
    파일을 쓴다. 파일은 조합마다 하나씩이고 옵션 이름은 번호로 줄여 두었으므로,
    읽은 뒤 계산기가 아는 모양으로 되돌려 준다. */
 
-/* public/ 에 둔 파일은 사이트 뿌리에 그대로 놓인다. 페이지가 하위 폴더에
-   있어도 같은 곳을 보도록 뿌리 기준 경로를 쓴다. */
-const BASE = "/potential-tables/";
+/* 빌드된 모듈의 assets/ 옆에서 확률표를 찾으면 하위 경로에 배포해도
+   같은 사이트의 표를 사용한다. Vite 개발 서버는 public/을 루트에서 제공한다. */
+const TABLES_FROM_BUNDLE = "../potential-tables/";
+const BASE = import.meta.env?.DEV ? "/potential-tables/" : new URL(TABLES_FROM_BUNDLE, import.meta.url).href;
 const CACHE_PREFIX = "maplestarforce:potential-tables:";
 
 let manifestPromise = null;

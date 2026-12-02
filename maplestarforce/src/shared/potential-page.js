@@ -7,7 +7,7 @@ import {
   calculateGeometricMeanChance,
   calculatePotentialRankUpReachForChance,
   calculatePotentialExpected,
-  calculatePrimePotentialExpected,
+  calculatePrimePotentialGoalComparison,
   calculateResetsForChance,
   convertPotentialTargetToEquivalents,
   getAvailablePotentialResetMethods,
@@ -44,6 +44,7 @@ import {
   migratePrimePotentialTargetSets,
   migratePotentialTargetChanceDefault,
   normalizePotentialTargetChance,
+  orderAdditionalFirstLineOptions,
   orderPotentialTargetTypes,
   summarizePotentialTargetEquivalents,
 } from "./potential-target-ui.js";
@@ -170,6 +171,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     grade: "legendary",
     resetMethod: "meso",
     primeTargetSets: null,
+    primeFirstOption: "",
+    primeBasis: "options",
     mainStat: "STR",
     subStat: "DEX",
     attackType: "attack",
@@ -241,6 +244,9 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     };
   }
   delete state.fixedFirstOption;
+  delete state.primeCompare;
+  delete state.primePriceMan;
+  delete state.primeKeepFirst;
   const gradeProgressDefaults = { rare: 0, epic: 0, unique: 0 };
   const loadedGradeProgress =
     state.rankProgressByGrade && typeof state.rankProgressByGrade === "object"
@@ -272,7 +278,11 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
   delete state.targets;
   delete state.comparisonTargets;
   Object.assign(state, migratePotentialTargetChanceDefault(state));
-  Object.assign(state, loadSharedPotentialEquipment(state));
+  const sharedEquipment = loadSharedPotentialEquipment(state);
+  if (sharedEquipment.part !== state.part || sharedEquipment.itemLevel !== state.itemLevel) {
+    state.primeFirstOption = "";
+  }
+  Object.assign(state, sharedEquipment);
   if (state.emptyTargetsRevision !== EMPTY_TARGETS_REVISION) {
     // 장비·등급 설정은 유지하고, 새 빈 기본값은 기존 사용자에게도 한 번 적용한다.
     state.targetSets = structuredClone(defaults.targetSets);
@@ -371,6 +381,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   const root = document.querySelector("#tool");
   let tables = null;
+  let primeComparisonCache = null;
   let tableState = "loading";
   let tableMessage = "확률표를 읽는 중입니다…";
   let loadedKey = "";
@@ -413,6 +424,10 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function activeResetMethod() {
     return getPotentialResetMethod(system, state.resetMethod);
+  }
+
+  function usesPrimeLowerTargets() {
+    return Boolean(activeResetMethod().fixedFirstLine);
   }
 
   function rankUpContext() {
@@ -478,7 +493,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function targetTypesForRow(targets, index, { includeProfileTargets = false } = {}) {
     const hasProfile = includeProfileTargets || Boolean(getPotentialProfile());
-    if (activeResetMethod().fixedFirstLine) {
+    if (usesPrimeLowerTargets()) {
       if (index === 0) return [];
       const types = tables ? getAvailablePotentialTargetTypes(tables.slice(1), { part: Number(state.part), system }) : [];
       return getPotentialTargetTypesForRow({
@@ -501,7 +516,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     let changed = false;
     for (let index = 0; index < targetSet.targets.length; index += 1) {
       const target = targetSet.targets[index];
-      if (activeResetMethod().fixedFirstLine && index === 0) continue;
+      if (usesPrimeLowerTargets() && index === 0) continue;
       if (target.type === "") {
         if (target.value !== "") {
           target.value = "";
@@ -573,7 +588,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function targetControl(target, index, targetSet, { keyPrefix, groupLabel }) {
     const targets = targetSet.targets;
-    const firstLineDisabled = activeResetMethod().fixedFirstLine && index === 0;
     const allowedTypes = targetTypesForRow(targets, index);
     // 캐릭터 환산 목표도 목록에 표시하되, 정보가 없으면 선택할 수 없게 한다.
     const visibleTypes = targetTypesForRow(targets, index, { includeProfileTargets: true });
@@ -595,7 +609,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         value: target.type,
         label: getPotentialTargetInfo(target.type)?.label ?? target.type,
         disabled: true,
-        disabledReason: firstLineDisabled ? "첫 번째 칸은 계산에서 제외합니다." : "현재 재설정 방식에서는 사용할 수 없습니다.",
+        disabledReason: "현재 재설정 방식에서는 사용할 수 없습니다.",
       });
     }
     const select = searchableSelect(targetOptions, target.type, (value) => {
@@ -610,9 +624,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       ariaLabel: `${groupLabel}의 ${index + 1}번째 옵션`,
       placeholder: "옵션 검색",
       clearable: true,
-      disabled: firstLineDisabled,
     });
-    select.disabled = firstLineDisabled || allowedTypes.length === 0;
+    select.disabled = allowedTypes.length === 0;
     const targetInfo = getPotentialTargetInfo(target.type);
     select.title = targetInfo?.label ?? `${groupLabel}의 ${index + 1}번째 옵션`;
     const value = numberControl(
@@ -629,20 +642,38 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         allowDecimalDraft: target.type === "stat-equivalent",
       },
     );
-    value.disabled = firstLineDisabled || !targetTypesForRow(targets, index).includes(target.type);
+    value.disabled = !allowedTypes.includes(target.type);
     value.setAttribute("aria-label", `${groupLabel}의 ${index + 1}번째 최소 수치`);
-    return potentialTargetItem({ select, value, unit: targetInfo?.unit ?? "", disabled: firstLineDisabled });
+    return potentialTargetItem({ select, value, unit: targetInfo?.unit ?? "" });
+  }
+
+  function primeFirstTargetControl() {
+    const firstLineNames = [...new Set(tables?.[0]?.map(({ name }) => name))];
+    const names = isAdditional
+      ? orderAdditionalFirstLineOptions(firstLineNames, availableTargetTypes)
+      : firstLineNames;
+    const select = searchableSelect([
+      { value: "", label: "현재 첫 줄 선택" },
+      ...names.map((name) => ({ value: name, label: name })),
+    ], names.includes(state.primeFirstOption) ? state.primeFirstOption : "", (value) => update(() => {
+      state.primeFirstOption = value;
+    }), { key: "prime-first-option", ariaLabel: "현재 첫 줄", disabled: !names.length, clearable: true });
+    const item = element("div", "target-item potential-prime-first");
+    item.append(element("span", "potential-prime-first__label", "현재 첫 줄"), select);
+    return item;
   }
 
   function optionSetControl(targetSet, setIndex) {
     const targets = targetSet.targets;
     const label = `옵션 세트 ${setIndex + 1}`;
     const keyPrefix = `set-${setIndex}-`;
+    const targetControls = targets.flatMap((target, index) =>
+      usesPrimeLowerTargets() && index === 0
+        ? setIndex === 0 ? [primeFirstTargetControl()] : []
+        : [targetControl(target, index, targetSet, { keyPrefix, groupLabel: label })]);
     const set = potentialOptionSet({
       label,
-      targets: targets.map((target, index) => targetControl(
-        target, index, targetSet, { keyPrefix, groupLabel: label },
-      )),
+      targets: targetControls,
       onRemove: state.targetSets.length > 1 ? () => update(() => {
         state.targetSets.splice(setIndex, 1);
       }) : null,
@@ -705,11 +736,14 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       );
     const part = searchableSelect(partOptions, state.part, (value) => {
       update(() => {
+        if (Number(value) !== state.part) state.primeFirstOption = "";
         state.part = Number(value);
       }, { reload: true, normalizeTargets: true });
     }, { key: "part", ariaLabel: "장비 부위", placeholder: "부위 검색" });
     const level = numberControl("item-level", state.itemLevel, (value) => {
-      state.itemLevel = Math.max(0, Math.min(250, Math.round(value)));
+      const itemLevel = Math.max(0, Math.min(250, Math.round(value)));
+      if (itemLevel !== state.itemLevel) state.primeFirstOption = "";
+      state.itemLevel = itemLevel;
     }, { min: "0", max: "250", update: { reload: true, normalizeTargets: true } });
     const systemPicker = chipRow(
       chip("윗잠", system === "regular", () => {
@@ -1125,6 +1159,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       "목표 옵션",
       targetActions,
       presetAction,
+      usesPrimeLowerTargets() ? note("현재 첫 줄은 고정됩니다. 아래 두 칸에는 둘째·셋째 줄에서 얻을 목표를 입력하세요.", "fine-print") : null,
       setList,
       ...extras,
       addSet,
@@ -1166,7 +1201,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return settings;
   }
 
-  function completeTargets(targets, prime = activeResetMethod().fixedFirstLine) {
+  function completeTargets(targets, prime = usesPrimeLowerTargets()) {
     return mergePotentialTargets(targets.flatMap((target, index) =>
       isCompletePotentialTarget(target) && (!prime || index > 0)
         ? [{ type: target.type, value: target.value }] : []));
@@ -1223,14 +1258,15 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       characterLevel: state.characterLevel,
     }, { capability: "potentialEquivalence" });
     try {
-      const result = calculateTargetSets(targetSets, profile);
+      const result = usesPrimeLowerTargets()
+        ? primeComparisonResults(targetSets, profile, "options").prime
+        : calculateTargetSets(targetSets, profile);
+      const expectedCost = result.expectedCost;
       if (!Number.isFinite(result?.expectedResets) && !result?.dependsOnFirstLine) return null;
       return {
         expectedResetsRange: result.dependsOnFirstLine ? result.expectedResetsRange : null,
         expectedCostRange: result.dependsOnFirstLine ? result.expectedCostRange : null,
-        expectedCost: Number.isFinite(result.expectedCost)
-          ? result.expectedCost
-          : null,
+        expectedCost: Number.isFinite(expectedCost) ? expectedCost : null,
         expectedResets: result.expectedResets,
         probability: Number.isFinite(result.probability)
           ? result.probability
@@ -1295,7 +1331,10 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         itemLevel: Math.round(state.itemLevel),
         grade: state.grade,
         resetMethod: state.resetMethod,
-        ...(activeResetMethod().fixedFirstLine ? { primeTargetMode: "sum" } : {}),
+        ...(activeResetMethod().fixedFirstLine ? {
+          primeTargetMode: "sum",
+          primeFirstOption: state.primeFirstOption,
+        } : {}),
         mainStat: state.mainStat,
         subStat: state.subStat,
         attackType: state.attackType,
@@ -1364,8 +1403,11 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
           if (targetSets.length === 0) return;
           update(() => {
             preferredResetMethod = null;
-            state.part = Number(preset.part);
-            state.itemLevel = Math.max(0, Math.min(250, Math.round(preset.itemLevel)));
+            const part = Number(preset.part);
+            const itemLevel = Math.max(0, Math.min(250, Math.round(preset.itemLevel)));
+            if (part !== state.part || itemLevel !== state.itemLevel) state.primeFirstOption = "";
+            state.part = part;
+            state.itemLevel = itemLevel;
             state.grade = Object.hasOwn(POTENTIAL_GRADES, preset.grade)
               ? preset.grade
               : "legendary";
@@ -1374,6 +1416,9 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
               .some((candidate) => candidate.id === presetMethod)
                 ? presetMethod
                 : "meso";
+            if (state.resetMethod === "prime") {
+              state.primeFirstOption = preset.primeFirstOption ?? "";
+            }
             state.mainStat = preset.mainStat ?? state.mainStat;
             state.subStat = preset.subStat ?? state.subStat;
             state.attackType = preset.attackType ?? state.attackType;
@@ -1407,10 +1452,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return section;
   }
 
-  function calculateTargetSets(targetSets, profile) {
-    const calculate = activeResetMethod().fixedFirstLine ? calculatePrimePotentialExpected : calculatePotentialExpected;
-    return calculate({
-      tables,
+  function targetCalculationOptions(targetSets, profile) {
+    return {
       system,
       grade: state.grade,
       resetMethod: state.resetMethod,
@@ -1428,7 +1471,91 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       characterLevel: Math.round(profile.characterLevel),
       statEquivalence: { ...profile.statEquivalence },
       enemyDefense: Number(state.enemyDefense),
-    });
+    };
+  }
+
+  function calculateTargetSets(targetSets, profile) {
+    return calculatePotentialExpected({ ...targetCalculationOptions(targetSets, profile), tables });
+  }
+
+  function primeComparisonResults(targetSets, profile, basis) {
+    const options = {
+      ...targetCalculationOptions(targetSets, profile),
+      fixedFirstOption: state.primeFirstOption,
+      basis,
+    };
+    const key = JSON.stringify([loadedKey, options]);
+    if (primeComparisonCache?.key === key) return primeComparisonCache.result;
+    const result = calculatePrimePotentialGoalComparison({ ...options, tables });
+    primeComparisonCache = { key, result };
+    return result;
+  }
+
+  function appendPrimeComparison(section, activeTargetSets, profile, equipment) {
+    if (!tables[0].some(({ name }) => name === state.primeFirstOption)) {
+      section.append(element("div", "result-empty", "목표 옵션에서 현재 첫 줄을 선택해 주세요."));
+      return;
+    }
+    const basis = state.primeBasis === "stat-equivalent" ? "stat-equivalent" : "options";
+    const picker = chipRow(
+      [["options", "선택한 옵션"], ["stat-equivalent", "주스탯%급"]].map(([id, label]) =>
+        chip(label, basis === id, () => update(() => { state.primeBasis = id; }), false, { key: `prime-basis-${id}` })),
+    );
+    picker.setAttribute("role", "group");
+    picker.setAttribute("aria-label", "적정가 비교 기준");
+    section.append(picker);
+
+    const targetSets = activeTargetSets.map(({ targets }) => targets);
+    const { meso, prime, breakEvenPrice, equivalentTargetSets, ignoreFirstLine } =
+      primeComparisonResults(targetSets, profile, basis);
+    const label = activeResetMethod().shortLabel;
+    const reachable = Number.isFinite(prime.expectedResets);
+    const averageCubeCount = reachable
+      ? `${prime.expectedResets.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개`
+      : "도달 불가";
+    const price = breakEvenPrice === null ? "계산 불가"
+      : breakEvenPrice < 0 ? "메소 재설정이 유리"
+        : `약 ${formatMesoPreciseMan(breakEvenPrice)}`;
+    section.append(metricGrid(
+      metric(`평균 ${label} 사용량`, averageCubeCount),
+      metric(`${label} 1개 적정가`, price),
+    ));
+    if (reachable) {
+      section.append(resultLine("1회 성공 확률", formatOneResetProbability(prime.probability)));
+      if (Number.isFinite(prime.expectedCost)) section.append(resultLine("평균 큐브 사용 메소", formatMesoPreciseMan(prime.expectedCost)));
+    }
+    section.append(resultLine("메소 재설정 평균 비용", Number.isFinite(meso.expectedCost)
+      ? formatMeso(meso.expectedCost) : "도달 불가"));
+    if (equivalentTargetSets) {
+      for (const [index, conditions] of equivalentTargetSets.entries()) {
+        const summary = conditions.map(({ targetType, target }) => targetSummary({
+          type: targetType, value: Number(target.toFixed(4)),
+        })).join(" + ");
+        section.append(resultLine(`세트 ${activeTargetSets[index].number} 환산 목표`, summary));
+      }
+      section.append(note(profile.source === "character" ? `환산 기준 · ${profile.character?.name ?? "내 캐릭터"}` : "환산 기준 · 기본 주스탯 환산값", "fine-print"));
+    }
+    if (!reachable) {
+      section.append(note(`${label}로 현재 첫 줄을 유지하면 선택한 목표에 도달할 수 없습니다.`));
+    } else if (breakEvenPrice >= 0 && breakEvenPrice !== null) {
+      section.append(note(`${label} 가격이 적정가보다 낮으면 큐브의 평균 비용이 더 저렴합니다.`, "fine-print"));
+    }
+    const successSets = equivalentTargetSets
+      ? activeTargetSets.map(({ number }, index) => ({
+        number,
+        targets: equivalentTargetSets[index].map(({ targetType, target }) => ({
+          type: targetType, value: target,
+        })),
+      }))
+      : activeTargetSets;
+    section.append(
+      successConditions(successSets, profile, { fixedFirstOption: state.primeFirstOption, ignoreFirstLine }),
+      resultLine("장비", equipment),
+      note("큐브 사용 메소는 장비 레벨별 기존 큐브 비용식으로 추정합니다.", "fine-print"),
+    );
+    section.append(note(basis === "options"
+      ? "메소 재설정도 현재 첫 줄과 같은 옵션·수치 이상, 그리고 아래 두 줄 목표를 기준으로 비교합니다."
+      : "쿨감과 주스탯으로 환산되지 않는 목표는 별도 조건으로 반영합니다.", "fine-print"));
   }
 
   function formatOptionGrade(value) {
@@ -1437,18 +1564,18 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     });
   }
 
-  function targetSuccessCondition(targets, profile, setNumber) {
+  function targetSuccessCondition(targets, profile, setNumber, primeOptions) {
     const statEquivalent = targets.length === 1 && targets[0].type === "stat-equivalent";
     const threshold = Number(targets[0].value);
     const title = statEquivalent
       ? `주스탯 ${formatGrade(threshold)}%급 이상 조합`
       : `${targetSetSummary(targets)} 이상 조합`;
     const combinationOptions = {
-      tables: activeResetMethod().fixedFirstLine ? tables.slice(1) : tables,
+      tables,
       limit: MAX_STAT_EQUIVALENT_COMBINATIONS,
       sortDirection: state.statEquivalentSortDirection,
     };
-    const result = statEquivalent
+    const result = statEquivalent && !primeOptions.fixedFirstOption
       ? getStatEquivalentSuccessCombinations({
         ...combinationOptions,
         target: threshold,
@@ -1456,6 +1583,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       })
       : getPotentialSuccessCombinations({
         ...combinationOptions,
+        ...primeOptions,
         ...profile,
         enemyDefense: Number(state.enemyDefense),
         targets: targets.map(({ type, value }) => ({ targetType: type, target: Number(value) })),
@@ -1465,19 +1593,20 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       setNumber,
       result,
       ...(statEquivalent ? {
-        formatTotal: ({ score }) => `${formatOptionGrade(score)}%급`,
+        formatTotal: ({ score, scores }) => `${formatOptionGrade(score ?? scores[0])}%급`,
         emptyMessage: `현재 확률표에는 ${formatGrade(threshold)}%급 이상이 되는 옵션 조합이 없습니다.`,
       } : {}),
     });
   }
 
-  function successConditions(targetSets, profile) {
+  function successConditions(targetSets, profile, primeOptions = {}) {
     const list = element("div", "success-conditions");
+    if (primeOptions.fixedFirstOption) list.append(resultLine("고정 첫 줄", primeOptions.fixedFirstOption));
     targetSets.forEach((targetSet, index) => {
       if (index > 0) list.append(element("span", "success-conditions__or", "또는"));
       const item = element("div", "success-condition");
       item.classList.add("success-condition--stat-equivalent");
-      item.append(targetSuccessCondition(targetSet.targets, profile, targetSet.number));
+      item.append(targetSuccessCondition(targetSet.targets, profile, targetSet.number, primeOptions));
       list.append(item);
     });
     const node = details("성공 조건 보기", list);
@@ -1724,7 +1853,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     }
 
     const incompatibleTarget = state.targetSets.some(({ targets }) => targets.some((target, index) =>
-      target.type && !(activeResetMethod().fixedFirstLine && index === 0) &&
+      target.type && !(usesPrimeLowerTargets() && index === 0) &&
       !targetTypesForRow(targets, index).includes(target.type)
     ));
     if (incompatibleTarget) {
@@ -1745,6 +1874,10 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
     let result;
     try {
+      if (usesPrimeLowerTargets()) {
+        appendPrimeComparison(section, activeTargetSets, profile, equipment);
+        return section;
+      }
       result = calculateTargetSets(targetSets, profile);
     } catch (error) {
       section.append(element("div", "result-empty", error?.message || "계산할 수 없습니다."));
@@ -1790,10 +1923,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       );
     }
 
-    if (methodInfo.fixedFirstLine) {
-      if (result.dependsOnFirstLine) section.append(note("첫 줄의 옵션 중복 제한에 따라 결과가 달라져 가능한 범위로 표시합니다.", "fine-print"));
-      section.append(note("첫 줄을 제외한 두 줄의 합계로 판정합니다. 현재 두 줄은 공식 분포로 평균하며, 목표 도달 확률별 횟수는 평균 기반 근사값입니다.", "fine-print"));
-    }
     if (!methodInfo.usesMeso) {
       section.append(note(
         methodInfo.revealCostBasis === "standard-cube-assumption"

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculatePrimePotentialExpected, encodeExactPotentialTargetType, getPotentialResetCost } from "../src/potential.js";
+import { calculatePrimePotentialCostComparison, calculatePrimePotentialGoalComparison, calculatePrimePotentialExpected, encodeExactPotentialTargetType, getPotentialResetCost } from "../src/potential.js";
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-10, `${a} != ${b}`);
 const str = { targetType: "str-percent", target: 9 };
@@ -33,6 +33,28 @@ for (const system of ["regular", "additional"]) {
     close(result.expectedResets, (1 - (0.6 ** 2 + 0.05 ** 2 + 0.15 ** 2) / 0.8) / 0.2);
     assert.equal(result.dependsOnFirstLine, false);
     assert.equal(calculatePrimePotentialExpected({ ...options, targets: [{ ...str, target: 30 }] }).expectedResets, Infinity);
+  });
+  test("prime cost comparison uses the same final target for both methods", () => {
+    const comparisonTables = [
+      [{ name: "STR +12%", probability: 0.2 }, { name: "STR +9%", probability: 0.3 }, { name: "DEX +12%", probability: 0.5 }],
+      ...tables.slice(1),
+    ];
+    const args = { ...options, tables: comparisonTables, targets: [{ ...str, target: 21 }] };
+    const freeFirst = calculatePrimePotentialCostComparison({ ...args, fixedFirstOption: "STR +12%" });
+    close(freeFirst.prime.rawProbability, 0.85);
+    close(freeFirst.meso.rawProbability, 0.23);
+    close((freeFirst.breakEvenPrice + freeFirst.prime.resetCost) * freeFirst.prime.expectedResets
+      / freeFirst.meso.expectedCost, 1);
+
+    const restricted = calculatePrimePotentialCostComparison({ ...args, fixedFirstOption: "STR +12%", keepFirstOption: true });
+    close(restricted.meso.rawProbability, 0.17);
+    close(restricted.prime.rawProbability, freeFirst.prime.rawProbability);
+    const allowHigher = calculatePrimePotentialCostComparison({ ...args, fixedFirstOption: "STR +9%", keepFirstOption: true });
+    close(allowHigher.meso.rawProbability, 0.23);
+
+    const impossible = calculatePrimePotentialCostComparison({ ...args, fixedFirstOption: "DEX +12%" });
+    assert.equal(impossible.prime.expectedResets, Infinity);
+    assert.equal(impossible.breakEvenPrice, null);
   });
   test(`${system}: aggregate conditions allow either line order and OR sets do not double count`, () => {
     close(calculatePrimePotentialExpected({ ...options, targets: [str, dex] }).rawProbability, 0.65);
@@ -96,3 +118,31 @@ for (const system of ["regular", "additional"]) {
     assert.throws(() => calculatePrimePotentialExpected({ ...options, lineTargetSets: [[null, null]] }), /목표/);
   });
 }
+
+test("prime hat pricing keeps cooldown independent from stat equivalence", () => {
+  const cooldown = "스킬 재사용 대기시간 -1초";
+  const tables = [
+    [{ name: cooldown, probability: 0.25 }, { name: "STR +12%", probability: 0.75 }],
+    [{ name: "STR +9%", probability: 0.5 }, { name: cooldown, probability: 0.5 }],
+    [{ name: "STR +9%", probability: 0.5 }, { name: "DEX +9%", probability: 0.5 }],
+  ];
+  const options = {
+    tables, fixedFirstOption: cooldown, system: "regular", grade: "legendary", itemLevel: 200,
+    mainStat: "STR", characterLevel: 290, targetSets: [[{ ...str, target: 9 }]],
+  };
+  const chosen = calculatePrimePotentialGoalComparison(options);
+  const equivalent = calculatePrimePotentialGoalComparison({ ...options, basis: "stat-equivalent" });
+  close(chosen.prime.rawProbability, 0.75);
+  close(chosen.meso.rawProbability, 0.1875);
+  close(equivalent.prime.rawProbability, 0.75);
+  close(equivalent.meso.rawProbability, 0.5625);
+  assert.deepEqual(equivalent.equivalentTargetSets, [[
+    { targetType: "cooldown", target: 1 }, { targetType: "stat-equivalent", target: 9 },
+  ]]);
+  const extraCooldown = calculatePrimePotentialGoalComparison({
+    ...options, basis: "stat-equivalent",
+    targetSets: [[{ targetType: "cooldown", target: 1 }, { ...str, target: 9 }]],
+  });
+  close(extraCooldown.prime.rawProbability, 0.25);
+  assert.equal(extraCooldown.equivalentTargetSets[0][0].target, 2);
+});
