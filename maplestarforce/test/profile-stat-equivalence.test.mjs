@@ -86,10 +86,12 @@ test("v1 프로필을 폐기해야 하는 두 부스탯 직업과 별칭을 판�
 
 test("UI 호출부는 subStats와 v2 프로필 캐시를 사용한다", async () => {
   const { readFile } = await import("node:fs/promises");
-  const [characterProfile, potentialPage, potentialOptions, addOption] =
+  const [characterProfile, potentialPage, potentialTargets, combinedPage, potentialOptions, addOption] =
     await Promise.all([
       readFile(new URL("../src/shared/character-profile.js", import.meta.url), "utf8"),
       readFile(new URL("../src/shared/potential-page.js", import.meta.url), "utf8"),
+      readFile(new URL("../src/shared/potential-target-ui.js", import.meta.url), "utf8"),
+      readFile(new URL("../src/shared/combined-potential-page.js", import.meta.url), "utf8"),
       readFile(new URL("../src/shared/potential-equivalence-options.js", import.meta.url), "utf8"),
       readFile(new URL("../src/pages/add-option.js", import.meta.url), "utf8"),
     ]);
@@ -99,8 +101,9 @@ test("UI 호출부는 subStats와 v2 프로필 캐시를 사용한다", async ()
   assert.match(characterProfile, /character-names:v1/);
   assert.match(characterProfile, /subStatCoefficients/);
   assert.match(characterProfile, /subStatPercentCoefficients/);
-  assert.match(potentialPage, /subStats: getProfileSubStats\(activeProfile\)/);
-  assert.match(potentialPage, /subStats: getProfileSubStats\(profile\)/);
+  assert.match(potentialPage, /potentialBossCalculationOptions\(profile,/);
+  assert.match(combinedPage, /potentialBossCalculationOptions\(profile,/);
+  assert.match(potentialTargets, /subStats: getProfileSubStats\(profile\)/);
   assert.match(potentialOptions, /subStats: getProfileSubStats\(profile\)/);
   assert.match(addOption, /subStats: getProfileSubStats\(profile\)/);
 });

@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { publicApiPath } from "../src/shared/public-api-path.js";
 import { STARFORCE_PRICE_CATALOG, compactStarforcePrices, resolveStarforcePrices } from "../src/shared/starforce-price-catalog.js";
 import { applyPublishedStarforcePrices, fetchPublishedStarforcePrices, isPublishedPriceDocument } from "../src/shared/starforce-price-defaults.js";
 
 const published = (prices = {}, revision = 1) => ({ version: 1, revision, prices: resolveStarforcePrices(prices) });
+
+test("공개 API 경로는 VM 프리뷰와 루트 배포를 구분한다", () => {
+  assert.equal(publicApiPath("character-conversion", "/starforce/potential/"), "/starforce/api/character-conversion");
+  assert.equal(publicApiPath("starforce-prices", "/starforce"), "/starforce/api/starforce-prices");
+  assert.equal(publicApiPath("character-equipment", "/"), "/api/character-equipment");
+  assert.equal(publicApiPath("soul-ether-prices", "/soul/"), "/api/soul-ether-prices");
+  assert.equal(publicApiPath("starforce-prices", "/starforce-example/"), "/api/starforce-prices");
+});
 
 test("공통 가격은 알려진 장비에만 적용하고 NPC 고정가는 유지한다", () => {
   const prices = resolveStarforcePrices({ "giant-fear": 60, "eternal-hat": 1.5,

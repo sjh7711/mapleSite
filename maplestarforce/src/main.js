@@ -1,3 +1,4 @@
+import { publicApiPath } from "./shared/public-api-path.js";
 import { calculatorStorage, calculatorSessionStorage, isSharedResult, registerResultShare } from "./shared/result-share-state.js";
 import { readStarforceItems, STARFORCE_ITEMS_KEY as ITEMS_KEY } from "./shared/starforce-item-storage.js";
 import {
@@ -864,7 +865,7 @@ async function loadCharacterEquipment() {
 
   try {
     const params = new URLSearchParams({ characterName });
-    const response = await fetch(`/api/character-equipment?${params}`, {
+    const response = await fetch(`${publicApiPath("character-equipment")}?${params}`, {
       headers: { Accept: "application/json" },
       // 프리셋 3종 응답 계약이 갱신돼도 브라우저의 이전 공개 응답을 재사용하지
       // 않는다. 서버 쪽 10분 캐시는 그대로 사용한다.

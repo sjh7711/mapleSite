@@ -728,7 +728,7 @@ test("기존 주스탯 %급은 공마%·보공·방무를 계속 제외한다", 
 
 test("보스전 주스탯% 환산은 공마%와 보공·데미지를 개인 계수로 합산한다", () => {
   assert.deepEqual(POTENTIAL_TARGETS["boss-stat-equivalent"], {
-    label: "보스전 주스탯% 환산",
+    label: "주스탯% 환산",
     unit: "%",
   });
   assert.equal(parsePotentialOption("데미지 +10%").damage, 10);
@@ -786,8 +786,8 @@ test("웹 목표 목록은 개별 스탯 옵션과 실제 등장 목표만 반�
     "ignore-defense",
   ]);
   assert.equal(POTENTIAL_PAGE_TARGETS["attack-percent"], undefined);
-  assert.equal(POTENTIAL_PAGE_TARGETS["attack-power-percent"].label, "공격력 %");
-  assert.equal(POTENTIAL_PAGE_TARGETS["magic-power-percent"].label, "마력 %");
+  assert.equal(POTENTIAL_PAGE_TARGETS["attack-power-percent"].label, "공격력%");
+  assert.equal(POTENTIAL_PAGE_TARGETS["magic-power-percent"].label, "마력%");
   assert.deepEqual(POTENTIAL_TARGETS["attack-percent"], {
     label: "공격력/마력%",
     unit: "%",
@@ -978,7 +978,7 @@ test("모자는 공식 하위 줄에 다른 옵션이 있어도 요청한 목표
     "all-stat-percent",
     "cooldown",
   ]);
-  assert.equal(POTENTIAL_PAGE_TARGETS["hp-percent"].label, "HP %");
+  assert.equal(POTENTIAL_PAGE_TARGETS["hp-percent"].label, "HP%");
   assert.deepEqual(
     Object.fromEntries([
       "str-flat",

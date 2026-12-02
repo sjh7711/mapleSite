@@ -39,7 +39,7 @@ test("금액과 보유 수량 입력은 의미를 명확히 표시한다", async
   assert.match(scroll, /주문의 흔적 1,000개 \(만 메소\)/u);
   assert.match(scroll, /귀 장식 주문서 1장 \(만 메소\)/u);
   assert.match(scroll, /보유 순백 100% \(장\)/u);
-  assert.match(scroll, /실패 시 횟수 보호율 \(%\)/u);
+  assert.match(scroll, /실패 시 횟수 보호율%/u);
   assert.doesNotMatch(scroll, /\(만\)"/u);
   assert.match(pet, /원더베리 11개 \(캐시\)/u);
   assert.match(pet, /메소마켓 1억 메소 \(메포\)/u);

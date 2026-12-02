@@ -11,6 +11,9 @@ function normalizedEquipment(value, fallback) {
     itemLevel: Number.isFinite(itemLevel)
       ? Math.max(0, Math.min(250, Math.round(itemLevel)))
       : Number(fallback.itemLevel),
+    ...(typeof (value?.includePotentialIgnoreDefense ?? fallback.includePotentialIgnoreDefense) === "boolean"
+      ? { includePotentialIgnoreDefense: value?.includePotentialIgnoreDefense ?? fallback.includePotentialIgnoreDefense }
+      : {}),
   };
 }
 

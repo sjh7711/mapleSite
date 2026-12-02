@@ -684,18 +684,18 @@ test("화면보다 긴 무기 상세도 오른쪽 공간을 사용하고 장비�
 test("장착 장비 환산 제목은 직업별 사용자 표시 기준을 밝힌다", () => {
   assert.equal(
     getCharacterEquipmentConversionLabel({}, "regular"),
-    "장착 장비 환산 (주스탯 %)",
+    "장착 장비 환산 (주스탯%)",
   );
   assert.equal(
     getCharacterEquipmentConversionLabel({ statModel: "xenon" }, "combined"),
-    "장착 장비 환산 (올스탯 %)",
+    "장착 장비 환산 (올스탯%)",
   );
   assert.equal(
     getCharacterEquipmentConversionLabel(
       { statModel: "demon-avenger" },
       "additional",
     ),
-    "장착 장비 환산 (HP %)",
+    "장착 장비 환산 (HP%)",
   );
   assert.equal(
     getCharacterEquipmentConversionLabel({ statModel: "xenon" }, "flame"),

@@ -1,7 +1,14 @@
 import {
+  POTENTIAL_BOSS_DEFENSE,
   POTENTIAL_PAGE_TARGETS,
+  STAT_EQUIVALENCE,
   getAvailablePotentialTargetTypes,
+  getPotentialBossEquivalentGoal,
+  getPotentialBossTargetType,
+  isBossPotentialTarget,
+  parsePotentialOption,
 } from "maple-core/potential";
+import { getProfileSubStats } from "./profile-stat-equivalence.js";
 
 export const MIN_TARGET_CHANCE_PERCENT = 0.01;
 export const MAX_TARGET_CHANCE_PERCENT = 99.99;
@@ -105,10 +112,8 @@ export function formatPotentialTargetSummary({ type, value }) {
   const info = getPotentialTargetInfo(type);
   if (!info) return String(type);
   let label = info.label;
-  if (info.unit === "%" && label.endsWith(" %")) {
-    label = label.slice(0, -2);
-  } else if (info.unit === "%급" && label.endsWith("%급")) {
-    label = label.slice(0, -2);
+  if ((info.unit === "%" || info.unit.endsWith("급")) && label.endsWith(info.unit)) {
+    label = label.slice(0, -info.unit.length);
   }
   return `${label} ${value}${info.unit}`;
 }
@@ -158,6 +163,44 @@ export function summarizePotentialTargetEquivalents(items, characterName) {
   return `${basis} · 주스탯 ${format(main)}%급 · 공/마 ${format(attack)}%급${excluded}`;
 }
 
+export function potentialBossCalculationOptions(profile, part, includeIgnoreDefense) {
+  return {
+    mainStat: profile.mainStat,
+    subStat: profile.subStat === "none" ? null : profile.subStat,
+    subStats: getProfileSubStats(profile),
+    attackType: profile.attackType,
+    characterLevel: Math.round(profile.characterLevel ?? profile.character?.level),
+    statEquivalence: {
+      ...STAT_EQUIVALENCE,
+      ...profile.statEquivalence,
+      includePotentialIgnoreDefense: getPotentialBossTargetType(part) !== "boss-attack-equivalent" ||
+        includeIgnoreDefense !== false,
+    },
+    enemyDefense: POTENTIAL_BOSS_DEFENSE,
+  };
+}
+
+export function formatPotentialBossGoal(targets, profile, part, includeIgnoreDefense, fixedFirstOption = null) {
+  const conditions = getPotentialBossEquivalentGoal({
+    ...potentialBossCalculationOptions(profile, part, includeIgnoreDefense),
+    bossTargetType: getPotentialBossTargetType(part),
+    targets: mergePotentialTargets(targets).map(({ type, value }) => ({ targetType: type, target: value })),
+    fixedFirstOption,
+  });
+  return conditions.map(({ targetType, target }) => formatPotentialTargetSummary({
+    type: targetType,
+    value: Number(target.toFixed(2)),
+  })).join(" + ");
+}
+
+export function shouldShowPotentialIgnoreDefense(part, targets, fixedFirstOption) {
+  if (getPotentialBossTargetType(part) !== "boss-attack-equivalent") return false;
+  const fixed = fixedFirstOption ? parsePotentialOption(fixedFirstOption) : null;
+  return Boolean(fixed?.attackPercent || fixed?.magicPercent || targets.some(({ type }) =>
+    ["attack-percent", "attack-power-percent", "magic-power-percent", "boss-attack-equivalent"].includes(type)
+  ));
+}
+
 /** 잠재·에디셔널의 긴 목표 목록에서 주요 특수 옵션을 먼저 표시한다. */
 export function orderPotentialTargetTypes(types, { system } = {}) {
   const values = Array.isArray(types) ? [...types] : [];
@@ -201,7 +244,12 @@ export function orderAdditionalFirstLineOptions(names, orderedTargetTypes) {
   return ranked.sort((left, right) => left.rank - right.rank).map(({ name }) => name);
 }
 
-/** 같은 옵션을 다른 칸에서도 고를 수 있으며 주스탯%급만 첫 칸에 제한한다. */
+export function isSavedAttackGearStatGrade(type, part) {
+  return type === "stat-equivalent" &&
+    getPotentialBossTargetType(part) === "boss-attack-equivalent";
+}
+
+/** 환산 목표는 재설정되는 옵션의 첫 칸에만 표시한다. */
 export function getPotentialTargetTypesForRow({
   availableTargetTypes,
   targets,
@@ -209,15 +257,23 @@ export function getPotentialTargetTypesForRow({
   hasProfile,
   system,
   part,
+  bossTargetType,
+  firstTargetIndex = 0,
 }) {
-  if (index > 0 && targets[0]?.type === "stat-equivalent") {
+  if (index < firstTargetIndex) return [];
+  const isGrade = (type) => type === "stat-equivalent" || isBossPotentialTarget(type);
+  const types = bossTargetType
+    ? [bossTargetType, ...availableTargetTypes.filter((type) =>
+      !isGrade(type) || (type === "stat-equivalent" && targets[index]?.type === type))]
+    : availableTargetTypes;
+  if (index > firstTargetIndex && isGrade(targets[firstTargetIndex]?.type)) {
     // 모자 에디셔널은 주스탯 환산과 별도로 쿨타임 감소 목표를 함께 둔다.
     return system === "additional" && Number(part) === 6
-      ? availableTargetTypes.filter((type) => type === "cooldown")
+      ? types.filter((type) => type === "cooldown")
       : [];
   }
-  return availableTargetTypes.filter((type) =>
-    (type !== "stat-equivalent" || (hasProfile && index === 0))
+  return types.filter((type) =>
+    (!isGrade(type) || (hasProfile && index === firstTargetIndex))
   );
 }
 

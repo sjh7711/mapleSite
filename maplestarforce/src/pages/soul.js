@@ -16,8 +16,8 @@ import {
 import { renderToolNav } from "../shared/shell.js";
 import { chip, field, numberInput } from "../shared/ui.js";
 import {
-  card, cardWithHead, chipRow, createReachChanceControl, details, element, formatAttempts, formatMeso,
-  formatProbability, metric, metricGrid, note, potentialResetCostPanel, renderWithFocus, resetAction,
+  card, cardWithHead, chipRow, createReachChanceControl, createReachComparison, details, element,
+  formatAttempts, formatMeso, formatProbability, formatReachChancePercent, note, potentialResetCostPanel, renderWithFocus, resetAction,
   resultCard, resultLine, row, searchableSelect,
 } from "../shared/calculator-ui.js";
 
@@ -272,53 +272,45 @@ function soulSuccessConditions(options) {
   return panel;
 }
 
-function soulReachControl(result) {
-  const attemptsMetric = metric("목표 도달 재설정", "-");
-  const costMetric = metric("목표 도달 비용", "-");
-  const averageChance = calculateGeometricMeanChance(result.probability) * 100;
+function soulReachControl(quantity, average, averageChance, calculate, onSelectionChange = () => {}) {
+  const comparison = createReachComparison({
+    quantity,
+    averageAttempts: formatAttempts(average.attempts),
+    averageCost: formatMeso(average.cost),
+  });
   return createReachChanceControl({
-    id: "soul-target-chance", value: state.chanceAverage ? averageChance : state.chance,
+    id: "soul-target-chance", value: state.chance,
     min: 0.01, max: 99.99, average: state.chanceAverage, averageValue: averageChance,
     rangeKey: "soul-chance-range", numberKey: "soul-chance",
-    metrics: [attemptsMetric, costMetric],
-    onChange: (value, { average }) => {
-      state.chance = value; state.chanceAverage = average;
-      const attempts = average ? result.expectedResets : calculateResetsForChance(result.probability, value / 100);
-      const label = average ? "평균" : `${Number(value.toFixed(2))}% 도달`;
-      attemptsMetric.querySelector("span").textContent = `${label} 재설정`;
-      attemptsMetric.querySelector("strong").textContent = formatAttempts(attempts);
-      costMetric.querySelector("span").textContent = `${label} 비용`;
-      costMetric.querySelector("strong").textContent = formatMeso(attempts * result.resetCost);
+    metrics: comparison.metrics,
+    onChange: (value, { average: useAverage }) => {
+      state.chance = value;
+      state.chanceAverage = useAverage;
+      const chance = value / 100;
+      const reach = useAverage ? average : calculate(chance);
+      comparison.update(value, formatAttempts(reach.attempts), formatMeso(reach.cost));
+      onSelectionChange({
+        chance,
+        average: useAverage,
+        label: useAverage ? "평균" : formatReachChancePercent(value) + " 기대",
+      });
     }, onCommit: save,
   });
 }
 
-function soulProgressReachControl(result, amplification, onSelectionChange = () => {}) {
+function soulProgressReachControl(result, amplification, onSelectionChange) {
   const calculate = amplification ? calculateSoulAmplificationReachForChance : calculateSoulPotentialRankUpReachForChance;
-  const initial = calculate(result, 0.5);
-  const averageChance = Number((initial.averageCostChance * 100).toFixed(2));
-  const attemptLabel = amplification ? "증폭 시도" : "재설정";
-  const attemptsMetric = metric(`목표 도달 ${attemptLabel}`, "-");
-  const costMetric = metric("목표 도달 비용", "-");
-  return createReachChanceControl({
-    id: "soul-target-chance", value: state.chanceAverage ? averageChance : state.chance,
-    min: 0.01, max: 99.99, average: state.chanceAverage, averageValue: averageChance,
-    rangeKey: "soul-chance-range", numberKey: "soul-chance",
-    metrics: [attemptsMetric, costMetric],
-    onChange: (value, { average }) => {
-      state.chance = value; state.chanceAverage = average;
-      const reach = average ? {
-        attempts: amplification ? result.expected.attempts : result.expectedAttempts,
-        cost: amplification ? result.costs.totalMeso : result.expectedCostMeso,
-      } : calculate(result, value / 100);
-      const label = average ? "평균" : `${Number(value.toFixed(2))}% 도달`;
-      attemptsMetric.querySelector("span").textContent = `${label} ${attemptLabel}`;
-      attemptsMetric.querySelector("strong").textContent = formatAttempts(reach.attempts);
-      costMetric.querySelector("span").textContent = `${label} 비용`;
-      costMetric.querySelector("strong").textContent = formatMeso(reach.cost);
-      onSelectionChange({ chance: value / 100, average, label });
-    }, onCommit: save,
-  });
+  const average = amplification
+    ? { attempts: result.expected.attempts, cost: result.costs.totalMeso }
+    : { attempts: result.expectedAttempts, cost: result.expectedCostMeso };
+  const averageChance = calculate(result, 0.5).averageCostChance * 100;
+  return soulReachControl(
+    amplification ? "증폭 시도" : "재설정",
+    average,
+    averageChance,
+    (chance) => calculate(result, chance),
+    onSelectionChange,
+  );
 }
 
 function soulProgressStageDetails(result, amplification) {
@@ -375,16 +367,14 @@ function results() {
         etherPriceMesoByStage: Object.fromEntries(state.etherPrices.map((price, i) => [i + 1, Number(price) * EOK])),
       });
       const stages = soulProgressStageDetails(result, true);
-      section.append(metricGrid(metric("평균 증폭 시도", formatAttempts(result.expected.attempts)), metric("평균 총비용", formatMeso(result.costs.totalMeso))),
-        soulProgressReachControl(result, true, stages.update),
+      section.append(soulProgressReachControl(result, true, stages.update),
         resultLine("증폭 소비 메소", formatMeso(result.costs.attemptMeso)), resultLine("에테르 구매 비용", formatMeso(result.costs.etherMeso)));
       section.append(stages.panel);
     } else if (state.mode === "rank-up") {
       const result = calculateSoulPotentialRankUpExpected({ ...LIVE_RULES, fromGrade: state.grade, toGrade: state.toGrade,
         currentResetCount: Number(state.resetCount), miracle: state.miracle });
       const stages = soulProgressStageDetails(result, false);
-      section.append(metricGrid(metric("평균 재설정", formatAttempts(result.expectedAttempts)), metric("평균 총비용", formatMeso(result.expectedCostMeso))),
-        soulProgressReachControl(result, false, stages.update),
+      section.append(soulProgressReachControl(result, false, stages.update),
         resultLine("목표 등급", `${GRADES[state.grade]} → ${GRADES[state.toGrade]}`, true),
         resultLine("확률 적용", state.miracle ? "미라클 타임" : "일반 확률"),
         resultLine("성공 보장까지 최대 재설정", `${result.maximumAttempts}회`));
@@ -400,8 +390,16 @@ function results() {
         targets: targets.map(({ type, value }) => ({ targetType: type, target: Number(value) })),
       };
       const result = calculateSoulPotentialExpected(options);
-      section.append(metricGrid(metric("평균 재설정", formatAttempts(result.expectedResets)), metric("평균 총비용", formatMeso(result.expectedCost))),
-        soulReachControl(result),
+      const reachControl = soulReachControl(
+        "재설정",
+        { attempts: result.expectedResets, cost: result.expectedCost },
+        calculateGeometricMeanChance(result.probability) * 100,
+        (chance) => {
+          const attempts = calculateResetsForChance(result.probability, chance);
+          return { attempts, cost: attempts * result.resetCost };
+        },
+      );
+      section.append(reachControl,
         resultLine("1회 성공 확률", formatProbability(result.probability, 8)),
         resultLine("1회 재설정 비용", formatMeso(result.resetCost)));
       if (result.probability > 0) section.append(soulSuccessConditions(options));

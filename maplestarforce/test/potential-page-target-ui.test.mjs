@@ -9,12 +9,14 @@ import {
   getPotentialSuccessCombinations,
   encodeExactPotentialTargetType,
   getAvailablePotentialTargetTypes,
+  getPotentialBossTargetType,
 } from "maple-core/potential";
 import {
   ADDITIONAL_TARGET_TYPE_ORDER,
   DEFAULT_TARGET_CHANCE_PERCENT,
   PRIORITY_POTENTIAL_TARGET_TYPES,
   TARGET_CHANCE_DEFAULT_REVISION,
+  formatPotentialTargetSummary,
   getPotentialTargetInfo,
   getPotentialTargetTypesForRow,
   isCompletePotentialTarget,
@@ -350,11 +352,11 @@ test("화면 라벨은 고정 표현 없이 % 유무로 수치 옵션을 구분�
     ].map((type) => [type, POTENTIAL_PAGE_TARGETS[type].label])),
     {
       "str-flat": "STR",
-      "str-percent": "STR %",
+      "str-percent": "STR%",
       "all-stat-flat": "올스탯",
-      "all-stat-percent": "올스탯 %",
+      "all-stat-percent": "올스탯%",
       "attack-power-flat": "공격력",
-      "attack-power-percent": "공격력 %",
+      "attack-power-percent": "공격력%",
     },
   );
   assert.ok(
@@ -431,6 +433,35 @@ test("주스탯%급은 캐릭터 정보가 있을 때 첫 줄에만 허용한다
     }),
     [],
   );
+});
+
+test("공·마 환산 목표는 선택 항목과 결과에서 같은 표기를 사용한다", () => {
+  const type = "boss-attack-equivalent";
+  assert.equal(getPotentialTargetInfo(type).label, "공/마% 급");
+  assert.equal(getPotentialTargetInfo(type).unit, "% 급");
+  assert.equal(formatPotentialTargetSummary({ type, value: 21 }), "공/마 21% 급");
+  assert.equal(formatPotentialTargetSummary({ type: "attack-power-percent", value: 21 }), "공격력 21%");
+  assert.equal(formatPotentialTargetSummary({ type: "str-percent", value: 21 }), "STR 21%");
+});
+
+test("프라임 공격 장비는 고정 첫 줄 다음에 부위별 공·마%급을 제공한다", () => {
+  const availableTargetTypes = ["stat-equivalent", "str-percent", "attack-power-percent"];
+  const targets = [{ type: "", value: "" }, { type: "", value: "" }, { type: "", value: "" }];
+  for (const part of [1, 2, 3]) {
+    for (const system of ["regular", "additional"]) {
+      const config = {
+        targets, availableTargetTypes, part, system, firstTargetIndex: 1,
+        bossTargetType: getPotentialBossTargetType(part),
+      };
+      assert.deepEqual(getPotentialTargetTypesForRow({ ...config, hasProfile: true, index: 0 }), []);
+      assert.deepEqual(getPotentialTargetTypesForRow({ ...config, hasProfile: true, index: 1 }),
+        ["boss-attack-equivalent", "str-percent", "attack-power-percent"]);
+      assert.deepEqual(getPotentialTargetTypesForRow({ ...config, hasProfile: true, index: 2 }),
+        ["str-percent", "attack-power-percent"]);
+      assert.deepEqual(getPotentialTargetTypesForRow({ ...config, hasProfile: false, index: 1 }),
+        ["str-percent", "attack-power-percent"]);
+    }
+  }
 });
 
 test("모자 에디셔널은 주스탯%급과 쿨타임 감소를 함께 선택할 수 있다", () => {

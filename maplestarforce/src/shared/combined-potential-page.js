@@ -3,17 +3,23 @@ import {
   POTENTIAL_GRADES,
   POTENTIAL_PARTS,
   calculateCombinedPotentialExpected,
-  convertPotentialTargetToEquivalents,
+  getPotentialBossTargetType,
+  hasPotentialBossProfile,
+  isBossPotentialTarget,
   getAvailablePotentialTargetTypes,
   getPotentialResetCost,
 } from "maple-core/potential";
 import { loadPotentialTables } from "./potential-tables.js";
 import {
+  formatPotentialBossGoal,
+  formatPotentialTargetSummary as targetSummary,
   getPotentialTargetInfo,
   isCompletePotentialTarget,
+  isSavedAttackGearStatGrade,
   mergePotentialTargets,
   orderPotentialTargetTypes,
-  summarizePotentialTargetEquivalents,
+  potentialBossCalculationOptions,
+  shouldShowPotentialIgnoreDefense,
 } from "./potential-target-ui.js";
 import { chip, field, numberInput, toggleChip } from "./ui.js";
 import {
@@ -41,7 +47,6 @@ import {
   getCalculationProfile,
   subscribeCharacterProfile,
 } from "./character-profile.js";
-import { getProfileSubStats } from "./profile-stat-equivalence.js";
 import {
   loadSharedPotentialEquipment,
   saveSharedPotentialEquipment,
@@ -116,11 +121,17 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
     subStat: "LUK",
     attackType: "magic",
     characterLevel: 290,
-    enemyDefense: 380,
+    includePotentialIgnoreDefense: true,
     showEquivalence: false,
     targets: structuredClone(DEFAULT_TARGETS),
   };
   const state = safeLoad(storageKey, defaults);
+  const potentialProfile = () => getActiveProfile({ capability: "potentialEquivalence" });
+  const bossTargetType = () => getPotentialBossTargetType(state.part);
+  const isBossProfileReady = () => hasPotentialBossProfile(
+    potentialProfile(),
+    bossTargetType() !== "boss-attack-equivalent" || state.includePotentialIgnoreDefense,
+  );
   Object.assign(state, loadSharedPotentialEquipment(state));
   state.targets = Array.isArray(state.targets)
     ? state.targets.slice(0, 3).map((target) => ({ ...target }))
@@ -189,10 +200,13 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
   }
 
   function allowedTypesForRow(index, { includeProfileTargets = false } = {}) {
-    const hasProfile = includeProfileTargets || Boolean(getActiveProfile({ capability: "potentialEquivalence" }));
-    return availableTargetTypes.filter((type) =>
-      type !== "stat-equivalent" || hasProfile
-    );
+    if (!availableTargetTypes.length) return [];
+    const legacyGoal = state.targets[index]?.type === "stat-equivalent";
+    const types = availableTargetTypes.filter((type) => type !== "stat-equivalent" ||
+      (legacyGoal && (includeProfileTargets || potentialProfile())));
+    return index === 0 && (includeProfileTargets || isBossProfileReady())
+      ? [bossTargetType(), ...types]
+      : types;
   }
 
   function normalizeTargets() {
@@ -340,7 +354,8 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
         value: type,
         label: getPotentialTargetInfo(type)?.label ?? type,
         disabled: !allowedTypes.includes(type),
-        disabledReason: type === "stat-equivalent" && !allowedTypes.includes(type)
+        selectedOnly: isSavedAttackGearStatGrade(type, state.part),
+        disabledReason: (type === "stat-equivalent" || isBossPotentialTarget(type)) && !allowedTypes.includes(type)
           ? "내 캐릭터 정보를 불러오면 사용할 수 있습니다."
           : "",
       })),
@@ -367,9 +382,9 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
       {
         min: "0",
         max: "999",
-        step: target.type === "stat-equivalent" ? "any" : "1",
+        step: info?.unit.endsWith("급") ? "any" : "1",
         allowEmpty: true,
-        allowDecimalDraft: target.type === "stat-equivalent",
+        allowDecimalDraft: info?.unit.endsWith("급"),
       },
     );
     value.disabled = !allowedTypes.includes(target.type);
@@ -389,19 +404,29 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
     const reset = resetAction("목표 초기화", () => update(() => {
       state.targets = structuredClone(DEFAULT_TARGETS);
     }), { className: "button--compact", key: "combined-reset-targets" });
-    const profile = getActiveProfile({ capability: "potentialEquivalence" });
+    const canShowEquivalence = isBossProfileReady();
     const equivalenceToggle = toggleChip(
-      profile && state.showEquivalence ? "%급 ON" : "%급 OFF",
-      Boolean(profile && state.showEquivalence),
+      canShowEquivalence && state.showEquivalence ? "%급 ON" : "%급 OFF",
+      Boolean(canShowEquivalence && state.showEquivalence),
       () => update(() => {
-        if (profile) state.showEquivalence = !state.showEquivalence;
+        if (canShowEquivalence) state.showEquivalence = !state.showEquivalence;
       }),
-      !profile,
+      !canShowEquivalence,
     );
-    equivalenceToggle.title = profile
+    equivalenceToggle.title = canShowEquivalence
       ? "%급 계산 결과 표시 전환"
       : "내 캐릭터 정보를 불러오면 사용할 수 있습니다.";
-    const contents = [targets];
+    const contents = [];
+    if (shouldShowPotentialIgnoreDefense(state.part, state.targets)) {
+      contents.push(chipRow(toggleChip(
+        "방무 가치 반영",
+        state.includePotentialIgnoreDefense,
+        () => update(() => {
+          state.includePotentialIgnoreDefense = !state.includePotentialIgnoreDefense;
+        }),
+      )));
+    }
+    contents.push(targets);
     const equivalence = targetEquivalenceText();
     if (equivalence) {
       contents.push(element("p", "option-set__equivalence", equivalence));
@@ -417,49 +442,10 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
     return mergePotentialTargets(state.targets);
   }
 
-  function targetSummary(target) {
-    const info = getPotentialTargetInfo(target.type);
-    if (!info) return String(target.type);
-    let label = info.label;
-    if (info.unit === "%" && label.endsWith(" %")) label = label.slice(0, -2);
-    if (info.unit === "%급" && label.endsWith("%급")) label = label.slice(0, -2);
-    return `${label} ${target.value}${info.unit}`;
-  }
-
   function targetEquivalenceText() {
-    if (!state.showEquivalence) return "";
-    const profile = getActiveProfile({ capability: "potentialEquivalence" });
-    const targets = completeTargets();
-    if (!profile || targets.length === 0) return "";
-    const equivalents = targets.map((target) => {
-      const fallback = {
-        label: targetSummary(target),
-        mainStatPercent: null,
-        attackPercent: null,
-      };
-      try {
-        return {
-          ...fallback,
-          ...convertPotentialTargetToEquivalents({
-            targetType: target.type,
-            target: Number(target.value),
-            statEquivalence: profile.statEquivalence ?? {},
-            enemyDefense: Number(state.enemyDefense),
-            mainStat: profile.mainStat,
-            subStat: profile.subStat,
-            subStats: getProfileSubStats(profile),
-            attackType: profile.attackType,
-            characterLevel: Number(
-              profile.character?.level ?? state.characterLevel,
-            ),
-          }),
-        };
-      } catch {
-        return fallback;
-      }
-    });
-    return summarizePotentialTargetEquivalents(
-      equivalents, profile.character?.name,
+    if (!state.showEquivalence || !isBossProfileReady()) return "";
+    return formatPotentialBossGoal(
+      completeTargets(), potentialProfile(), state.part, state.includePotentialIgnoreDefense,
     );
   }
 
@@ -500,7 +486,7 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
     const value = Number(requirement.target);
     if (!(value > Number.EPSILON) || !info) return null;
     const formatted = value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
-    return `${info.label} ${formatted}${info.unit} 이상`;
+    return `${targetSummary({ type: requirement.targetType, value: formatted })} 이상`;
   }
 
   function formatRequirements(requirements) {
@@ -526,18 +512,12 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
       regularTables,
       additionalTables,
       targets,
-      mainStat: profile.mainStat,
-      subStat: profile.subStat === "none" ? null : profile.subStat,
-      subStats: getProfileSubStats(profile),
-      attackType: profile.attackType,
-      characterLevel: Math.round(profile.characterLevel),
+      ...potentialBossCalculationOptions(profile, state.part, state.includePotentialIgnoreDefense),
       itemLevel: Math.round(state.itemLevel),
       regularGrade: state.regularGrade,
       additionalGrade: state.additionalGrade,
       regularResetMethod: "meso",
       additionalResetMethod: "meso",
-      statEquivalence: { ...profile.statEquivalence },
-      enemyDefense: Number(state.enemyDefense),
     });
     return { targets, result };
   }
@@ -611,7 +591,7 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
         subStat: state.subStat,
         attackType: state.attackType,
         characterLevel: Math.round(state.characterLevel),
-        enemyDefense: Number(state.enemyDefense),
+        includePotentialIgnoreDefense: state.includePotentialIgnoreDefense,
         targets: structuredClone(state.targets),
         expectation: currentExpectationSnapshot(),
         savedAt: new Date().toISOString(),
@@ -681,7 +661,7 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
           state.subStat = preset.subStat ?? state.subStat;
           state.attackType = preset.attackType ?? state.attackType;
           state.characterLevel = preset.characterLevel ?? state.characterLevel;
-          state.enemyDefense = preset.enemyDefense ?? state.enemyDefense;
+          state.includePotentialIgnoreDefense = preset.includePotentialIgnoreDefense ?? true;
           state.targets = normalizedPresetTargets(preset.targets);
         }, { reload: true }));
         const removeButton = element(
@@ -750,6 +730,9 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
         `${POTENTIAL_PARTS[state.part]} · Lv.${state.itemLevel} · 윗잠 ${GRADE_NAMES[state.regularGrade]} · 에디 ${GRADE_NAMES[state.additionalGrade]}`,
       ),
     );
+    if (result.regularBossIgnoreDefense !== undefined) {
+      section.append(note("윗잠%급은 방무를 별도 조건으로 계산합니다. 아랫잠%급에는 윗잠 조건을 달성한 뒤의 방무 기여도를 반영합니다.", "fine-print"));
+    }
     return section;
   }
 

@@ -7,10 +7,15 @@ import {
 } from "maple-core/add-option";
 import {
   calculatePotentialExpected,
+  calculatePotentialOptionsStatEquivalent,
+  getPotentialBossTargetType,
+  hasPotentialBossProfile,
 } from "maple-core/potential";
 import { calculateCharacterIgnoreDefenseEquivalent } from "maple-core/stat-efficiency";
 import { element, formatMeso } from "./calculator-ui.js";
 import { loadPotentialTables } from "./potential-tables.js";
+import { loadSharedPotentialEquipment } from "./potential-equipment-state.js";
+import { formatPotentialTargetSummary, potentialBossCalculationOptions } from "./potential-target-ui.js";
 
 // 개편된 인게임 장비창은 왼쪽 두 열에 장신구, 오른쪽 두 열에 방어구를
 // 세로로 배치하고 무기·보조무기·엠블렘만 최하단 중앙에 둔다. 캐릭터는
@@ -278,6 +283,24 @@ function detailedStatEquivalent(stat, summary, profile, label) {
   return `${label} ${stat.toFixed(2)}% 급`;
 }
 
+function equipmentPotentialBossGrade(item, kind, profile) {
+  const part = potentialPart(item);
+  const optionNames = tooltipStrings(
+    kind === "upper" ? item?.tooltip?.potentialLines : item?.tooltip?.additionalPotentialLines,
+  );
+  if (!part || !profile || optionNames.length === 0) return null;
+  const { includePotentialIgnoreDefense } = loadSharedPotentialEquipment({ part, itemLevel: item.itemLevel });
+  const context = potentialBossCalculationOptions(profile, part, includePotentialIgnoreDefense);
+  if (!hasPotentialBossProfile(profile, context.statEquivalence.includePotentialIgnoreDefense)) return null;
+  const type = getPotentialBossTargetType(part);
+  const value = calculatePotentialOptionsStatEquivalent({
+    ...context,
+    bossTargetType: type,
+    optionNames: optionNames.map((name) => name.replace(/\s*:\s*/u, " ")),
+  });
+  return value > 0 ? { type, value, context } : null;
+}
+
 function potentialDetails(item, kind, profile = null) {
   const label = kind === "upper" ? "윗잠" : "아랫잠";
   const summary = potentialSummaryOf(item, kind);
@@ -329,6 +352,11 @@ function potentialDetails(item, kind, profile = null) {
     if (statDetail) details.push(statDetail);
     details.push(...standardDetails);
   }
+  const bossGrade = equipmentPotentialBossGrade(item, kind, profile);
+  if (bossGrade) {
+    const grade = formatPotentialTargetSummary({ ...bossGrade, value: percent(bossGrade.value) });
+    details.unshift(label + " " + grade);
+  }
   return details;
 }
 
@@ -374,6 +402,15 @@ function weaponAddOptionDetail(item) {
 
 export function getCharacterEquipmentQuickValue(item, kind, profile = null) {
   const summary = potentialSummaryOf(item, kind);
+  const bossGrade = equipmentPotentialBossGrade(item, kind, profile);
+  if (bossGrade) {
+    const value = percent(bossGrade.value);
+    const grade = bossGrade.type === "boss-attack-equivalent"
+      ? formatPotentialTargetSummary({ type: bossGrade.type, value })
+      : value + "%급";
+    const cooldown = metricValue(summary?.cooldownSeconds);
+    return [cooldown !== null ? percent(cooldown) + "초" : null, grade].filter(Boolean).join(" + ");
+  }
   const boss = metricValue(summary?.bossDamagePercent);
   const damage = metricValue(summary?.damagePercent);
   const attack = metricValue(summary?.attackMagicPercent);
@@ -607,7 +644,15 @@ function potentialEquivalentTarget(summary, profile) {
 async function potentialExpectedCost(item, profile, kind, loadTables) {
   const system = kind === "upper" ? "regular" : "additional";
   const summary = potentialSummaryOf(item, kind);
-  const target = potentialEquivalentTarget(summary, profile);
+  const bossGrade = equipmentPotentialBossGrade(item, kind, profile);
+  const cooldown = metricValue(summary?.cooldownSeconds);
+  const target = bossGrade ? {
+    conditions: [
+      { targetType: bossGrade.type, target: bossGrade.value },
+      ...(cooldown !== null ? [{ targetType: "cooldown", target: cooldown }] : []),
+    ],
+    equivalent: bossGrade.value,
+  } : potentialEquivalentTarget(summary, profile);
   if (target?.unavailable) return expectationResult("unavailable");
   if (!target) return expectationResult("not_applicable");
   const gradeLabel = kind === "upper"
@@ -631,13 +676,15 @@ async function potentialExpectedCost(item, profile, kind, loadTables) {
       resetMethod: "meso",
       itemLevel,
       targetSets: [target.conditions],
-      mainStat: profile?.mainStat,
-      subStat: profile?.subStat,
-      subStats: profile?.subStats,
-      attackType: profile?.attackType,
-      characterLevel: profile?.character?.level,
-      statEquivalence: profile?.statEquivalence,
-      enemyDefense: 380,
+      ...(bossGrade?.context ?? {
+        mainStat: profile?.mainStat,
+        subStat: profile?.subStat,
+        subStats: profile?.subStats,
+        attackType: profile?.attackType,
+        characterLevel: profile?.character?.level,
+        statEquivalence: profile?.statEquivalence,
+        enemyDefense: 380,
+      }),
     });
     return Number.isFinite(result.expectedCost) && result.expectedCost >= 0
       ? expectationResult("calculated", result.expectedCost, target.equivalent)
@@ -1939,14 +1986,16 @@ function specialRingPairSlot(
 }
 
 export function getCharacterEquipmentConversionLabel(profile, mode) {
-  if (mode === "flame") return "장착 장비 환산";
+  if (mode === "flame" || (["regular", "additional", "combined"].includes(mode) && hasPotentialBossProfile(profile, false))) {
+    return "장착 장비 환산";
+  }
   if (profile?.statModel === "xenon") {
-    return "장착 장비 환산 (올스탯 %)";
+    return "장착 장비 환산 (올스탯%)";
   }
   if (profile?.statModel === "demon-avenger") {
-    return "장착 장비 환산 (HP %)";
+    return "장착 장비 환산 (HP%)";
   }
-  return "장착 장비 환산 (주스탯 %)";
+  return "장착 장비 환산 (주스탯%)";
 }
 
 export function characterEquipmentSummaryBoard(profile, mode, { identity, onItemSelect } = {}) {

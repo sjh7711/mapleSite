@@ -68,6 +68,7 @@ export function resetAction(label, onClick, {
 }
 
 export { searchableSelect };
+import { formatReachChancePercent } from "./reach-control.js";
 export { createReachChanceControl, formatReachChancePercent } from "./reach-control.js";
 
 export function textInput(value, onInput, attributes = {}) {
@@ -118,6 +119,30 @@ export function metric(label, value, hint = "") {
   box.append(element("span", "", label), element("strong", "", value));
   if (hint) box.append(element("small", "", hint));
   return box;
+}
+
+export function createReachComparison({ quantity, averageAttempts, averageCost = null }) {
+  const attempts = metric('기대 ' + quantity, "-");
+  const cost = averageCost === null ? null : metric("기대 비용", "-");
+  attempts.lastElementChild.dataset.targetChanceAttempts = "";
+  if (cost) cost.lastElementChild.dataset.targetChanceCost = "";
+  return {
+    metrics: [
+      metric("평균 " + quantity, averageAttempts),
+      attempts,
+      cost ? metric("평균 비용", averageCost) : null,
+      cost,
+    ],
+    update(chancePercent, attemptsText, costText) {
+      const label = chancePercent === null ? "기대" : formatReachChancePercent(chancePercent) + " 기대";
+      attempts.firstElementChild.textContent = label + " " + quantity;
+      attempts.lastElementChild.textContent = attemptsText;
+      if (cost) {
+        cost.firstElementChild.textContent = label + " 비용";
+        cost.lastElementChild.textContent = costText;
+      }
+    },
+  };
 }
 
 export function metricGrid(...metrics) {

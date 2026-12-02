@@ -34,6 +34,7 @@ import {
   renderWithFocus,
   resetAction,
   resultCard as createResultCard,
+  resultHero,
   resultLine,
   searchableSelect,
 } from "../shared/calculator-ui.js";
@@ -1439,7 +1440,8 @@ function economicAbilityGuide(guide, heading) {
 function optimalReachChanceControl(reach, expectedCost) {
   if (!reach) return null;
   const averageChance = () => Number((reach.averageChance * 100).toFixed(2));
-  const budget = metric("목표 도달 예상 비용", "-");
+  const budget = resultHero("목표 도달 예상 비용", "-");
+  budget.classList.add("result-hero--reach");
   return createReachChanceControl({
     id: "ability-optimal-target-chance-range",
     className: "ability-reach-control",
@@ -1512,11 +1514,12 @@ function optimalResultCard() {
   }
 
   if (result.advancedUnnecessary) section.append(note("이 목표는 일반 명성치 재설정 경로의 총비용이 더 낮습니다."));
-  const hero = element("div", "result-hero");
-  hero.append(
-    element("span", "result-hero__label", result.placementRecommendation ? "추천 배치 평균 비용" : "추천 전략 평균 비용"),
-    element("strong", "", formatMeso(result.expectedTotalMeso)),
-  );
+  const reachControl = optimalReachChanceControl(detailedResult.goalReach, result.expectedTotalMeso);
+  section.append(reachControl ?? resultHero(
+    result.placementRecommendation ? "추천 배치 평균 비용" : "추천 전략 평균 비용",
+    formatMeso(result.expectedTotalMeso),
+  ));
+  if (reachControl) section.append(note("확률별 비용은 추천 전략을 10만 회 시뮬레이션한 추정값입니다.", "fine-print"));
   const metrics = [
     metric("평균 명성치", `${formatHonor(result.expectedHonor)} 명성치`),
     metric("명성치 환산 비용", formatMeso(result.expectedHonorMeso)),
@@ -1547,11 +1550,7 @@ function optimalResultCard() {
       ));
     }
   }
-  section.append(hero, metricGrid(...metrics));
-  const reachControl = optimalReachChanceControl(detailedResult.goalReach, result.expectedTotalMeso);
-  if (reachControl) {
-    section.append(reachControl, note("확률별 비용은 추천 전략을 10만 회 시뮬레이션한 추정값입니다.", "fine-print"));
-  }
+  section.append(metricGrid(...metrics));
   if (result.objective !== "meso" && result.honorSaved > 0.5) {
     section.append(resultLine(
       state.useAdvanced
