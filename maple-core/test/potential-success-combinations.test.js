@@ -3,12 +3,45 @@ import test from "node:test";
 import {
   calculatePotentialExpected,
   encodeExactPotentialTargetType,
+  getPotentialCombinationProbabilities,
   getPotentialSuccessCombinations,
 } from "../src/potential.js";
 
 const option = (name, probability = 1) => ({ name, probability });
 const condition = (targetType, target) => ({ targetType, target });
 const key = ({ options }) => options.map(({ name }) => name).toSorted().join("|");
+
+test("조합 확률은 가능한 줄 순서를 합하고 반복된 옵션을 한 번만 센다", () => {
+  const high = "공격력 +12%";
+  const low = "공격력 +9%";
+  const other = "DEX +9%";
+  const tables = Array.from({ length: 3 }, () => [
+    option(high, 2), option(low, 3), option(other, 5),
+  ]);
+  const combinations = [[high], [high, high], [high, low], [high, low, low]]
+    .map((names) => ({ options: names.map((name) => ({ name })) }));
+  const probabilities = getPotentialCombinationProbabilities({ tables, combinations });
+  const expected = [0.488, 0.104, 0.27, 0.054];
+  for (const [index, probability] of probabilities.entries()) {
+    assert.ok(Math.abs(probability - expected[index]) < 1e-12, String(probability));
+  }
+});
+
+test("조합 확률은 고정 첫 줄의 중복 제한과 남은 옵션의 정규화를 반영한다", () => {
+  const skill = "쓸만한 샤프 아이즈 스킬 사용 가능";
+  const attack = "공격력 +9%";
+  const tables = [
+    [option(skill, 1), option("STR +12%", 9)],
+    [option(skill, 3), option(attack, 1)],
+    [option(skill, 3), option(attack, 1), option("DEX +9%", 1)],
+  ];
+  const combinations = [[attack, attack], [skill]].map((names) =>
+    ({ options: names.map((name) => ({ name })) })
+  );
+  assert.deepEqual(getPotentialCombinationProbabilities({
+    tables, combinations, fixedFirstOption: skill,
+  }), [0.5, 0]);
+});
 
 test("공격력 30% 목표는 30·33·36% 조합을 모두 포함하고 정렬한다", () => {
   const tables = [

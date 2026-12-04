@@ -2105,6 +2105,81 @@ export function getPotentialSuccessCombinations({
   };
 }
 
+/**
+ * 한 번의 추첨에서 조합의 옵션이 모두 등장할 확률을 구한다.
+ * 줄 순서와 표시되지 않은 옵션은 자유이며, 같은 결과를 한 조합에 한 번만 더한다.
+ * 고정된 첫 줄은 중복 제한에만 사용하고, 동일 결과 제외 전 확률을 반환한다.
+ */
+export function getPotentialCombinationProbabilities({
+  tables,
+  combinations,
+  fixedFirstOption = null,
+}) {
+  if (!combinations.length) return [];
+
+  const optionIds = new Map();
+  const keys = combinations.map(({ options }) => options.map(({ name }) => {
+    if (!optionIds.has(name)) optionIds.set(name, optionIds.size);
+    return optionIds.get(name);
+  }).sort((left, right) => left - right).join(","));
+  const probabilities = new Map(keys.map((key) => [key, 0]));
+  const fixedRestriction = fixedFirstOption === null ? null
+    : getRestriction(getFixedFirstPotentialTables(tables, fixedFirstOption)[0][0].name);
+  const rolledTables = fixedFirstOption === null ? tables : tables.slice(1);
+  const lines = rolledTables.map((line) => {
+    // 조합에 없는 옵션은 같은 중복 제한을 가진 경우에만 확률을 합쳐도 된다.
+    const groups = new Map();
+    for (const { name, probability } of line) {
+      if (!(probability > 0)) continue;
+      const id = optionIds.get(name);
+      const restriction = getRestriction(name);
+      const key = `${id ?? ""}/${restriction?.key ?? ""}`;
+      const group = groups.get(key);
+      if (group) group.weight += probability;
+      else groups.set(key, { id, restriction, weight: probability });
+    }
+    return [...groups.values()];
+  });
+
+  let totalProbability = 0;
+
+  function addMatches(ids, probability, start = 0, prefix = "") {
+    for (let index = start; index < ids.length; index += 1) {
+      const id = ids[index];
+      if (index > start && id === ids[index - 1]) continue;
+      const key = prefix ? `${prefix},${id}` : String(id);
+      const previous = probabilities.get(key);
+      if (previous !== undefined) probabilities.set(key, previous + probability);
+      addMatches(ids, probability, index + 1, key);
+    }
+  }
+
+  function visit(lineIndex, probability, restrictions, seenIds) {
+    if (lineIndex === lines.length) {
+      totalProbability += probability;
+      addMatches(seenIds.toSorted((left, right) => left - right), probability);
+      return;
+    }
+    const available = lines[lineIndex].filter(({ restriction }) =>
+      !restriction || (restrictions[restriction.key] ?? 0) < restriction.max
+    );
+    const weightSum = available.reduce((sum, { weight }) => sum + weight, 0);
+    for (const { id, restriction, weight } of available) {
+      visit(
+        lineIndex + 1,
+        probability * (weight / weightSum),
+        restriction
+          ? { ...restrictions, [restriction.key]: (restrictions[restriction.key] ?? 0) + 1 }
+          : restrictions,
+        id === undefined ? seenIds : [...seenIds, id],
+      );
+    }
+  }
+
+  visit(0, 1, fixedRestriction ? { [fixedRestriction.key]: 1 } : {}, []);
+  return keys.map((key) => totalProbability > 0 ? probabilities.get(key) / totalProbability : 0);
+}
+
 /** 1회 성공 확률로 목표 누적 확률에 도달하는 최소 재설정 횟수를 계산한다. */
 export function calculateResetsForChance(probability, chance) {
   const successProbability = Number(probability);

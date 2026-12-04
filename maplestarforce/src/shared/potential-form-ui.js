@@ -52,6 +52,7 @@ export function potentialSuccessCombinationList({
   setNumber,
   result,
   fixedFirstOption,
+  combinationProbabilities = [],
   formatTotal,
   emptyMessage = "현재 확률표에는 모든 목표를 만족하는 옵션 조합이 없습니다.",
 }) {
@@ -78,7 +79,7 @@ export function potentialSuccessCombinationList({
   list.tabIndex = 0;
   list.setAttribute("role", "region");
   list.setAttribute("aria-label", title);
-  for (const combination of combinations) {
+  for (const [index, combination] of combinations.entries()) {
     const item = element("li", "stat-combination");
     const options = element("ul", "stat-combination__options");
     for (const { name } of combination.options) {
@@ -92,7 +93,21 @@ export function potentialSuccessCombinationList({
             value: combination.scores[index].toLocaleString("ko-KR", { maximumFractionDigits: 4 }),
           }),
         ).join(" · ");
-    item.append(options, element("span", "stat-combination__total", `합계 ${total}`));
+    const totalText = element("span", "stat-combination__total", `합계 ${total}`);
+    item.append(options, totalText);
+    const probability = combinationProbabilities[index];
+    if (Number.isFinite(probability)) {
+      const denominator = 1 / probability;
+      const formatted = denominator.toLocaleString("ko-KR", {
+        maximumFractionDigits: denominator < 100 ? 2 : 0,
+      });
+      const odds = element("span", "stat-combination__odds", probability > 0 ? `1/${formatted}` : "도달 불가");
+      odds.title = "표시된 옵션이 줄 순서에 관계없이 나올 기본 확률입니다. 동일 결과 제외 적용 전 기준입니다.";
+      odds.setAttribute("aria-label", probability > 0 ? `조합 확률 ${formatted}분의 1` : "조합 확률 도달 불가");
+      const summary = element("div", "stat-combination__summary");
+      summary.append(totalText, odds);
+      item.append(summary);
+    }
     list.append(item);
   }
   const countText = truncated
