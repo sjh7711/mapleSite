@@ -632,9 +632,14 @@ function sourcePrice(key) {
 }
 
 function paintSourceEstimate(cell, count, price) {
-  cell.firstElementChild.textContent = formatAttempts(count);
-  cell.lastElementChild.textContent = !Number.isFinite(count) ? ""
-    : price === null ? "시세 입력 시 계산" : formatMeso(count * price);
+  const attempts = formatAttempts(count);
+  if (!Number.isFinite(count)) {
+    cell.firstElementChild.textContent = attempts;
+    cell.lastElementChild.textContent = "";
+    return;
+  }
+  cell.firstElementChild.textContent = price === null ? "시세 입력 시 계산" : formatMeso(count * price);
+  cell.lastElementChild.textContent = attempts;
 }
 
 function resultCard() {
