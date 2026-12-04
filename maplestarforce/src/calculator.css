@@ -2388,12 +2388,27 @@
   overflow-wrap: anywhere;
 }
 
+.page--calculator .stat-combination__summary {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .page--calculator .stat-combination__total {
   justify-self: end;
+  min-width: 0;
   color: var(--text-gold, #d8c477);
   font-size: 0.68rem;
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+.page--calculator .stat-combination__odds {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .page--calculator .stat-combinations__count,

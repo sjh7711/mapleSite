@@ -14,6 +14,7 @@ import {
   isBossPotentialTarget,
   getAvailablePotentialResetMethods,
   getAvailablePotentialTargetTypes,
+  getPotentialCombinationProbabilities,
   getPotentialRankUpInfo,
   getPotentialResetCost,
   getPotentialResetMethod,
@@ -1603,6 +1604,11 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       setNumber,
       result,
       fixedFirstOption: primeOptions.fixedFirstOption,
+      combinationProbabilities: getPotentialCombinationProbabilities({
+        tables,
+        fixedFirstOption: primeOptions.fixedFirstOption,
+        combinations: result.combinations,
+      }),
       ...(statEquivalent ? {
         formatTotal: ({ score, scores }) => `${formatOptionGrade(score ?? scores[0])}%급`,
         emptyMessage: `현재 확률표에는 ${formatGrade(threshold)}%급 이상이 되는 옵션 조합이 없습니다.`,
