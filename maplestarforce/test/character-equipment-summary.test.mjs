@@ -81,7 +81,7 @@ test("윗잠과 아랫잠의 유효 옵션을 소수 둘째 자리 형식으로 
       "윗잠 공/마 +12%",
       "아랫잠 9.00% 급",
       "아랫잠 공/마 +3%",
-      "추옵 120급",
+      "추옵 주스탯 120급",
     ],
   );
   const magicRows = getCharacterEquipmentDetailRows(
@@ -351,8 +351,10 @@ test("기댓값 상세 행은 잠재 합계를 추옵보다 먼저 두고 합산
     "potential-total",
     "flame",
   ]);
-  assert.equal(rows[2].spec, "39.00% 급");
+  assert.equal(rows[2].label, "잠재 합계");
+  assert.equal(rows[2].spec, "주스탯 39.00% 급");
   assert.match(rows[2].expectation, /15\.00억 메소/);
+  assert.equal(rows[3].spec, "주스탯 120급");
 });
 
 test("잠재 합계는 모자 재사용을 표시하고 장갑 크뎀은 %급에만 합산한다", () => {
@@ -398,8 +400,8 @@ test("잠재 합계는 모자 재사용을 표시하고 장갑 크뎀은 %급에
     },
   );
 
-  assert.equal(hat[2].spec, "재사용 +3초 · 33.18% 급");
-  assert.equal(glove[2].spec, "45.00% 급");
+  assert.equal(hat[2].spec, "재사용 +3초 · 주스탯 33.18% 급");
+  assert.equal(glove[2].spec, "주스탯 45.00% 급");
 });
 
 test("장갑 크뎀과 모자 재사용은 일반 %급보다 먼저 표시한다", () => {
@@ -467,9 +469,53 @@ test("무기류 상세는 공격 옵션을 +로 묶고 일반 %급을 마지막�
         value: "공18% + 보공40% + 뎀9% + 크뎀8% + 30.90% 급",
       },
       { key: "lower", label: "아랫잠", value: "공3% + 9.00% 급" },
-      { key: "flame", label: "추옵", value: "1추 12.35% 급" },
+      { key: "flame", label: "추옵", value: "1추 뎀 12.35% 급" },
     ],
   );
+});
+
+test("무기·보조무기·엠블렘의 잠재 합계값 앞에 공마 기준을 표시한다", () => {
+  const item = {
+    itemLevel: 200,
+    potentialSummary: { attackMagicPercent: 18, bossDamagePercent: 40 },
+    additionalPotentialSummary: { attackMagicPercent: 21, statEquivalentPercent: 6.79 },
+    weaponFlameTier: 1,
+    weaponAddOptionPercent: 12,
+    tooltip: {
+      potentialLines: ["공격력 +9%", "공격력 +9%", "보스 몬스터 공격 시 데미지 +40%"],
+      additionalPotentialLines: ["공격력 +12%", "공격력 +9%", "STR +6%"],
+    },
+  };
+  const expectations = {
+    upper: { status: "calculated", expectedMeso: 17_552_000_000, targetEquivalentPercent: 31.184 },
+    lower: { status: "calculated", expectedMeso: 90_746_000_000, targetEquivalentPercent: 22.812 },
+    flame: { status: "calculated", expectedMeso: 12_856_000_000 },
+  };
+  const profile = {
+    mainStat: "STR",
+    subStat: "DEX",
+    attackType: "attack",
+    character: { level: 290 },
+    statEquivalence: {
+      flatMainStatToPercent: 0.01,
+      attackToMainStat: 3,
+      allStatPercentToMainPercent: 1.1,
+      criticalDamageToMainPercent: 3.2,
+      attackPercentToMainPercent: 3,
+      bossDamageToMainPercent: 0.25,
+      currentIgnoreDefense: 0.96,
+      oneMainPercentRelative: 0.01,
+    },
+  };
+  for (const part of ["무기", "보조무기", "엠블렘"]) {
+    const rows = getCharacterEquipmentDetailRows({ ...item, part }, expectations, profile);
+    assert.match(rows[0].spec, /^공\/마 \d+(?:\.\d+)?% 급 = 공18% \+ 보공40%$/u);
+    assert.match(rows[1].spec, /^공\/마 \d+(?:\.\d+)?% 급 = 공21% \+ 6\.79% 급$/u);
+    assert.equal(rows[2].label, "잠재 합계");
+    assert.equal(rows[2].spec, "공/마 54.00% 급");
+    assert.equal(rows[2].expectation, "메소 재설정 기댓값 1082.98억 메소");
+    if (part === "무기") assert.equal(rows[3].spec, "1추 뎀 12.00% 급");
+  }
 });
 
 test("무기류 아이콘 요약은 모든 유효 옵션을 +로 묶는다", () => {
