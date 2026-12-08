@@ -1603,6 +1603,19 @@ function renderEquipmentTooltip(tooltip, item, lineGrades = null) {
 }
 
 let equipmentTooltipSequence = 0;
+let restoreEquipmentScrollAnchorFrame = 0;
+
+function suppressEquipmentScrollAnchoring() {
+  const root = document.documentElement;
+  root.setAttribute("data-equipment-tooltip-layout", "");
+  cancelAnimationFrame(restoreEquipmentScrollAnchorFrame);
+  // 툴팁 아래 여백이 적용된 프레임이 지나면 브라우저 스크롤 보정을 복원한다.
+  restoreEquipmentScrollAnchorFrame = requestAnimationFrame(() => {
+    restoreEquipmentScrollAnchorFrame = requestAnimationFrame(() => {
+      root.removeAttribute("data-equipment-tooltip-layout");
+    });
+  });
+}
 
 export function getEquipmentTooltipPlacement({
   anchor,
@@ -1692,6 +1705,7 @@ function createEquipmentTooltipController(grid, board, inlineReference) {
       hide();
       return;
     }
+    suppressEquipmentScrollAnchoring();
     const anchor = activeSlot.getBoundingClientRect();
     const equipment = grid.getBoundingClientRect();
     const protectedArea = inlineReference.getBoundingClientRect();
@@ -1753,6 +1767,7 @@ function createEquipmentTooltipController(grid, board, inlineReference) {
     activeSlot = slot;
     window.addEventListener("resize", position, { passive: true });
     const revision = ++renderRevision;
+    suppressEquipmentScrollAnchoring();
     draw(item);
     tooltip.hidden = false;
     position();
@@ -1775,6 +1790,7 @@ function createEquipmentTooltipController(grid, board, inlineReference) {
   };
   const hide = (slot) => {
     if (slot && activeSlot !== slot) return;
+    if (!tooltip.hidden) suppressEquipmentScrollAnchoring();
     document.removeEventListener("click", dismissOutside, true);
     window.removeEventListener("resize", position);
     renderRevision += 1;

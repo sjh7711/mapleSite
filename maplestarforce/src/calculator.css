@@ -3637,6 +3637,10 @@
   font-display: swap;
 }
 
+html[data-equipment-tooltip-layout] {
+  overflow-anchor: none;
+}
+
 .page--calculator .profile-equipment-tooltip {
   position: absolute;
   z-index: 2200;
