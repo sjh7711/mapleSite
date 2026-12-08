@@ -1030,6 +1030,7 @@ test("장비 툴팁의 2·3번째 잠재 점은 공식 옵션 풀의 실제 줄 
     {
       potential: ["레전드리", "레전드리", "유니크"],
       additionalPotential: ["에픽", "에픽", "레어"],
+      soulPotential: [],
     },
   );
   assert.deepEqual(calls, [
@@ -1449,15 +1450,50 @@ test("특수 스킬 반지 한 칸은 대각선으로 나뉜 두 독립 버튼�
   );
 });
 
-test('무기 소울 툴팁에 증폭 등급·세 줄·상시 공격력을 표시한다', () => {
-  const model = getCharacterEquipmentTooltipModel({
-    name: '테스트 무기', tooltip: {
-      soulName: '위대한 루시드의 소울 적용', soulOption: '공격력 +3%',
-      soulActive: true, soulAttack: 20, soulMagic: 0,
-      soulPotentialGrade: '레전드리', soulAmplification: 2,
-      soulPotentialLines: ['공격력 +4%', '공격력 +3%', '공격력 +3%'],
+test("무기 소울 툴팁에서 기본 효과와 등급이 있는 증폭 옵션을 나눠 표시한다", async () => {
+  const item = {
+    name: "테스트 무기",
+    tooltip: {
+      soulName: "위대한 루시드의 소울 적용 ",
+      soulOption: "공격력 +3%",
+      soulActive: true,
+      soulAttack: 20,
+      soulMagic: 0,
+      soulPotentialGrade: "레전드리",
+      soulAmplification: 4,
+      soulPotentialLines: ["공격력 +8%", "공격력 +6%", "공격력 +6%"],
     },
+  };
+  const lineGrades = await resolveCharacterEquipmentPotentialLineGrades(item);
+  const model = getCharacterEquipmentTooltipModel(item, lineGrades);
+  assert.deepEqual(model.soul, ["위대한 루시드의 소울", "공격력 +3%", "공격력 +20"]);
+  assert.deepEqual(model.soulPotential, {
+    stage: 4,
+    grade: "레전드리",
+    lines: ["공격력 +8%", "공격력 +6%", "공격력 +6%"],
+    lineGrades: ["레전드리", "유니크", "유니크"],
   });
-  assert.deepEqual(model.soul, ['위대한 루시드의 소울 적용', '공격력 +3%', '공격력 +20',
-    '소울 증폭 2단계 · 레전드리', '공격력 +4%', '공격력 +3%', '공격력 +3%']);
+  assert.deepEqual(getCharacterEquipmentTooltipModel({
+    tooltip: { soulAmplification: 4, soulPotentialGrade: "레전드리" },
+  }).soulPotential, {
+    stage: 4,
+    grade: "레전드리",
+    lines: [],
+    lineGrades: [],
+  });
+});
+
+test("레어 소울 증폭은 세 줄 모두 레어 색상으로 표시한다", async () => {
+  const item = {
+    tooltip: {
+      soulPotentialGrade: "레어",
+      soulAmplification: 1,
+      soulPotentialLines: ["이동속도 +1", "점프력 +1", "STR +1"],
+    },
+  };
+  const grades = ["레어", "레어", "레어"];
+  const resolved = await resolveCharacterEquipmentPotentialLineGrades(item);
+  assert.deepEqual(resolved.soulPotential, grades);
+  assert.deepEqual(getCharacterEquipmentTooltipModel(item).soulPotential.lineGrades, grades);
+  assert.deepEqual(getCharacterEquipmentTooltipModel(item, resolved).soulPotential.lineGrades, grades);
 });
