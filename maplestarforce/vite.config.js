@@ -72,15 +72,12 @@ function sharedSiteFooter() {
     name: "shared-site-footer",
     transformIndexHtml: {
       order: "pre",
-      async handler(html, context) {
+      async handler(html) {
         if (!html.includes("<!-- site-footer -->")) return html;
         const footer = await readFile(
           resolve(__dirname, "partials/site-footer.html"), "utf8",
         );
-        const copyButton = context.filename === resolve(__dirname, "index.html")
-          ? ' <button id="contact-copy" class="page__copy" type="button" aria-label="문의 이메일 주소 복사">복사</button>'
-          : "";
-        return html.replace("<!-- site-footer -->", footer.replace("<!-- contact-copy -->", copyButton));
+        return html.replace("<!-- site-footer -->", () => footer);
       },
     },
   };
