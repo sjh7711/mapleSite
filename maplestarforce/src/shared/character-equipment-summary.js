@@ -533,7 +533,38 @@ async function resolvePotentialLineGradesForKind(
   }
 }
 
-/** 공식 확률표의 같은 등급 풀과 대조해 2·3번째 줄의 실제 등급을 구한다. */
+async function resolveSoulPotentialLineGrades(item) {
+  const raw = item?.tooltip;
+  const lines = tooltipStrings(raw?.soulPotentialLines);
+  const gradeLabel = typeof raw?.soulPotentialGrade === "string"
+    ? raw.soulPotentialGrade.trim() : null;
+  if (gradeLabel === "레어") return lines.map(() => gradeLabel);
+  const grade = POTENTIAL_GRADE_KEYS[gradeLabel];
+  const stage = tooltipPositiveInteger(raw?.soulAmplification);
+  if (!lines.length || !grade || stage === null || stage > 4) return [];
+
+  try {
+    const { getSoulPotentialTables } = await import("maple-core/soul");
+    const tables = getSoulPotentialTables({ grade, stage });
+    const optionNames = tables.map((table) =>
+      table.map(({ name }) => normalizedPotentialLineName(name))
+    );
+    const sameGrade = new Set(optionNames[0]);
+    const lowerGrade = lowerPotentialGradeLabel(gradeLabel);
+    return lines.map((line, index) => {
+      const name = normalizedPotentialLineName(line);
+      // 같은 이름이 두 등급에 붙을 수 있는 옵션은 색으로 등급을 단정하지 않는다.
+      if (optionNames[index]?.filter((option) => option === name).length !== 1) {
+        return null;
+      }
+      return sameGrade.has(name) ? gradeLabel : lowerGrade;
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** 공식 확률표의 같은 등급 풀과 대조해 각 옵션의 등급을 구한다. */
 export function resolveCharacterEquipmentPotentialLineGrades(
   item,
   { loadTables = loadPotentialTables } = {},
@@ -546,9 +577,11 @@ export function resolveCharacterEquipmentPotentialLineGrades(
   const promise = Promise.all([
     resolvePotentialLineGradesForKind(item, "potential", loadTables),
     resolvePotentialLineGradesForKind(item, "additionalPotential", loadTables),
-  ]).then(([potential, additionalPotential]) => ({
+    resolveSoulPotentialLineGrades(item),
+  ]).then(([potential, additionalPotential, soulPotential]) => ({
     potential,
     additionalPotential,
+    soulPotential,
   }));
   if (useCache) tooltipLineGradeCache.set(item, promise);
   return promise;
@@ -1211,6 +1244,10 @@ export function getCharacterEquipmentTooltipModel(item, lineGrades = null) {
     : null;
   const rawUpper = tooltipStrings(raw.potentialLines);
   const rawLower = tooltipStrings(raw.additionalPotentialLines);
+  const soulPotentialLines = tooltipStrings(raw.soulPotentialLines);
+  const soulStage = tooltipPositiveInteger(raw.soulAmplification);
+  const soulGrade = typeof raw.soulPotentialGrade === "string"
+    ? raw.soulPotentialGrade.trim() : null;
   const sourceOptions = tooltipOptionRows(raw.options);
   const options = visibleTooltipOptionRows(sourceOptions);
   const itemLevel = tooltipInteger(item?.itemLevel);
@@ -1283,18 +1320,21 @@ export function getCharacterEquipmentTooltipModel(item, lineGrades = null) {
     exceptional: tooltipExceptionalModel(raw, sourceOptions),
     scroll,
     soul: [
-      raw.soulName,
+      typeof raw.soulName === "string" ? raw.soulName.replace(/\s+적용\s*$/u, "") : null,
       raw.soulActive === false ? "소울 비활성" : null,
       raw.soulOption,
       Number(raw.soulAttack) > 0 ? `공격력 +${raw.soulAttack}` : null,
       Number(raw.soulMagic) > 0 ? `마력 +${raw.soulMagic}` : null,
-      Number(raw.soulAmplification) > 0
-        ? `소울 증폭 ${raw.soulAmplification}단계${raw.soulPotentialGrade ? ` · ${raw.soulPotentialGrade}` : ""}`
-        : null,
-      ...(Array.isArray(raw.soulPotentialLines) ? raw.soulPotentialLines : []),
     ]
       .filter((value) => typeof value === "string" && value.trim())
       .map((value) => value.trim()),
+    soulPotential: soulStage !== null || soulPotentialLines.length ? {
+      stage: soulStage,
+      grade: soulGrade,
+      lines: soulPotentialLines,
+      lineGrades: lineGrades?.soulPotential ??
+        (soulGrade === "레어" ? soulPotentialLines.map(() => soulGrade) : []),
+    } : null,
   };
 }
 
@@ -1381,18 +1421,19 @@ function tooltipOptionRow(option) {
   return row;
 }
 
-function tooltipOptionSection(title, data, kind) {
-  if (!data.lines.length) return null;
+function tooltipOptionSection(title, data, kind, { showEmpty = false } = {}) {
+  if (!data.lines.length && !showEmpty) return null;
   const section = element("section", "profile-equipment-tooltip__section");
   section.dataset.kind = kind;
   const heading = element("strong", "profile-equipment-tooltip__section-title");
   if (data.grade) {
     heading.dataset.grade = data.grade;
-    const badge = element(
+    const badge = element("span", "profile-equipment-tooltip__grade-badge");
+    badge.append(element(
       "span",
-      "profile-equipment-tooltip__grade-badge",
+      "profile-equipment-tooltip__grade-letter",
       POTENTIAL_GRADE_BADGES[data.grade] ?? data.grade.slice(0, 1),
-    );
+    ));
     badge.dataset.grade = data.grade;
     badge.setAttribute("aria-hidden", "true");
     heading.append(badge);
@@ -1400,14 +1441,17 @@ function tooltipOptionSection(title, data, kind) {
   heading.append(document.createTextNode(
     `${title}${data.grade ? `: ${data.grade}` : ""}`,
   ));
-  const list = element("ul", "profile-equipment-tooltip__lines");
-  list.append(...data.lines.map((line, index) => {
-    const entry = element("li", "", line);
-    const lineGrade = data.lineGrades?.[index];
-    if (lineGrade) entry.dataset.grade = lineGrade;
-    return entry;
-  }));
-  section.append(heading, list);
+  section.append(heading);
+  if (data.lines.length) {
+    const list = element("ul", "profile-equipment-tooltip__lines");
+    list.append(...data.lines.map((line, index) => {
+      const entry = element("li", "", line);
+      const lineGrade = data.lineGrades?.[index];
+      if (lineGrade) entry.dataset.grade = lineGrade;
+      return entry;
+    }));
+    section.append(list);
+  }
   return section;
 }
 
@@ -1598,6 +1642,16 @@ function renderEquipmentTooltip(tooltip, item, lineGrades = null) {
       ...model.soul.map((line) => element("p", "", line)),
     );
     body.append(section);
+  }
+  if (model.soulPotential) {
+    const { stage } = model.soulPotential;
+    const title = stage === null ? "소울 증폭" : `소울 증폭 ${stage}단계`;
+    body.append(tooltipOptionSection(
+      title,
+      model.soulPotential,
+      "soul-potential",
+      { showEmpty: true },
+    ));
   }
   tooltip.replaceChildren(header, overview, body);
 }

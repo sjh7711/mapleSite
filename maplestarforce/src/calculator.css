@@ -4054,6 +4054,10 @@ html[data-equipment-tooltip-layout] {
   line-height: 1;
 }
 
+.page--calculator .profile-equipment-tooltip__grade-letter {
+  transform: translateY(1px);
+}
+
 .page--calculator .profile-equipment-tooltip__grade-badge[data-grade="레어"] {
   background: #72aaff;
 }
