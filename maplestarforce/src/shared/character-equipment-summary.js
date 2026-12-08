@@ -267,20 +267,20 @@ function displayedPotentialStat(stat, summary, profile) {
     : stat;
 }
 
-function detailedStatEquivalent(stat, summary, profile, label) {
+function detailedStatEquivalent(stat, summary, profile) {
   if (stat === null) return null;
   const statType = potentialStatType(summary, profile);
   if (statType === "hp") {
-    return `${label} HP +${percent(stat)}%`;
+    return `HP +${percent(stat)}%`;
   }
   if (statType === "xenon-all-stat") {
-    return `${label} 올스탯 ${displayedPotentialStat(
+    return `올스탯 ${displayedPotentialStat(
       stat,
       summary,
       profile,
     ).toFixed(2)}% 급`;
   }
-  return `${label} ${stat.toFixed(2)}% 급`;
+  return `${stat.toFixed(2)}% 급`;
 }
 
 function equipmentPotentialBossGrade(item, kind, profile) {
@@ -302,9 +302,7 @@ function equipmentPotentialBossGrade(item, kind, profile) {
 }
 
 function potentialDetails(item, kind, profile = null) {
-  const label = kind === "upper" ? "윗잠" : "아랫잠";
   const summary = potentialSummaryOf(item, kind);
-  const details = [];
   const stat = metricValue(summary?.statEquivalentPercent);
   const boss = metricValue(summary?.bossDamagePercent);
   const damage = metricValue(summary?.damagePercent);
@@ -318,46 +316,42 @@ function potentialDetails(item, kind, profile = null) {
     : profile?.attackType === "attack"
       ? "공"
       : "공/마";
-  const statDetail = detailedStatEquivalent(stat, summary, profile, label);
+  const statDetail = detailedStatEquivalent(stat, summary, profile);
   const offensiveDetails = [
-    attack !== null ? `${label} ${attackLabel}${percent(attack)}%` : null,
-    boss !== null ? `${label} 보공${percent(boss)}%` : null,
+    attack !== null ? `${attackLabel}${percent(attack)}%` : null,
+    boss !== null ? `보공${percent(boss)}%` : null,
     ignoreDefense !== null
-      ? `${label} 방무${percent(ignoreDefense)}%`
+      ? `방무${percent(ignoreDefense)}%`
       : null,
-    damage !== null ? `${label} 뎀${percent(damage)}%` : null,
-  ].filter(Boolean);
+    damage !== null ? `뎀${percent(damage)}%` : null,
+  ];
   const standardDetails = [
-    boss !== null ? `${label} 보공 +${percent(boss)}%` : null,
-    damage !== null ? `${label} 데미지 +${percent(damage)}%` : null,
-    attack !== null ? `${label} 공/마 +${percent(attack)}%` : null,
+    boss !== null ? `보공 +${percent(boss)}%` : null,
+    damage !== null ? `데미지 +${percent(damage)}%` : null,
+    attack !== null ? `공/마 +${percent(attack)}%` : null,
     ignoreDefense !== null
-      ? `${label} 방무 +${percent(ignoreDefense)}%`
+      ? `방무 +${percent(ignoreDefense)}%`
       : null,
-  ].filter(Boolean);
+  ];
   const specialDetails = [
     criticalDamage !== null
-      ? `${label} 크뎀${compactOffensive ? "" : " +"}${percent(criticalDamage)}%`
+      ? `크뎀${compactOffensive ? "" : " +"}${percent(criticalDamage)}%`
       : null,
     cooldown !== null
-      ? `${label} 재사용${compactOffensive ? "" : " +"}${percent(cooldown)}초`
+      ? `재사용${compactOffensive ? "" : " +"}${percent(cooldown)}초`
       : null,
-  ].filter(Boolean);
-  if (compactOffensive) {
-    details.push(...offensiveDetails);
-    details.push(...specialDetails);
-    if (statDetail) details.push(statDetail);
-  } else {
-    details.push(...specialDetails);
-    if (statDetail) details.push(statDetail);
-    details.push(...standardDetails);
-  }
+  ];
+  const options = compactOffensive
+    ? [...offensiveDetails, ...specialDetails, statDetail]
+    : [...specialDetails, statDetail, ...standardDetails];
   const bossGrade = equipmentPotentialBossGrade(item, kind, profile);
-  if (bossGrade) {
-    const grade = formatPotentialTargetSummary({ ...bossGrade, value: percent(bossGrade.value) });
-    details.unshift(label + " " + grade);
-  }
-  return details;
+  return {
+    options: options.filter(Boolean),
+    equivalentType: bossGrade?.type,
+    equivalent: bossGrade
+      ? formatPotentialTargetSummary({ ...bossGrade, value: percent(bossGrade.value) })
+      : null,
+  };
 }
 
 function isWeaponItem(item) {
@@ -392,12 +386,23 @@ function weaponAddOptionDetail(item) {
   const formattedEquivalent = Number.isFinite(equivalent)
     ? item?.addOptionUnit === "점"
       ? `${percent(equivalent)}점`
-      : `${equivalent.toFixed(2)}% 급`
+      : `뎀 ${equivalent.toFixed(2)}% 급`
     : null;
   if (Number.isInteger(tier) && tier >= 1 && tier <= 5) {
     return `${tier}추${formattedEquivalent ? ` ${formattedEquivalent}` : ""}`;
   }
   return formattedEquivalent;
+}
+
+function equipmentFlameDetail(item, profile) {
+  const weaponDetail = weaponAddOptionDetail(item);
+  if (weaponDetail) return weaponDetail;
+  const addOption = getCharacterEquipmentMetric(item, "flame");
+  if (!addOption || metricValue(addOption.value) === null) return null;
+  const formatted = formattedMetric(addOption);
+  if (isWeaponItem(item) || addOption.unit === "점") return formatted;
+  const basis = profile?.statModel === "xenon" ? "합스탯" : "주스탯";
+  return `${basis} ${formatted}`;
 }
 
 export function getCharacterEquipmentQuickValue(item, kind, profile = null) {
@@ -817,17 +822,12 @@ export async function calculateCharacterEquipmentExpectations(
 }
 
 export function getCharacterEquipmentDetailValues(item, profile = null) {
-  const weaponAddOption = weaponAddOptionDetail(item);
-  const details = [
-    ...potentialDetails(item, "upper", profile),
-    ...potentialDetails(item, "lower", profile),
-  ];
-  const addOption = getCharacterEquipmentMetric(item, "flame");
-  if (weaponAddOption) {
-    details.push(`추옵 ${weaponAddOption}`);
-  } else if (addOption && metricValue(addOption.value) !== null) {
-    details.push(`추옵 ${formattedMetric(addOption)}`);
-  }
+  const flame = equipmentFlameDetail(item, profile);
+  const details = [["upper", "윗잠"], ["lower", "아랫잠"]].flatMap(([kind, label]) => {
+    const { equivalent, options } = potentialDetails(item, kind, profile);
+    return [equivalent, ...options].filter(Boolean).map((value) => `${label} ${value}`);
+  });
+  if (flame) details.push(`추옵 ${flame}`);
   return details;
 }
 
@@ -841,7 +841,7 @@ function expectationText(expectation, label) {
   return "";
 }
 
-function potentialTotalDetails(item, expectations, profile = null) {
+function potentialTotalDetails(item, expectations, profile, hasAttackBreakdown) {
   if (!expectations) return null;
   if (expectations.loading) {
     return {
@@ -864,6 +864,7 @@ function potentialTotalDetails(item, expectations, profile = null) {
   const equivalent = calculatedEquivalent > 0
     ? calculatedEquivalent
     : fallbackEquivalent;
+  const attackBasis = hasAttackBreakdown && calculatedEquivalent > 0;
   const cooldown = ["upper", "lower"].reduce((sum, kind) =>
     sum + (metricValue(potentialSummaryOf(item, kind)?.cooldownSeconds) ?? 0),
   0);
@@ -889,13 +890,15 @@ function potentialTotalDetails(item, expectations, profile = null) {
       summary,
       profile,
     );
-    specParts.push(
-      statType === "hp"
-        ? `HP +${percent(equivalent)}%`
-        : statType === "xenon-all-stat"
-          ? `올스탯 ${displayedEquivalent.toFixed(2)}% 급`
-          : `${equivalent.toFixed(2)}% 급`,
-    );
+    if (attackBasis) {
+      specParts.push(`공/마 ${equivalent.toFixed(2)}% 급`);
+    } else if (statType === "hp") {
+      specParts.push(`HP +${percent(equivalent)}%`);
+    } else if (statType === "xenon-all-stat") {
+      specParts.push(`올스탯 ${displayedEquivalent.toFixed(2)}% 급`);
+    } else {
+      specParts.push(`주스탯 ${equivalent.toFixed(2)}% 급`);
+    }
   }
   const spec = specParts.join(" · ") || "환산값 산출 불가";
   if (applicable.some((value) => value?.status !== "calculated")) {
@@ -916,22 +919,16 @@ export function getCharacterEquipmentDetailRows(
   expectations = null,
   profile = null,
 ) {
-  const valueWithoutLabel = (value, label) =>
-    value.replace(new RegExp(`^${label}\\s*`, "u"), "");
-  const upper = potentialDetails(item, "upper", profile)
-    .map((value) => valueWithoutLabel(value, "윗잠"));
-  const lower = potentialDetails(item, "lower", profile)
-    .map((value) => valueWithoutLabel(value, "아랫잠"));
-  const weaponAddOption = weaponAddOptionDetail(item);
-  const addOption = getCharacterEquipmentMetric(item, "flame");
-  const flame = weaponAddOption ?? (
-    addOption && metricValue(addOption.value) !== null
-      ? formattedMetric(addOption)
-      : null
-  );
-  const separator = isOffensivePotentialItem(item) ? " + " : " · ";
-  const upperValue = upper.join(separator) || "표시할 유효 환산값 없음";
-  const lowerValue = lower.join(separator) || "표시할 유효 환산값 없음";
+  const upper = potentialDetails(item, "upper", profile);
+  const lower = potentialDetails(item, "lower", profile);
+  const flame = equipmentFlameDetail(item, profile);
+  const offensive = isOffensivePotentialItem(item);
+  const potentialSpec = ({ equivalent, options }) => [
+    equivalent,
+    options.join(offensive ? " + " : " · "),
+  ].filter(Boolean).join(offensive ? " = " : " · ");
+  const upperValue = potentialSpec(upper);
+  const lowerValue = potentialSpec(lower);
   const loading = expectations?.loading
     ? { status: "loading" }
     : null;
@@ -944,23 +941,26 @@ export function getCharacterEquipmentDetailRows(
     if (expectations) Object.assign(output, { spec, expectation });
     return output;
   };
-  const total = potentialTotalDetails(item, expectations, profile);
+  const isAttackEquivalent = (detail) => detail.equivalentType === "boss-attack-equivalent";
+  const hasAttackBreakdown = [upper, lower].some(isAttackEquivalent) &&
+    [upper, lower].every((detail) => isAttackEquivalent(detail) || !detail.options.length);
+  const total = potentialTotalDetails(item, expectations, profile, hasAttackBreakdown);
   return [
     row(
       "upper",
       "윗잠",
-      upperValue,
+      upperValue || "표시할 유효 환산값 없음",
       expectationText(
-        expectations?.upper ?? (upper.length ? loading : null),
+        expectations?.upper ?? (upperValue ? loading : null),
         "메소 재설정 기댓값",
       ),
     ),
     row(
       "lower",
       "아랫잠",
-      lowerValue,
+      lowerValue || "표시할 유효 환산값 없음",
       expectationText(
-        expectations?.lower ?? (lower.length ? loading : null),
+        expectations?.lower ?? (lowerValue ? loading : null),
         "메소 재설정 기댓값",
       ),
     ),
