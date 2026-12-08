@@ -69,8 +69,6 @@ const elements = {
   totalBenefits: document.querySelector("#total-benefits"),
   totalEquipmentCount: document.querySelector("#total-equipment-count"),
   totalVariance: document.querySelector("#total-variance"),
-  contactMail: document.querySelector("#contact-mail"),
-  contactCopy: document.querySelector("#contact-copy"),
   menu: document.querySelector("#menu"),
   backdrop: document.querySelector("#drawer-backdrop"),
   pickerClose: document.querySelector("#picker-close"),
@@ -2211,37 +2209,6 @@ MOBILE.addEventListener("change", () => {
 });
 setDrawer(false);
 enableDrawerDrag();
-
-/** 주소를 누르면 메일이 열리고, 이 버튼은 복사만 한다. */
-elements.contactCopy.addEventListener("click", async () => {
-  const mail = elements.contactMail.textContent.trim();
-  try {
-    await navigator.clipboard.writeText(mail);
-  } catch {
-    // 클립보드를 막아 둔 브라우저에서는 예전 방식으로 한 번 더 시도한다.
-    const helper = document.createElement("textarea");
-    helper.value = mail;
-    helper.setAttribute("readonly", "");
-    helper.style.position = "fixed";
-    helper.style.opacity = "0";
-    document.body.append(helper);
-    helper.select();
-    try {
-      document.execCommand("copy");
-    } catch {
-      elements.contactCopy.textContent = "실패";
-    }
-    helper.remove();
-  }
-  if (elements.contactCopy.textContent !== "실패") {
-    elements.contactCopy.textContent = "복사됨";
-  }
-  elements.contactCopy.dataset.copied = "true";
-  setTimeout(() => {
-    elements.contactCopy.textContent = "복사";
-    delete elements.contactCopy.dataset.copied;
-  }, 1500);
-});
 
 elements.totalVariance.addEventListener("click", () => openVariance(null, elements.totalVariance));
 renderToolNav(document.querySelector("#toolnav"), "starforce");

@@ -2721,30 +2721,6 @@ input,
   text-decoration: underline;
 }
 
-/* 주소 옆의 복사 버튼. */
-.page__copy {
-  padding: 0 5px;
-  line-height: 16px;
-  background: none;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  font: inherit;
-  font-size: 0.6875rem;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.page__copy:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.page__copy[data-copied] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 /* ── 폭이 좁을 때의 장비 줄 배치 ────────────────────────────────
    한 줄에 이름·스페어값·시작·목표·✕ 를 모두 담으려면 약 630px이 필요하다.
    그보다 좁으면 ✕ 를 오른쪽 위에 띄우고 시작·목표를 아랫줄로 내린다. */
@@ -3860,8 +3836,10 @@ button.character-equipment__slot:focus-visible {
 }
 .site-footer__privacy-feedback:not(:empty) { margin: 2px 0 8px; }
 .site-footer__privacy-feedback[hidden] { display: none; }
-.site-footer a:hover { color: var(--accent); }
+.site-footer a:hover,
+.site-footer__email-copy:hover { color: var(--accent); }
 .site-footer a:focus-visible,
+.site-footer__email-copy:focus-visible,
 .site-footer__privacy-button:focus-visible,
 .info-content a:focus-visible,
 .info-nav a:focus-visible,
@@ -3870,8 +3848,40 @@ button.character-equipment__slot:focus-visible {
   outline-offset: 4px;
   border-radius: 2px;
 }
-.site-footer__contact .page__copy {
-  margin-left: 8px;
-  min-height: 32px;
-  padding: 2px 10px;
+.site-footer__email {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+.site-footer__email-copy {
+  max-width: 100%;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.site-footer__email-status {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.site-footer__email-status:empty {
+  opacity: 0;
 }
