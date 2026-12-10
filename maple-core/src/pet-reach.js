@@ -89,10 +89,16 @@ export function calculatePetMeanCostChance(options = {}, { trials = 200_000, see
   const auctionBundle = options.wonderBerryAuctionBundleMesoPrice ?? 0;
   const blackPrice = options.wonderBlackMesoPrice ?? 0;
   const fee = options.auctionFeeRate ?? 0.05;
-  const tradeable = bundled ? procurement !== "maple-point-bundle" : result.recovery.tradeableResults;
+  const directPurchaseBase = bundled && result.bundlePurchase.policy.directPurchaseBase === true;
+  const directPurchaseMaterial = bundled && result.bundlePurchase.policy.directPurchaseMaterial === true;
+  const firstBerryBlacks = directPurchaseBase || directPurchaseMaterial ? 1 : 2;
+  const secondBerryBlacks = directPurchaseMaterial ? 0 : 1;
+  const tradeable = bundled
+    ? result.bundlePurchase.procurement.tradeability.synthesisResultTradable
+    : result.recovery.tradeableResults;
   const dreamRecovery = tradeable ? Math.max(payback, (options.lunaDreamAuctionMesoPrice ?? 0) * (1 - fee)) : payback;
   const keyRecovery = tradeable ? (options.lunaKeyAuctionMesoPrice ?? 0) * (1 - fee) : 0;
-  const remainingBlackRecovery = tradeable ? Math.max(payback, blackPrice * (1 - fee)) : 0;
+  const remainingBlackRecovery = (tradeable || directPurchaseBase) ? Math.max(payback, blackPrice * (1 - fee)) : 0;
   const hybrid = bundled && procurement === "hybrid-bundle";
   let below = 0, sum = 0, squareSum = 0;
   for (let trial = 0; trial < trials; trial++) {
@@ -101,9 +107,10 @@ export function calculatePetMeanCostChance(options = {}, { trials = 200_000, see
     while (petites < result.targetCount) {
       if (++operations > 1_000_000) throw new RangeError("시세 조건의 계산 한도를 초과했습니다.");
       if (bundled) {
+        const requiredBerryBlacks = pending ? secondBerryBlacks : firstBerryBlacks;
         const needsPurchase = hybrid
           ? pending ? blacks < 1 : tradeableBlacks < 1 || blacks < 1
-          : blacks < (pending ? 1 : 2);
+          : blacks < requiredBerryBlacks;
         if (needsPurchase) {
           const buyAuction = hybrid ? !pending && tradeableBlacks < 1 : procurement === "auction-bundle";
           cost += buyAuction ? auctionBundle : bundlePrice * rate;
@@ -116,7 +123,8 @@ export function calculatePetMeanCostChance(options = {}, { trials = 200_000, see
           continue;
         }
         if (hybrid) { blacks--; if (!pending) tradeableBlacks--; }
-        else blacks -= pending ? 1 : 2;
+        else blacks -= requiredBerryBlacks;
+        if (directPurchaseMaterial || (directPurchaseBase && !pending)) cost += blackPrice;
       } else {
         // The non-bundle route model buys individual auction materials. Its
         // mixed route pulls one base black per first synthesis, at unit price.

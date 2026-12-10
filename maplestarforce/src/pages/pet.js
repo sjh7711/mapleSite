@@ -3,6 +3,7 @@ import { calculatorStorage, registerResultShare } from "../shared/result-share-s
 import {
   PET_PROBABILITIES,
   calculatePetExpectation,
+  getPetiteRouteProbability,
 } from "maple-core/pet";
 import { renderToolNav } from "../shared/shell.js";
 import { chip, field, numberInput } from "../shared/ui.js";
@@ -286,109 +287,21 @@ function formatTargetChance(value) {
   });
 }
 
-function petReachChanceControl(
-  result,
-  {
-    recoveryEntered,
-    meanEstimate,
-    getProjection = (chancePercent) =>
-      calculatePetTargetChanceProjection(result, chancePercent),
-    onViewChange = () => {},
-  },
-) {
-  const progressMetric = metric("목표 확률 도달", "-", "실제 누적 확률 -");
-  const costMetric = metric("준비 비용", "-");
-  const metrics = metricGrid(progressMetric, costMetric);
-  metrics.classList.add("reach-control__metrics");
-  const progressLabel = progressMetric.querySelector("span");
-  const progressValue = progressMetric.querySelector("strong");
-  const progressHint = progressMetric.querySelector("small");
-  const costLabel = costMetric.querySelector("span");
-  const costValue = costMetric.querySelector("strong");
+function formatFinalSynthesisLimit(count) {
+  return `최종합성 ${count.toLocaleString("ko-KR")}회 이내`;
+}
+
+function petReachChanceControl(result, meanEstimate) {
   let viewFrame = 0;
   let calculationTimer = 0;
-  let controlNode = null;
-  const refreshView = () => {
+
+  const flushPendingCalculation = (control) => {
+    clearTimeout(calculationTimer);
     if (viewFrame) cancelAnimationFrame(viewFrame);
     viewFrame = requestAnimationFrame(() => {
       viewFrame = 0;
-      onViewChange();
+      if (control.isConnected) refreshResultContent();
     });
-  };
-
-  const updateReadout = (chancePercent) => {
-    if (state.resultMode !== "chance") {
-      progressLabel.textContent = "현재 계산 기준";
-      progressValue.textContent = "평균 기댓값";
-      progressHint.textContent = !meanEstimate ? "평균 비용 이내 성공 확률 계산 중…"
-        : meanEstimate.error ? "평균 비용 기준 확률을 계산하지 못했습니다."
-        : meanEstimate.method === "simulation" ? "평균 비용 이내 성공 확률 · 20만 회 시뮬레이션 추정"
-        : "평균 비용 이내 성공 확률 · 페이백·회수액 반영";
-      return null;
-    }
-    const projection = getProjection(chancePercent);
-    const chanceLabel = `${formatTargetChance(chancePercent)}% 당첨선`;
-    if (!projection) {
-      paintPending(chancePercent);
-      return null;
-    }
-    if (projection.mode === "bundles") {
-      const completionBundles =
-        projection.completionBundles ??
-        projection.purchaseBundles ??
-        projection.bundles;
-      progressLabel.textContent = chanceLabel;
-      progressValue.textContent = `${completionBundles.toLocaleString("ko-KR")}묶음 이내`;
-      progressHint.textContent = `전체의 ${formatProbability(projection.actualChance)}가 이 시점까지 획득`;
-      costLabel.textContent = `${completionBundles.toLocaleString("ko-KR")}묶음 구매 준비`;
-      const preparationMeso =
-        projection.preparation.berryProcurementMesoEquivalent ??
-        projection.preparation.berryMesoEquivalent;
-      costValue.textContent = formatResultCost(preparationMeso);
-      return projection;
-    }
-
-    const targetMeso = recoveryEntered
-      ? projection.costs.netMesoEquivalent
-      : projection.costs.grossMesoEquivalent;
-    progressLabel.textContent = chanceLabel;
-    progressValue.textContent = `${projection.routes.toLocaleString("ko-KR")}경로 이내`;
-    progressHint.textContent = `전체의 ${formatProbability(projection.actualChance)}가 이 시점까지 획득`;
-    costLabel.textContent = `${projection.routes.toLocaleString("ko-KR")}경로분 예상 준비 비용`;
-    costValue.textContent = formatResultCost(targetMeso);
-    return projection;
-  };
-
-  const paintPending = (chancePercent) => {
-    const bundleMode = result.bundlePurchase?.applicable === true;
-    const chanceLabel = `${formatTargetChance(chancePercent)}% 당첨선`;
-    progressLabel.textContent = chanceLabel;
-    progressValue.textContent = "계산 중…";
-    progressHint.textContent = bundleMode
-      ? "11개 묶음 전량 개봉 CDF 계산"
-      : "목표 경로 수 계산";
-    costLabel.textContent = "준비 비용";
-    costValue.textContent = "계산 중…";
-  };
-
-  const flushPendingCalculation = () => {
-    if (calculationTimer) {
-      clearTimeout(calculationTimer);
-      calculationTimer = 0;
-    }
-    updateReadout(state.targetChancePercent);
-    refreshView();
-  };
-
-  const scheduleCalculation = (chancePercent) => {
-    if (calculationTimer) clearTimeout(calculationTimer);
-    paintPending(chancePercent);
-    calculationTimer = setTimeout(() => {
-      calculationTimer = 0;
-      if (!controlNode?.isConnected) return;
-      updateReadout(chancePercent);
-      refreshView();
-    }, TARGET_CHANCE_DEBOUNCE_MS);
   };
 
   return createReachChanceControl({
@@ -404,20 +317,23 @@ function petReachChanceControl(
     averageValue: meanEstimate?.chance == null ? null : meanEstimate.chance * 100,
     averagePlaceholder: meanEstimate?.error ? "—" : "계산 중",
     resetTitle: "장기 평균 기댓값으로 돌아갑니다.",
-    comparison: metrics,
     normalize: (value, fallback) => normalizePetTargetChance(value, fallback),
     onChange: (value, { average, phase, control }) => {
-      controlNode = control;
       if (value !== null) state.targetChancePercent = value;
       state.resultMode = average ? "average" : "chance";
-      costMetric.hidden = average;
-      metrics.classList.toggle("reach-control__metrics--single", average);
-      if (phase === "initial") updateReadout(value);
-      else if (phase === "input") scheduleCalculation(value);
-      else flushPendingCalculation();
+      if (phase === "initial") return;
+      if (phase === "input") {
+        clearTimeout(calculationTimer);
+        calculationTimer = setTimeout(
+          () => flushPendingCalculation(control),
+          TARGET_CHANCE_DEBOUNCE_MS,
+        );
+      } else {
+        flushPendingCalculation(control);
+      }
     },
-    onCommit: (_value, { source }) => {
-      if (source === "range") flushPendingCalculation();
+    onCommit: (_value, { source, control }) => {
+      if (source === "range") flushPendingCalculation(control);
       save();
     },
   });
@@ -425,262 +341,6 @@ function petReachChanceControl(
 
 function requiresTradeableOutput() {
   return state.outputTradeability === "tradeable";
-}
-
-function procurementSourceLabel(
-  source,
-  bundleSize = 11,
-  cashTradeableBundleSelected = false,
-) {
-  if (source === "auction-bundle") {
-    return cashTradeableBundleSelected
-      ? `캐시 ${bundleSize}개 묶음`
-      : `경매장 ${bundleSize}개 묶음`;
-  }
-  if (source === "hybrid-bundle") return "하이브리드";
-  if (source === "none") return "원더베리 미사용";
-  return `메포 ${bundleSize}개 묶음`;
-}
-
-function procurementSnapshot(procurement) {
-  if (!procurement) return null;
-  const fixedPlan = procurement.plan ?? null;
-  const bundleSize = Number(
-    procurement.purchaseUnitSize ??
-      procurement.maplePointBundleSize ??
-      procurement.procurement?.wonderBerryBundleSize ??
-      procurement.wonderBerryBundleSize ??
-      WONDER_BERRY_BUNDLE_SIZE,
-  );
-  return {
-    source: procurement.selectedProcurement,
-    bundleSize,
-    maplePointBundles: Number(
-      fixedPlan?.maplePointBundles ??
-        procurement.expectedMaplePointBundles ??
-        0,
-    ),
-    auctionBundles: Number(
-      fixedPlan?.auctionBundles ??
-        procurement.expectedAuctionBundles ??
-        0,
-    ),
-    totalBundles: Number(
-      fixedPlan?.purchasedBundles ??
-        procurement.expectedPurchaseUnits ??
-        0,
-    ),
-    openedWonderBerries: Number(
-      procurement.requiredWonderBerries ??
-        procurement.expectedOpenedWonderBerries ??
-        0,
-    ),
-    suppliedWonderBerries: Number(
-      procurement.suppliedWonderBerries ??
-        fixedPlan?.suppliedWonderBerries ??
-        procurement.expectedOpenedWonderBerries ??
-        0,
-    ),
-    unopenedWonderBerries: Number(
-      procurement.unopenedWonderBerries ??
-        fixedPlan?.excessWonderBerries ??
-        0,
-    ),
-    totalMesoEquivalent: Number(
-      fixedPlan?.totalMesoEquivalent ??
-        procurement.costs?.mesoEquivalent ??
-        0,
-    ),
-    bundleBreakEvenMeso: Number(
-      procurement.comparison?.auctionBundleBreakEvenMeso ??
-        procurement.procurement?.comparison?.auctionBundleBreakEvenMeso ??
-        (procurement.comparison?.auctionBreakEvenMesoPerWonderBerry ??
-          procurement.procurement?.comparison
-            ?.auctionBreakEvenMesoPerWonderBerry ??
-          0) * bundleSize,
-    ),
-    fixedQuantity: fixedPlan !== null,
-    sourceBreakdown:
-      procurement.sourceBreakdown ?? procurement.components ?? null,
-    synthesisResultTradable:
-      procurement.tradeability?.synthesisResultTradable ??
-      procurement.procurement?.tradeability?.synthesisResultTradable ??
-      null,
-  };
-}
-
-function hybridProcurementRow(
-  component,
-  {
-    title,
-    role,
-    usageKey,
-    usageLabel,
-    quantityLabel,
-    cashBundleWon = 0,
-  },
-) {
-  const item = element("article", "pet-procurement-component");
-  item.dataset.source = component.source;
-  const head = element("div", "pet-procurement-component__head");
-  head.append(
-    element("span", "", title),
-    element("strong", "", role),
-  );
-  const detail = element("div", "pet-procurement-component__detail");
-  detail.append(
-    element(
-      "span",
-      "",
-      `${quantityLabel} ${formatCount(Number(component.purchasedBundles), "묶음", 2)} · 개봉 ${formatCount(Number(component.openedWonderBerries), "개", 2)}`,
-    ),
-    element(
-      "strong",
-      "",
-      component.source === "auction-bundle"
-        ? cashBundleWon > 0
-          ? formatWon(Number(component.purchasedBundles) * cashBundleWon)
-          : formatMeso(Number(component.auctionMeso))
-        : formatMaplePoints(Number(component.maplePoints)),
-    ),
-  );
-  const inventory = element(
-    "p",
-    "pet-procurement-component__inventory",
-    `블랙 ${formatCount(Number(component.wonderBlacksPulled), "마리", 2)} · ${usageLabel} ${formatCount(Number(component[usageKey]), "마리", 2)} · 잔여 ${formatCount(Number(component.remainingWonderBlacks), "마리", 2)}`,
-  );
-  item.append(head, detail, inventory);
-  return item;
-}
-
-function procurementSummary(
-  procurement,
-  {
-    tradeableOutputRequired = false,
-    cashTradeableBundleSelected = false,
-    cashBundleWon = 0,
-  } = {},
-) {
-  const snapshot = procurementSnapshot(procurement);
-  if (!snapshot) return null;
-  const box = element("section", "pet-procurement-summary");
-  box.dataset.source = snapshot.source;
-  const head = element("div", "pet-procurement-summary__head");
-  head.append(
-    element(
-      "span",
-      "",
-      tradeableOutputRequired
-        ? "교가 완성 경로"
-        : "교불 완성 경로",
-    ),
-    element(
-      "strong",
-      "",
-      `${procurementSourceLabel(
-        snapshot.source,
-        snapshot.bundleSize,
-        cashTradeableBundleSelected,
-      )}${
-        snapshot.synthesisResultTradable === null
-          ? ""
-          : snapshot.synthesisResultTradable
-            ? " · 교가 결과"
-            : " · 교불 결과"
-      }`,
-    ),
-  );
-  if (snapshot.source === "hybrid-bundle" && snapshot.sourceBreakdown) {
-    const quantityLabel = snapshot.fixedQuantity
-      ? "당첨선 조건 평균"
-      : "평균";
-    const total = element("div", "pet-procurement-summary__detail");
-    total.append(
-      element(
-        "span",
-        "",
-        `${snapshot.fixedQuantity ? "당첨선" : "평균"} 총 ${snapshot.fixedQuantity
-          ? `${snapshot.totalBundles.toLocaleString("ko-KR")}묶음`
-          : formatCount(snapshot.totalBundles, "묶음", 2)} · 전량 개봉 ${formatCount(snapshot.openedWonderBerries, "개", 2)}`,
-      ),
-      element(
-        "strong",
-        "",
-        snapshot.totalMesoEquivalent > 0
-          ? formatMeso(snapshot.totalMesoEquivalent)
-          : "-",
-      ),
-    );
-    const components = element("div", "pet-procurement-components");
-    components.append(
-      hybridProcurementRow(snapshot.sourceBreakdown.auctionBase, {
-        title: cashTradeableBundleSelected
-          ? "캐시 원더베리 묶음"
-          : "경매장 원더베리 묶음",
-        role: "교가 베이스",
-        usageKey: "wonderBlacksConsumedAsBase",
-        usageLabel: "베이스 사용",
-        quantityLabel,
-        cashBundleWon: cashTradeableBundleSelected
-          ? cashBundleWon
-          : 0,
-      }),
-      hybridProcurementRow(snapshot.sourceBreakdown.maplePointMaterial, {
-        title: "메포 원더베리 묶음",
-        role: "교불 재료",
-        usageKey: "wonderBlacksConsumedAsMaterial",
-        usageLabel: "재료 사용",
-        quantityLabel,
-      }),
-    );
-    box.append(head, total, components);
-    return box;
-  }
-  const quantities = [];
-  if (snapshot.maplePointBundles > 0) {
-    quantities.push(
-      `메포 ${snapshot.fixedQuantity
-        ? `${snapshot.maplePointBundles.toLocaleString("ko-KR")}묶음`
-        : formatCount(snapshot.maplePointBundles, "묶음")}`,
-    );
-  }
-  if (snapshot.auctionBundles > 0) {
-    quantities.push(
-      `${cashTradeableBundleSelected ? "캐시" : "경매장"} ${snapshot.fixedQuantity
-        ? `${snapshot.auctionBundles.toLocaleString("ko-KR")}묶음`
-        : formatCount(snapshot.auctionBundles, "묶음")}`,
-    );
-  }
-  const detail = element("div", "pet-procurement-summary__detail");
-  detail.append(
-    element(
-      "span",
-      "",
-      quantities.join(" · ") || "원더베리 구매 없음",
-    ),
-    element(
-      "strong",
-      "",
-      snapshot.totalMesoEquivalent > 0
-        ? formatMeso(snapshot.totalMesoEquivalent)
-        : "-",
-    ),
-  );
-  box.append(head, detail);
-  if (snapshot.fixedQuantity) {
-    const inventory = element("div", "pet-procurement-summary__detail");
-    inventory.append(
-      element(
-        "span",
-        "",
-        `개봉 ${snapshot.openedWonderBerries.toLocaleString("ko-KR")}개 · 미개봉 ${snapshot.unopenedWonderBerries.toLocaleString("ko-KR")}개`,
-      ),
-    );
-    box.append(
-      inventory,
-    );
-  }
-  return box;
 }
 
 function makeTable(headers, rows, className = "source-table") {
@@ -825,24 +485,8 @@ function costCard() {
 function termGuide() {
   const entries = [
     [
-      "경로",
-      "블랙 + 블랙 1회로 시작해, 스윗이 나오면 스윗 + 블랙까지 이어서 결과가 끝나는 한 사이클입니다.",
-    ],
-    [
-      "하이브리드 경로",
-      "경매장 원더베리의 교가 블랙을 베이스로, 메포 원더베리의 교불 블랙을 재료로 합성해 결과의 교가 상태를 유지하는 방식입니다.",
-    ],
-    [
       "교가 베이스·교불 재료",
       "합성 결과는 베이스 펫의 교환 가능 여부를 따릅니다. 팔 수 있는 교가 펫을 베이스 칸에, 팔 수 없는 교불 펫을 재료 칸에 놓는다는 뜻입니다.",
-    ],
-    [
-      "교불·교가",
-      "교불은 교환할 수 없는 완성 결과, 교가는 경매장에 다시 판매할 수 있는 완성 결과입니다. 교가 계산에는 캐시 구매용 현금 시세 또는 경매장 원더베리 묶음 시세가 필요합니다.",
-    ],
-    [
-      "당첨선·목표 도달 확률",
-      "80% 당첨선이라면 전체의 약 80%가 표시된 구매량과 비용 안에서 목표를 얻는 지점입니다. 장기 평균 기댓값과는 다릅니다.",
     ],
     [
       "회수 반영 비용",
@@ -854,7 +498,7 @@ function termGuide() {
     ],
     [
       "구매 기준",
-      "표시 기준가는 해당 원더베리 경로로 준비하는 것과 같아지는 완성 블랙·스윗 시세입니다. 현재 시세가 더 낮으면 완성 펫 구매가 유리합니다. 메포산은 교불 재료, 캐시·경매장산은 교가 베이스로 용도가 다릅니다.",
+      "표시된 기준가는 해당 방식으로 원더베리를 개봉해 블랙·스윗을 마련하는 데 드는 비용입니다.",
     ],
   ];
   const list = element("dl", "pet-term-guide__list");
@@ -901,6 +545,7 @@ function probabilityCard() {
       ],
       "source-table pet-probability-table",
     ),
+    resultLine("종합 자석펫 확률", formatProbability(getPetiteRouteProbability())),
     termGuide(),
   );
 }
@@ -980,15 +625,17 @@ function purchaseDecision({
   currentMarketLabel,
   currentMarketMissingText,
   kind,
+  selectedBlackSource,
+  directBaseMaterialSource,
+  tradeableBaseSource,
+  tradeableMaterialSource,
   outputTradeability,
 }) {
   const item = element("article", "pet-purchase-decision");
   const routes = [
     {
       key: "maplePointWonderBerry",
-      label: kind === "sweet"
-        ? "메포 원더베리 구매 상한"
-        : "메포 원더베리 평균 조달비",
+      label: "메포 원더베리",
       route: purchaseRoute(
         comparison?.maplePointWonderBerry,
         maplePointMeso,
@@ -1010,9 +657,7 @@ function purchaseDecision({
       : []),
     {
       key: "auctionWonderBerryBundle",
-      label: kind === "sweet"
-        ? "경매장 원더베리 묶음 구매 상한"
-        : "경매장 원더베리 묶음 평균 조달비",
+      label: "경매장 원더베리",
       route: purchaseRoute(
         auctionComparison?.auctionWonderBerryBundle,
         auctionBundleMeso,
@@ -1035,7 +680,10 @@ function purchaseDecision({
   const status = element("p", "pet-purchase-decision__status");
   status.setAttribute("aria-live", "polite");
   const availableRoutes = routes.filter(
-    ({ route }) => route.available && route.effectiveMeso !== null,
+    ({ route }) =>
+      route.available &&
+      route.effectiveMeso !== null &&
+      (outputTradeability === "tradeable" || route.tradeability !== "tradeable"),
   );
   if (availableRoutes.length === 0) {
     item.dataset.recommendation = "missing";
@@ -1046,21 +694,13 @@ function purchaseDecision({
     const tradeableRoutes = availableRoutes.filter(
       ({ route }) => route.tradeability === "tradeable",
     );
-    const base = tradeableRoutes.length
-      ? tradeableRoutes.reduce((best, candidate) =>
-        candidate.route.effectiveMeso < best.route.effectiveMeso
+    const base = kind === "black"
+      ? tradeableRoutes.find(({ key }) => key === tradeableBaseSource)
+      : tradeableRoutes.reduce((best, candidate) =>
+        !best || candidate.route.effectiveMeso < best.route.effectiveMeso
           ? candidate
-          : best)
-      : null;
-    const materialRoutes = availableRoutes.filter(
-      ({ route }) => route.tradeability !== "tradeable",
-    );
-    const material = materialRoutes.length
-      ? materialRoutes.reduce((best, candidate) =>
-        candidate.route.effectiveMeso < best.route.effectiveMeso
-          ? candidate
-          : best)
-      : null;
+          : best, null);
+    const material = availableRoutes.find(({ key }) => key === tradeableMaterialSource);
     const recommendations = new Map();
     const addRole = (route, role) => {
       if (!route) return;
@@ -1082,27 +722,28 @@ function purchaseDecision({
       status.textContent = "캐시 구매용 현금 시세 또는 경매장 원더베리 묶음 시세를 입력하면 베이스 추천을 표시합니다.";
     }
   } else if (kind === "black") {
-    const cheapest = availableRoutes.reduce((best, candidate) =>
-      candidate.route.effectiveMeso < best.route.effectiveMeso
-        ? candidate
-        : best);
-    const recommended = cheapest;
-    const recommendedIndex = routes.indexOf(recommended);
-    item.dataset.recommendation = recommended.key;
-    markPurchaseRecommendation(
-      lines[recommendedIndex],
-      new Set(["base", "material"]),
-    );
+    const baseKey = selectedBlackSource === "auction" || directBaseMaterialSource
+      ? "directAuctionPurchase"
+      : "maplePointWonderBerry";
+    const materialKey = directBaseMaterialSource ??
+      (selectedBlackSource === "mixed" ? "directAuctionPurchase" : baseKey);
+    const baseLine = lines[routes.findIndex(({ key }) => key === baseKey)];
+    if (materialKey !== baseKey) {
+      const materialLine = lines[routes.findIndex(({ key }) => key === materialKey)];
+      item.dataset.recommendation = "mixed";
+      markPurchaseRecommendation(baseLine, new Set(["base"]));
+      markPurchaseRecommendation(materialLine, new Set(["material"]));
+    } else {
+      item.dataset.recommendation = baseKey;
+      markPurchaseRecommendation(baseLine, new Set(["base", "material"]));
+    }
     status.hidden = true;
   } else {
     const direct = routes.find(
       ({ key }) => key === "directAuctionPurchase",
     );
-    const selfProductionRoutes = routes.filter(
-      ({ key, route }) =>
-        key !== "directAuctionPurchase" &&
-        route.available &&
-        route.effectiveMeso !== null,
+    const selfProductionRoutes = availableRoutes.filter(
+      ({ key }) => key !== "directAuctionPurchase",
     );
     if (!direct.route.available || direct.route.effectiveMeso === null) {
       item.dataset.recommendation = "missing";
@@ -1145,7 +786,18 @@ function purchaseGuide({
   mesoMarketResult,
   auctionMarketResult,
   cashMarketResult,
+  result,
+  activeProcurement,
+  cashTradeableBundleSelected,
 }) {
+  const bundleSource = cashTradeableBundleSelected
+    ? "cashWonderBerryBundle"
+    : "auctionWonderBerryBundle";
+  const tradeableMaterialSource = result.bundlePurchase.policy.directPurchaseMaterial
+    ? "directAuctionPurchase"
+    : activeProcurement?.selectedProcurement === "hybrid-bundle"
+      ? "maplePointWonderBerry"
+      : bundleSource;
   const panel = element("section", "pet-purchase-threshold");
   const decisions = element("div", "pet-purchase-threshold__grid");
   const thresholds = mesoMarketResult.purchaseThresholds;
@@ -1156,7 +808,7 @@ function purchaseGuide({
   const cashComparisons = cashMarketResult?.purchaseComparisons ?? {};
   decisions.append(
     purchaseDecision({
-      title: "원더 블랙 1마리",
+      title: "구매 방식별 원더 블랙 1마리 예상 금액",
       comparison: comparisons.wonderBlack,
       auctionComparison: auctionComparisons.wonderBlack,
       cashComparison: cashComparisons.wonderBlack,
@@ -1167,13 +819,17 @@ function purchaseGuide({
         cashThresholds.auctionWonderBerryBundleWonderBlackMeso,
       cashPurchaseAllowed: state.wonderBerryCashPurchaseAllowed,
       currentMarketMeso: marketMeso(state.wonderBlackEokPrice),
-      currentMarketLabel: "현재 블랙 시세",
+      currentMarketLabel: "경매장 원더블랙",
       currentMarketMissingText: "블랙 시세 입력 필요",
       kind: "black",
+      selectedBlackSource: result.selectedSource,
+      directBaseMaterialSource: result.bundlePurchase.policy.directPurchaseBase ? bundleSource : null,
+      tradeableBaseSource: bundleSource,
+      tradeableMaterialSource,
       outputTradeability: state.outputTradeability,
     }),
     purchaseDecision({
-      title: "루나 스윗 1마리",
+      title: "구매 방식별 루나 스윗 1마리 예상 금액",
       comparison: comparisons.lunaSweet,
       auctionComparison: auctionComparisons.lunaSweet,
       cashComparison: cashComparisons.lunaSweet,
@@ -1184,7 +840,7 @@ function purchaseGuide({
         cashThresholds.auctionWonderBerryBundleLunaSweetMeso,
       cashPurchaseAllowed: state.wonderBerryCashPurchaseAllowed,
       currentMarketMeso: marketMeso(state.lunaSweetEokPrice),
-      currentMarketLabel: "현재 스윗 시세",
+      currentMarketLabel: "경매장 루나 스윗",
       currentMarketMissingText: "스윗 시세 입력 필요",
       kind: "sweet",
       outputTradeability: state.outputTradeability,
@@ -1199,45 +855,6 @@ function purchaseGuide({
     decisions,
   );
   return panel;
-}
-
-function stageList(result) {
-  const list = element("ol", "pet-stage-list");
-  const bundleExpected = result.bundlePurchase?.applicable
-    ? result.bundlePurchase.expected
-    : null;
-  const stages = [
-    [
-      "원더 블랙 획득",
-      formatCount(
-        bundleExpected?.wonderBlacksConsumed ?? result.expected.wonderBlacks,
-        "마리",
-      ),
-    ],
-    [
-      "블랙 + 블랙",
-      formatCount(
-        bundleExpected?.sweetSynthesisAttempts ??
-          result.expected.sweetSynthesisAttempts,
-      ),
-    ],
-    [
-      "스윗 + 블랙",
-      formatCount(
-        bundleExpected?.dreamSynthesisAttempts ??
-          result.expected.dreamSynthesisAttempts,
-      ),
-    ],
-  ];
-  for (const [title, value] of stages) {
-    const item = element("li", "pet-stage");
-    item.append(
-      element("span", "pet-stage__number", title),
-      element("strong", "pet-stage__value", value),
-    );
-    list.append(item);
-  }
-  return list;
 }
 
 function resultUnitControl() {
@@ -1303,6 +920,30 @@ function calculateResultContext() {
     ...commonOptions,
     costConversionBasis: "maple-point",
   });
+  let result = mesoMarketResult;
+  let resultOptions = commonOptions;
+  let directPurchasePlan = null;
+  if (tradeableBundleMeso > 0 && commonOptions.wonderBlackMesoPrice > 0) {
+    const directPurchaseOptions = {
+      ...commonOptions,
+      wonderBerryProcurementMode: "auction-bundle",
+      ...(tradeableOutputRequired
+        ? { directPurchaseMaterial: true }
+        : { directPurchaseBase: true }),
+      costConversionBasis: "maple-point",
+    };
+    const directPurchaseResult = calculatePetExpectation(directPurchaseOptions);
+    directPurchasePlan = { options: directPurchaseOptions, result: directPurchaseResult };
+    const currentCosts = result.bundlePurchase.applicable
+      ? result.bundlePurchase.costs
+      : result.costs;
+    const currentNetMeso = currentCosts.netMesoEquivalentAfterRemainingInventoryRecovery ??
+      currentCosts.netMesoEquivalent;
+    if (directPurchaseResult.bundlePurchase.costs.netMesoEquivalentAfterRemainingInventoryRecovery < currentNetMeso) {
+      result = directPurchaseResult;
+      resultOptions = directPurchaseOptions;
+    }
+  }
   const purchaseComparisonOptions = {
     ...commonOptions,
     tradeableOutputRequired: false,
@@ -1330,10 +971,12 @@ function calculateResultContext() {
     cashMarketResult,
     cashTradeableBundleSelected,
     cashWonPerEok,
-    commonOptions,
+    commonOptions: resultOptions,
+    standardOptions: { ...commonOptions, costConversionBasis: "maple-point" },
+    directPurchasePlan,
     hasCashRate,
     mesoMarketResult,
-    result: mesoMarketResult,
+    result,
   };
 }
 
@@ -1418,12 +1061,12 @@ function cachePercentileView(key, result) {
   }
 }
 
-function requestPercentileView(options, chancePercent) {
+function requestPercentileView(options, chancePercent, { keepPending = false } = {}) {
   const key = percentileViewCacheKey(options, chancePercent);
   const cached = percentileViewCache.get(key);
   if (cached) {
     cachePercentileView(key, cached);
-    if (percentilePendingKey !== key) stopPercentileWorker();
+    if (!keepPending && percentilePendingKey !== key) stopPercentileWorker();
     return { status: "ready", result: cached };
   }
   if (key === percentileErrorKey) {
@@ -1472,7 +1115,7 @@ function requestPercentileView(options, chancePercent) {
     event.preventDefault();
     stopPercentileWorker();
     percentileErrorKey = key;
-    percentileErrorMessage = event.message || "당첨선을 계산하지 못했습니다.";
+    percentileErrorMessage = event.message || "목표 도달 확률을 계산하지 못했습니다.";
     refreshResult();
   };
   worker.postMessage({ requestId, key, options, chancePercent });
@@ -1480,26 +1123,36 @@ function requestPercentileView(options, chancePercent) {
 }
 
 function calculateChanceView(context, chancePercent) {
-  const baseProjection = calculatePetTargetChanceProjection(
-    context.result,
-    chancePercent,
-  );
-  if (baseProjection.mode !== "bundles") {
-    return { status: "ready", result: { projection: baseProjection } };
-  }
-  return requestPercentileView(
-    percentileCostOptions(context),
-    chancePercent,
-  );
+  const { mesoMarketResult, standardOptions, directPurchasePlan } = context;
+  const projection = calculatePetTargetChanceProjection(mesoMarketResult, chancePercent);
+  const standard = projection.mode === "bundles"
+    ? requestPercentileView(standardOptions, chancePercent, { keepPending: !!directPurchasePlan })
+    : { status: "ready", result: { projection } };
+  if (standard.status !== "ready") return standard;
+  const standardView = {
+    status: "ready",
+    result: { ...standard.result, baseResult: mesoMarketResult },
+  };
+  if (!directPurchasePlan) return standardView;
+
+  const mixed = requestPercentileView(directPurchasePlan.options, chancePercent);
+  if (mixed.status === "loading") return mixed;
+  if (mixed.status !== "ready") return standardView;
+  const standardCosts = standard.result.percentileCompletion?.costs ?? standard.result.projection.costs;
+  const standardNetMeso = standardCosts.netMesoEquivalentAfterRemainingInventoryRecovery ??
+    standardCosts.netMesoEquivalent;
+  const mixedNetMeso = mixed.result.percentileCompletion.costs.netMesoEquivalentAfterRemainingInventoryRecovery;
+  return mixedNetMeso < standardNetMeso
+    ? { status: "ready", result: { ...mixed.result, baseResult: directPurchasePlan.result } }
+    : standardView;
 }
 
 function resultView(context) {
-  const baseResult = context.result;
   if (state.resultMode !== "chance") {
     stopPercentileWorker();
     return {
       chanceMode: false,
-      displayResult: baseResult,
+      displayResult: context.result,
       projection: null,
     };
   }
@@ -1511,21 +1164,19 @@ function resultView(context) {
   if (chanceRequest.status !== "ready") {
     return {
       chanceMode: true,
-      displayResult: baseResult,
+      displayResult: context.result,
       pending: chanceRequest.status === "loading",
       error: chanceRequest.status === "error" ? chanceRequest.message : "",
       projection: null,
     };
   }
   const chanceView = chanceRequest.result;
-  const projection = chanceView.projection;
+  const { baseResult, projection } = chanceView;
   if (projection.mode === "bundles") {
     return {
       chanceMode: true,
       displayResult: baseResult,
       percentileCompletion: chanceView.percentileCompletion,
-      percentileResult: chanceView.percentileResult,
-      percentileProcurement: chanceView.percentileResult,
       projection,
     };
   }
@@ -1546,6 +1197,15 @@ function resultView(context) {
     },
     projection,
   };
+}
+
+function resultMetricGroup(title, metrics) {
+  const group = element("section", "pet-result-metric-group");
+  group.append(
+    element("h3", "pet-result-metric-group__title", title),
+    metricGrid(...metrics),
+  );
+  return group;
 }
 
 function resultCard() {
@@ -1571,22 +1231,13 @@ function resultCard() {
   const meanEstimate = meanChanceRequest.request(percentileCostOptions(context));
   const view = resultView(context);
   if (view.pending || view.error) {
-    const recoveryEntered = baseResult.costs.recoveryMesoEquivalent > 0;
     return createResultCard(
       "기댓값",
-      petReachChanceControl(baseResult, {
-        meanEstimate,
-        recoveryEntered,
-        getProjection: (chancePercent) => {
-          const request = calculateChanceView(context, chancePercent);
-          return request.status === "ready" ? request.result.projection : null;
-        },
-        onViewChange: refreshResultContent,
-      }),
+      petReachChanceControl(baseResult, meanEstimate),
       element(
         "div",
         "result-empty",
-        view.error || "원더베리 묶음 당첨선을 계산하는 중…",
+        view.error || "원더베리 묶음 기준을 계산하는 중…",
       ),
     );
   }
@@ -1613,15 +1264,11 @@ function resultCard() {
   const activeProcurement = percentileBundle
     ? percentileCompletion?.procurement ?? null
     : bundlePurchase?.procurement ?? null;
-  const metricPrefix = view.chanceMode
-    ? view.projection.mode === "routes"
-      ? `${view.projection.routes.toLocaleString("ko-KR")}경로분 예상`
-      : "당첨선"
-    : "평균";
+  const metricPrefix = view.chanceMode ? "예상" : "평균";
   const chanceLimitLabel = view.chanceMode
     ? view.projection.mode === "bundles"
-      ? `원더베리 ${(view.projection.completionBundles ?? view.projection.bundles).toLocaleString("ko-KR")}묶음`
-      : `${view.projection.routes.toLocaleString("ko-KR")}경로`
+      ? `원더베리 ${(view.projection.completionBundles ?? view.projection.bundles).toLocaleString("ko-KR")}묶음 이내`
+      : formatFinalSynthesisLimit(view.projection.routes)
     : "";
   const percentileFailure = view.chanceMode
     ? Math.max(0, 1 - view.projection.actualChance)
@@ -1659,7 +1306,7 @@ function resultCard() {
       "span",
       "result-hero__label",
       view.chanceMode
-        ? `${formatTargetChance(state.targetChancePercent)}% 당첨선 · ${recoveryEntered ? "회수 반영 " : ""}예상 총지출`
+        ? `${formatTargetChance(state.targetChancePercent)}% · ${recoveryEntered ? "회수 반영 " : ""}예상 총지출`
         : bundlePurchase
           ? recoveryEntered
             ? `자석펫 ${result.targetCount}마리 · 회수 반영 실제 구매 평균 비용`
@@ -1681,7 +1328,7 @@ function resultCard() {
       "span",
       "pet-result-basis",
       view.chanceMode
-        ? `${chanceLimitLabel} 이내 · 전체의 ${formatProbability(view.projection.actualChance)}가 이 시점까지 획득 · 이후 미획득 ${formatProbability(percentileFailure)}`
+        ? `${chanceLimitLabel} · 이후 미획득 ${formatProbability(percentileFailure)}`
         : state.resultUnit === "won"
           ? hasCashRate
             ? `1억 메소 ${cashWonPerEok.toLocaleString("ko-KR")}원 기준`
@@ -1692,15 +1339,32 @@ function resultCard() {
     ),
   );
 
-  const resultMetrics = percentileBundle
+  const purchasedBundles = percentileBundle
+    ? view.projection.purchaseBundles
+    : bundlePurchase
+    ? activeExpected.purchasedUnits ?? activeExpected.purchasedBundles
+    : activeExpected.wonderBerries / WONDER_BERRY_BUNDLE_SIZE;
+  const auctionBlackCount = activeExpected.wonderBlacksFromAuction ?? 0;
+  const totalBlackMetric = metric(
+    "총 원더 블랙 개수",
+    formatCount(activeExpected.wonderBlacksConsumed ?? activeExpected.wonderBlacks, "마리"),
+    `원더베리 ${formatCount(purchasedBundles, "묶음", Number.isInteger(purchasedBundles) ? 0 : 2)}`,
+  );
+  if (auctionBlackCount > 0) {
+    totalBlackMetric.append(
+      element("small", "", `경매장 원더 블랙 ${formatCount(auctionBlackCount, "마리")}`),
+    );
+  }
+
+  const materialMetrics = percentileBundle
     ? [
         metric(
-          `${formatTargetChance(state.targetChancePercent)}% 당첨선`,
-          `원더베리 ${(view.projection.completionBundles ?? view.projection.bundles).toLocaleString("ko-KR")}묶음 이내`,
+          `${formatTargetChance(state.targetChancePercent)}%`,
+          chanceLimitLabel,
         ),
         metric(
           "구매 원더베리",
-          `${view.projection.preparation.suppliedWonderBerries.toLocaleString("ko-KR")}개 · ${view.projection.purchaseBundles.toLocaleString("ko-KR")}묶음`,
+          `${view.projection.preparation.suppliedWonderBerries.toLocaleString("ko-KR")}개`,
         ),
         view.projection.preparation.unopenedWonderBerries > 0
           ? metric(
@@ -1713,126 +1377,56 @@ function resultCard() {
           formatResultCost(activeCosts.berryProcurementMesoEquivalent),
         ),
         metric(
-          "당첨선 예상 원더 블랙",
+          "예상 원더 블랙",
           formatCount(activeExpected.wonderBlacksPulled, "마리"),
         ),
         metric(
-          "당첨선 예상 사용 블랙",
-          formatCount(activeExpected.wonderBlacksConsumed, "마리"),
-        ),
-        metric(
-          "당첨선 예상 잔여 블랙",
-          formatCount(activeExpected.remainingWonderBlacks, "마리", 2),
-        ),
-        metric(
-          "당첨선 예상 루나 크리스탈",
+          "루나 크리스탈 개수",
           formatCount(activeExpected.lunaCrystals, "개"),
-        ),
-        metric(
-          "당첨선 예상 총 합성",
-          formatCount(activeExpected.totalSyntheses),
-        ),
-        metric(
-          "당첨선 예상 루나 드림",
-          formatCount(activeExpected.lunaDreams, "마리"),
-        ),
-        metric(
-          "당첨선 예상 크리스탈 키",
-          formatCount(activeExpected.lunaKeys, "개"),
-        ),
-        metric(
-          `${(view.projection.completionBundles ?? view.projection.bundles).toLocaleString("ko-KR")}묶음 개봉 후 미획득`,
-          formatProbability(percentileFailure),
         ),
       ]
     : bundlePurchase
     ? [
         metric(
-          `${metricPrefix} 구매량`,
-          formatCount(
-            activeExpected.purchasedUnits ?? activeExpected.purchasedBundles,
-            bundlePurchase.purchaseUnitLabel ??
-              bundlePurchase.policy?.purchaseUnitLabel ??
-              "묶음",
-            2,
-          ),
-        ),
-        metric(
-          `${metricPrefix} 개봉 원더베리`,
-          formatCount(activeExpected.openedWonderBerries, "개"),
-        ),
-        metric(
           `${metricPrefix} 뽑은 원더 블랙`,
           formatCount(activeExpected.wonderBlacksPulled, "마리"),
-        ),
-        metric(
-          `${metricPrefix} 사용 원더 블랙`,
-          formatCount(activeExpected.wonderBlacksConsumed, "마리"),
-        ),
-        metric(
-          `${metricPrefix} 남는 원더 블랙`,
-          formatCount(activeExpected.remainingWonderBlacks, "마리", 2),
         ),
         metric(
           `${metricPrefix} 루나 크리스탈`,
           formatCount(activeExpected.lunaCrystals, "개"),
         ),
-        metric(
-          `${metricPrefix} 총 합성`,
-          formatCount(activeExpected.totalSyntheses),
-        ),
-        metric(
-          `${metricPrefix} 루나 드림`,
-          formatCount(activeExpected.lunaDreams, "마리"),
-        ),
-        metric(
-          `${metricPrefix} 크리스탈 키`,
-          formatCount(activeExpected.lunaKeys, "개"),
-        ),
       ]
     : [
-        view.chanceMode
-          ? metric(
-              `${formatTargetChance(state.targetChancePercent)}% 당첨선`,
-              `${view.projection.routes.toLocaleString("ko-KR")}경로 이내`,
-            )
-          : null,
         result.expected.wonderBerries > 0
           ? metric(
               `${metricPrefix} 원더베리`,
               formatCount(result.expected.wonderBerries, "개"),
             )
-          : metric(
-              "적용 원더 블랙 시세",
-              formatMeso(result.comparison.auctionMesoPerBlack),
-            ),
-        result.selectedSource === "mixed"
-          ? metric(
-              `${metricPrefix} 경매장 블랙`,
-              formatCount(result.expected.wonderBlacksFromAuction, "마리"),
-            )
           : null,
         metric(
-          `${metricPrefix} 원더 블랙`,
-          formatCount(result.expected.wonderBlacks, "마리"),
-        ),
-        metric(
-          `${metricPrefix} 루나 크리스탈`,
+          "루나 크리스탈 개수",
           formatCount(result.expected.lunaCrystals, "개"),
         ),
-        metric(
-          `${metricPrefix} 총 합성`,
-          formatCount(result.expected.totalSyntheses),
-        ),
-        metric(
-          `${metricPrefix} 루나 드림`,
-          formatCount(result.expected.lunaDreams, "마리"),
-        ),
-        metric(
-          `${metricPrefix} 크리스탈 키`,
-          formatCount(result.expected.lunaKeys, "개"),
-        ),
       ];
+  const outcomeMetrics = [
+    percentileBundle || bundlePurchase
+      ? metric(
+          percentileBundle ? "예상 잔여 블랙" : "평균 남는 원더 블랙",
+          formatCount(activeExpected.remainingWonderBlacks, "마리", 2),
+        )
+      : null,
+    metric(
+      bundlePurchase ? "평균 루나 드림" : "루나 드림",
+      formatCount(activeExpected.lunaDreams, "마리"),
+    ),
+    metric(
+      bundlePurchase ? "평균 크리스탈 키" : "루나 크리스탈 키",
+      formatCount(activeExpected.lunaKeys, "개"),
+    ),
+    percentileBundle
+      ? metric(`${(view.projection.completionBundles ?? view.projection.bundles).toLocaleString("ko-KR")}묶음 개봉 후 미획득`, formatProbability(percentileFailure))
+      : null,
+  ];
   const synthesisResultTradable =
     activeProcurement?.tradeability?.synthesisResultTradable === true;
   const remainingBlackLines = activeRecovery.remainingBlackMethod ===
@@ -1884,24 +1478,14 @@ function resultCard() {
   const resultContent = element("div", "pet-result-content");
   const resultContentParts = [
     hero,
-    metricGrid(...resultMetrics),
-    resultLine(
-      "완성 결과",
-      requiresTradeableOutput() ? "교가" : "교불",
-    ),
-    procurementSummary(activeProcurement, {
-      tradeableOutputRequired: requiresTradeableOutput(),
-      cashTradeableBundleSelected,
-      cashBundleWon,
-    }),
-    resultLine("원더 블랙 확률", formatProbability(result.probabilities.wonderBlack)),
-    resultLine("한 경로의 자석펫 확률", formatProbability(result.probabilities.routeSuccess)),
+    resultMetricGroup("필요 재료", [totalBlackMetric, ...materialMetrics]),
+    resultMetricGroup("예상 결과", outcomeMetrics),
     berryMaplePoints > 0
       ? resultLine(
           hybridProcurement
             ? `${metricPrefix} 메포 원더베리 묶음 (교불 재료)`
             : percentileBundle
-            ? "당첨선 원더베리 결제"
+            ? "예상 원더베리 결제"
             : bundlePurchase
             ? `${metricPrefix} 원더베리 실제 결제`
             : `${metricPrefix} 원더베리 비용`,
@@ -1926,10 +1510,10 @@ function resultCard() {
       `${metricPrefix} 루나 크리스탈 비용`,
       formatMaplePoints(crystalMaplePoints),
     ),
-    result.costs.blackMeso > 0
+    activeCosts.blackMeso > 0
       ? resultLine(
           `${metricPrefix} 원더 블랙 구매 비용`,
-          formatMeso(result.costs.blackMeso),
+          formatMeso(activeCosts.blackMeso),
         )
       : null,
     wonderPetPaybackMaplePoints > 0
@@ -1977,25 +1561,19 @@ function resultCard() {
           formatMeso(activeCosts.recoveryMesoEquivalent),
         )
       : null,
-    percentileBundle
-      ? stageList({ ...result, bundlePurchase: percentileCompletion })
-      : stageList(result),
     purchaseGuide({
       auctionMarketResult,
       cashMarketResult,
       mesoMarketResult,
+      result,
+      activeProcurement,
+      cashTradeableBundleSelected,
     }),
   ];
   resultContent.append(...resultContentParts.filter(Boolean));
   const cardNode = createResultCard(
     "기댓값",
-    petReachChanceControl(baseResult, {
-      meanEstimate,
-      recoveryEntered,
-      getProjection: (chancePercent) =>
-        calculateChanceView(context, chancePercent).result?.projection ?? null,
-      onViewChange: refreshResultContent,
-    }),
+    petReachChanceControl(baseResult, meanEstimate),
     resultContent,
   );
   return cardNode;

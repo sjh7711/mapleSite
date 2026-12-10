@@ -94,7 +94,7 @@ test("뽑기 설정에서 자석펫 1·2·3마리 목표를 선택한다", async
   );
 });
 
-test("공식 확률 바로 아래에 용어 정리를 항상 표시한다", async () => {
+test("공식 확률 표 아래에 자석펫 확률과 용어 정리를 표시한다", async () => {
   const [source, css, html] = await Promise.all([
     read("../src/pages/pet.js"),
     read("../src/calculator.css"),
@@ -108,26 +108,19 @@ test("공식 확률 바로 아래에 용어 정리를 항상 표시한다", asyn
   assert.match(probabilitySource, /function termGuide\(\)/);
   assert.match(
     probabilitySource,
-    /return card\([\s\S]*"공식 확률",[\s\S]*makeTable\([\s\S]*termGuide\(\)/,
+    /return card\([\s\S]*"공식 확률",[\s\S]*makeTable\([\s\S]*resultLine\("종합 자석펫 확률", formatProbability\(getPetiteRouteProbability\(\)\)\),\s*termGuide\(\)/,
   );
   for (const term of [
-    "경로",
-    "하이브리드 경로",
     "교가 베이스·교불 재료",
-    "교불·교가",
-    "당첨선·목표 도달 확률",
     "회수 반영 비용",
     "보관",
     "구매 기준",
   ]) {
     assert.match(probabilitySource, new RegExp(term));
   }
-  assert.match(probabilitySource, /블랙 \+ 블랙 1회/);
-  assert.match(probabilitySource, /스윗 \+ 블랙까지 이어서/);
+  assert.doesNotMatch(probabilitySource, /"경로"|"하이브리드 경로"|"교불·교가"|"당첨선·목표 도달 확률"/);
   assert.match(probabilitySource, /현재 비용에서 가치를 차감하지 않습니다/);
-  assert.match(probabilitySource, /현재 시세가 더 낮으면 완성 펫 구매가 유리/);
-  assert.match(probabilitySource, /메포산은 교불 재료, 캐시·경매장산은 교가 베이스/);
-  assert.match(probabilitySource, /교가 계산에는 캐시 구매용 현금 시세 또는 경매장 원더베리 묶음 시세가 필요/);
+  assert.match(probabilitySource, /"표시된 기준가는 해당 방식으로 원더베리를 개봉해 블랙·스윗을 마련하는 데 드는 비용입니다[.]"/);
   assert.match(source, /element\("dl", "pet-term-guide__list"\)/);
   assert.match(source, /element\("dt", "pet-term-guide__term"/);
   assert.match(source, /element\("dd", "pet-term-guide__description"/);
@@ -261,14 +254,13 @@ test("자석펫 결과는 평균으로 시작하고 확률 입력 시 목표 확
   assert.match(source, /목표 도달 확률 · 자석펫 \$\{result\.targetCount\}마리/);
   assert.match(component, /평균으로 보기/);
   assert.doesNotMatch(source, /저장된 목표 확률/);
-  assert.match(source, /costMetric\.hidden = average/);
   assert.match(source, /min: MIN_PET_TARGET_CHANCE_PERCENT/);
   assert.match(source, /max: MAX_PET_TARGET_CHANCE_PERCENT/);
   assert.match(component, /step = 0\.01/);
   assert.match(component, /목표 도달 확률 직접 입력/);
   assert.match(
     source,
-    /onChange: \(value, \{ average, phase, control \}\)[\s\S]*state\.resultMode = average \? "average" : "chance"[\s\S]*scheduleCalculation\(value\)[\s\S]*flushPendingCalculation\(\)/,
+    /onChange: \(value, \{ average, phase, control \}\)[\s\S]*state\.resultMode = average \? "average" : "chance"[\s\S]*setTimeout\([\s\S]*flushPendingCalculation\(control\)/,
   );
   assert.match(
     source,
@@ -280,19 +272,15 @@ test("자석펫 결과는 평균으로 시작하고 확률 입력 시 목표 확
     source,
     /function refreshResultContent\(\)[\s\S]*\.pet-result-content[\s\S]*renderWithFocus/,
   );
-  assert.match(source, /onViewChange: refreshResultContent/);
   assert.match(source, /requestAnimationFrame/);
   assert.match(source, /const TARGET_CHANCE_DEBOUNCE_MS = 220/);
   assert.match(
     component,
     /range\.addEventListener\("input"[\s\S]*range\.addEventListener\("change"[\s\S]*commit\("change", "range"\)/,
   );
-  assert.match(source, /onCommit: \(_value, \{ source \}\)[\s\S]*source === "range"[\s\S]*flushPendingCalculation\(\)/);
-  assert.match(
-    source,
-    /const scheduleCalculation = \(chancePercent\) => \{[\s\S]*paintPending\(chancePercent\)[\s\S]*setTimeout\([\s\S]*!controlNode\?\.isConnected/,
-  );
-  assert.match(source, /progressValue\.textContent = "계산 중…"/);
+  assert.match(source, /onCommit: \(_value, \{ source, control \}\)[\s\S]*source === "range"[\s\S]*flushPendingCalculation\(control\)/);
+  assert.doesNotMatch(source, /reach-control__metrics|현재 계산 기준|예상 준비 비용/);
+  assert.match(source, /if \(control\.isConnected\) refreshResultContent\(\)/);
   assert.match(source, /const percentileViewCache = new Map\(\)/);
   assert.match(
     source,
@@ -300,16 +288,13 @@ test("자석펫 결과는 평균으로 시작하고 확률 입력 시 목표 확
   );
   assert.match(source, /percentileViewCache\.size > PERCENTILE_VIEW_CACHE_LIMIT/u);
   assert.match(worker, /calculatePetWonderBerryPercentileView/u);
-  assert.match(source, /원더베리 묶음 당첨선을 계산하는 중/u);
+  assert.match(source, /원더베리 묶음 기준을 계산하는 중/u);
   assert.match(source, /function resultView\(/);
   assert.doesNotMatch(source, /calculateCappedWonderBerryBundleExpectation/);
   assert.doesNotMatch(source, /calculateCappedRouteExpectation/);
   assert.doesNotMatch(source, /calculatePetWonderBerryPercentileView/);
   assert.doesNotMatch(source, /calculateWonderBerryBundleCompletionExpectation/);
-  assert.match(
-    source,
-    /getProjection: \(chancePercent\) =>[\s\S]*calculateChanceView\(context, chancePercent\)\.result\?\.projection/,
-  );
+
   assert.match(
     source,
     /const resultContent = element\("div", "pet-result-content"\)/,
@@ -317,10 +302,9 @@ test("자석펫 결과는 평균으로 시작하고 확률 입력 시 목표 확
   assert.doesNotMatch(source, /한도 내 평균/);
   assert.doesNotMatch(source, /성공 즉시 중단 시 평균 지출/);
   assert.doesNotMatch(source, /성공 즉시 중단 시[^\n]*평균/);
-  assert.match(source, /% 당첨선/);
-  assert.match(source, /\$\{completionBundles\.toLocaleString\("ko-KR"\)\}묶음 이내/);
-  assert.match(source, /전체의 \$\{formatProbability\(projection\.actualChance\)\}가 이 시점까지 획득/);
-  assert.match(source, /\$\{completionBundles\.toLocaleString\("ko-KR"\)\}묶음 구매 준비/);
+  assert.doesNotMatch(source, /당첨선|경로분/);
+  assert.match(source, /최종합성 .*회 이내/);
+  assert.doesNotMatch(source, /전체의 \$\{formatProbability\(projection\.actualChance\)\}가 이 시점까지 획득/);
   assert.doesNotMatch(
     source,
     /확률 바를 움직이면 전체 유저 중 해당 비율이 목표를 얻는 시점을 보여줍니다/,
@@ -334,10 +318,10 @@ test("자석펫 결과는 평균으로 시작하고 확률 입력 시 목표 확
     chanceResultSource,
     /const chanceRequest = calculateChanceView\([\s\S]*const chanceView = chanceRequest\.result[\s\S]*percentileCompletion: chanceView\.percentileCompletion/,
   );
-  assert.match(source, /당첨선 · \$\{recoveryEntered \? "회수 반영 " : ""\}예상 총지출/);
+  assert.match(source, /% · \$\{recoveryEntered \? "회수 반영 " : ""\}예상 총지출/);
   assert.match(
     source,
-    /result-hero__label[\s\S]*예상 총지출[\s\S]*formatResultCost\(heroValue\)[\s\S]*chanceLimitLabel[\s\S]*이내/,
+    /result-hero__label[\s\S]*예상 총지출[\s\S]*formatResultCost\(heroValue\)[\s\S]*chanceLimitLabel[\s\S]*이후 미획득/,
   );
   assert.match(source, /function formatResultCost\(mesoEquivalent\)/);
   assert.match(
@@ -370,32 +354,40 @@ test("자석펫 결과는 평균으로 시작하고 확률 입력 시 목표 확
 test("평균·목표 확률 묶음 결과와 블랙·스윗 경매장 비교를 함께 제공한다", async () => {
   const source = await read("../src/pages/pet.js");
   assert.match(source, /result\.bundlePurchase\?\.applicable/);
-  assert.match(source, /\$\{metricPrefix\} 구매량/);
-  assert.match(source, /\$\{metricPrefix\} 개봉 원더베리/);
+  assert.doesNotMatch(source, /\$\{metricPrefix\} 개봉 원더베리/);
   assert.match(source, /\$\{metricPrefix\} 뽑은 원더 블랙/);
-  assert.match(source, /\$\{metricPrefix\} 사용 원더 블랙/);
-  assert.match(source, /\$\{metricPrefix\} 남는 원더 블랙/);
+  assert.match(source, /평균 남는 원더 블랙/);
   assert.match(source, /실제 구매 평균 비용/);
   assert.match(source, /남은 교가 원더 블랙 판매/);
   assert.match(source, /남은 교불 원더 블랙 보관/);
   assert.doesNotMatch(source, /남는 교불 원더 블랙은 회수액 없이 보관 수량만 표시/);
   assert.doesNotMatch(source, /남은 교불 원더 블랙 페이백/);
   assert.match(source, /\$\{metricPrefix\} 루나 크리스탈/);
-  assert.match(source, /\$\{metricPrefix\} 총 합성/);
+  assert.doesNotMatch(source, /총 합성|적용 원더 블랙 시세|resultLine\("원더 블랙 확률"/);
+  assert.match(source, /"총 원더 블랙 개수"/);
+  assert.match(source, /activeExpected\.wonderBlacksConsumed \?\? activeExpected\.wonderBlacks/);
+  assert.match(source, /view\.projection\.purchaseBundles[\s\S]*activeExpected\.purchasedUnits \?\? activeExpected\.purchasedBundles[\s\S]*activeExpected\.wonderBerries \/ WONDER_BERRY_BUNDLE_SIZE/);
+  assert.match(source, /if \(auctionBlackCount > 0\)[\s\S]*경매장 원더 블랙/);
+  assert.match(source, /"루나 크리스탈 개수"/);
+  assert.match(source, /"루나 드림"/);
+  assert.match(source, /"루나 크리스탈 키"/);
+  assert.doesNotMatch(source.slice(source.indexOf("function resultCard()")), /resultLine\("(?:종합 )?자석펫 확률"/);
   assert.match(source, /lunaSweetEokPrice: ""/);
   assert.match(source, /price\([^\n]*"lunaSweetEokPrice"/);
   assert.match(source, /루나 스윗 \(억 메소\)/);
   assert.match(source, /블랙·스윗 구매 기준/);
   assert.match(source, /원더 블랙 1마리/);
   assert.match(source, /루나 스윗 1마리/);
-  assert.match(source, /메포 원더베리 평균 조달비/);
+  assert.match(source, /label: "메포 원더베리"/);
+  assert.match(source, /label: "경매장 원더베리"/);
   assert.match(source, /캐시 원더베리 평균 조달비/);
-  assert.match(source, /경매장 원더베리 묶음 평균 조달비/);
-  assert.match(source, /메포 원더베리 구매 상한/);
   assert.match(source, /캐시 원더베리 구매 상한/);
-  assert.match(source, /경매장 원더베리 묶음 구매 상한/);
-  assert.match(source, /현재 블랙 시세/);
-  assert.match(source, /현재 스윗 시세/);
+  assert.match(source, /title: "구매 방식별 원더 블랙 1마리 예상 금액"/);
+  assert.match(source, /title: "구매 방식별 루나 스윗 1마리 예상 금액"/);
+  assert.match(source, /currentMarketLabel: "경매장 원더블랙"/);
+  assert.match(source, /currentMarketLabel: "경매장 루나 스윗"/);
+  assert.match(source, /resultMetricGroup\("필요 재료", \[totalBlackMetric, \.\.\.materialMetrics\]\)/);
+  assert.match(source, /resultMetricGroup\("예상 결과", outcomeMetrics\)/);
   assert.match(source, /묶음 시세 입력 필요/);
   assert.doesNotMatch(source, /badge: "구매 후 교불"/);
   assert.match(source, /comparison\?\.maplePointWonderBerry/);
@@ -416,16 +408,19 @@ test("평균·목표 확률 묶음 결과와 블랙·스윗 경매장 비교를 
   assert.match(source, /outputTradeability === "tradeable"/);
   assert.match(source, /tradeable-base-required/);
   assert.match(source, /if \(kind === "black"\) addRole\(material, "material"\)/);
+  assert.match(source, /outputTradeability === "tradeable" \|\| route\.tradeability !== "tradeable"/);
+  assert.match(source, /selectedBlackSource: result\.selectedSource/);
+  assert.match(source, /selectedBlackSource === "auction" \|\| directBaseMaterialSource/);
+  assert.match(source, /directBaseMaterialSource: result\.bundlePurchase\.policy\.directPurchaseBase/);
+  assert.match(source, /directPurchaseResult\.bundlePurchase\.costs\.netMesoEquivalentAfterRemainingInventoryRecovery < currentNetMeso/);
+  assert.match(source, /const selfProductionRoutes = availableRoutes\.filter/);
   assert.match(source, /status\.hidden = true/);
   assert.doesNotMatch(source, /교가 완성용 베이스와 재료 추천 경로/);
   assert.doesNotMatch(source, /메포 원더베리에서 블랙 조달/);
   assert.doesNotMatch(source, /경매장에서 스윗 구매/);
   assert.doesNotMatch(source, /auctionBundleBadge/);
   assert.doesNotMatch(source, /maplePointBadge/);
-  assert.match(
-    source,
-    /resultLine\(\s*"완성 결과",\s*requiresTradeableOutput\(\) \? "교가" : "교불"/,
-  );
+  assert.doesNotMatch(source, /resultLine\(\s*"완성 결과"|stageList\(|pet-stage-list/);
   assert.doesNotMatch(source, /두 기준 모두 현재 스윗 구매가 유리/);
   assert.doesNotMatch(source, /와 비교하면 스윗 구매 유리/);
   assert.doesNotMatch(source, /전체 추천은/);
@@ -533,7 +528,7 @@ test("완성 결과 교불·교가 선택은 평균과 당첨선 계산에 동�
   }
 });
 
-test("교가 완성 경로를 비교하고 하이브리드의 교가 베이스·교불 재료를 분리한다", async () => {
+test("조달 요약 없이 원더베리 구매 비용과 회수액을 표시한다", async () => {
   const [source, projectionSource, css] = await Promise.all([
     read("../src/pages/pet.js"),
     read("../src/shared/pet-target-chance.js"),
@@ -549,10 +544,8 @@ test("교가 완성 경로를 비교하고 하이브리드의 교가 베이스·
     projectionSource,
     /calculateWonderBerryPercentileCompletionExpectation\(\{[\s\S]*targetChance: requestedChancePercent \/ 100/,
   );
-  assert.match(source, /function procurementSourceLabel\(/);
-  assert.match(source, /"auction-bundle"/);
+  assert.doesNotMatch(source, /procurementSourceLabel|procurementSummary|교가 완성 경로|교불 완성 경로/);
   assert.match(source, /"hybrid-bundle"/);
-  assert.match(source, /function procurementSummary\(/);
   assert.doesNotMatch(source, /function procurementDecision\(/);
   assert.doesNotMatch(source, /pet-purchase-decision--procurement/);
   assert.doesNotMatch(source, /경매장 원더베리 11개 묶음 시세를 입력하면 메포 구매와 비교/);
@@ -567,24 +560,12 @@ test("교가 완성 경로를 비교하고 하이브리드의 교가 베이스·
   assert.match(source, /activeCosts\.wonderBerryAuctionBundleMeso > 0/);
   assert.match(source, /경매장 원더베리 묶음 구매/);
   assert.doesNotMatch(source, /조달 계획과 매입비는 당첨선 예상 총지출에 그대로 반영됩니다/);
-  assert.match(source, /percentileProcurement: chanceView\.percentileResult/);
-  assert.match(source, /snapshot\.maplePointBundles/);
-  assert.match(source, /snapshot\.auctionBundles/);
-  assert.match(source, /snapshot\.totalMesoEquivalent/);
-  assert.match(source, /개봉 \$\{snapshot\.openedWonderBerries/);
-  assert.match(source, /미개봉 \$\{snapshot\.unopenedWonderBerries/);
-  assert.match(source, /교가 완성 경로/);
-  assert.match(source, /교불 완성 경로/);
   assert.match(source, /sourceBreakdown/);
-  assert.match(source, /sourceBreakdown\.auctionBase/);
-  assert.match(source, /sourceBreakdown\.maplePointMaterial/);
+  assert.match(source, /sourceBreakdown\?\.auctionBase/);
   assert.match(source, /경매장 원더베리 묶음/);
   assert.match(source, /메포 원더베리 묶음/);
   assert.match(source, /교가 베이스/);
   assert.match(source, /교불 재료/);
-  assert.match(source, /당첨선 조건 평균/);
-  assert.match(source, /wonderBlacksConsumedAsBase/);
-  assert.match(source, /wonderBlacksConsumedAsMaterial/);
   assert.match(source, /remainingTradeableBlackAuctionRecoveryMeso/);
   assert.match(source, /remainingUntradeableBlackMethod === "keep"/);
   assert.match(source, /남은 교가 원더 블랙 판매/);
@@ -604,7 +585,6 @@ test("교가 완성 경로를 비교하고 하이브리드의 교가 베이스·
   assert.doesNotMatch(source, /선택 조달/);
   assert.doesNotMatch(marketPurchaseDecisionSource, /snapshot\.fixedQuantity/);
   assert.match(source, /synthesisResultTradable/);
-  assert.match(source, /bundlePurchase\.purchaseUnitLabel \?\?[\s\S]*policy\?\.purchaseUnitLabel/);
   assert.match(source, /activeExpected\.purchasedUnits/);
   assert.match(projectionSource, /expected\?\.purchasedUnits/);
   assert.match(projectionSource, /policy\?\.purchaseUnitSize/);
@@ -613,12 +593,8 @@ test("교가 완성 경로를 비교하고 하이브리드의 교가 베이스·
     projectionSource,
     /berryProcurementMesoEquivalent:[\s\S]*purchasedBundles \* unitProcurementMeso/,
   );
-  assert.match(css, /\.page--pet \.pet-procurement-summary/);
+  assert.doesNotMatch(css, /pet-procurement-summary|pet-procurement-component/);
   assert.doesNotMatch(css, /\.page--pet \.pet-purchase-decision--procurement/);
-  assert.match(css, /data-source="auction-bundle"/);
-  assert.match(css, /data-source="hybrid-bundle"/);
-  assert.match(css, /\.page--pet \.pet-procurement-components/);
-  assert.match(css, /\.page--pet \.pet-procurement-component/);
   assert.doesNotMatch(css, /data-source="auction-individual"/);
 });
 

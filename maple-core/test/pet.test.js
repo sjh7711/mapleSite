@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { calculatePetMeanCostChance } from "../src/pet-reach.js";
+
 import {
   PET_PROBABILITIES,
   calculateCappedRouteExpectation,
@@ -2913,4 +2915,85 @@ test("제한 경로 기대값은 이항분포 확률·조기 종료와 일치한
   assert.equal(certain.actualChance, 1);
   assert.equal(certain.expectedAttempts, 3);
   assert.equal(certain.expected.successfulRoutes, 3);
+});
+
+test("교불 베이스 직접 구매와 경매장 묶음 재료의 평균·분위수 비용을 각각 계산한다", () => {
+  const meso = 100_000_000;
+  const options = {
+    targetCount: 1,
+    sourceMode: "cheapest",
+    wonderBerryAuctionBundleMesoPrice: 24.5 * meso,
+    wonderBlackMesoPrice: 22 * meso,
+    lunaDreamAuctionMesoPrice: 0.1 * meso,
+    lunaKeyAuctionMesoPrice: 10 * meso,
+    auctionFeeRate: 0.03,
+  };
+  const baseline = calculatePetExpectation({
+    ...options, wonderBerryProcurementMode: "maple-point-bundle",
+  });
+  const mixed = {
+    ...options, wonderBerryProcurementMode: "auction-bundle", directPurchaseBase: true,
+  };
+  const average = calculatePetExpectation(mixed).bundlePurchase;
+  assert.equal(baseline.selectedSource, "auction");
+  assert.equal(average.procurement.tradeability.synthesisResultTradable, false);
+  assert.equal(average.procurement.tradeability.openedWonderBlackTradable, true);
+  assert.equal(average.recovery.dreamMethod, "payback");
+  assert.equal(average.recovery.remainingBlackMethod, "auction");
+  assertClose(average.expected.purchasedUnits, 6.278580854061261, "평균 묶음");
+  assertClose(average.expected.wonderBlacksFromAuction, average.expected.sweetSynthesisAttempts, "첫 합성의 직접 구매 베이스");
+  assertClose(average.expected.wonderBlacksConsumed,
+    average.expected.wonderBlacksFromAuction + average.expected.wonderBlacksPulled - average.expected.remainingWonderBlacks,
+    "총 사용량은 직접 구매와 뽑은 재료의 실제 사용량 합계");
+  assert.ok(average.costs.netMesoEquivalent < baseline.costs.netMesoEquivalent);
+  const percentile = calculateWonderBerryPercentileCompletionExpectation({ ...mixed, targetChance: 0.7303 });
+  assert.equal(percentile.purchaseUnits, 8);
+  assert.ok(percentile.previousChance < 0.7303 && percentile.actualChance >= 0.7303);
+  const capped = calculateCappedWonderBerryBundleExpectation({ ...mixed, maxBundles: 8 });
+  assertClose(capped.actualChance, percentile.actualChance, "묶음 제한과 분위수의 누적 확률");
+  const exact = calculateWonderBerryBundleCompletionExpectation({ ...mixed, completionBundle: 8 });
+  assertClose(exact.costs.netMesoEquivalent, percentile.costs.netMesoEquivalent, "해당 묶음에서 최초 도달 비용");
+});
+
+test("교가 베이스는 원더베리에서 뽑고 매 합성의 경매장 블랙은 재료로 계산한다", () => {
+  const meso = 100_000_000;
+  const options = {
+    targetCount: 1,
+    sourceMode: "cheapest",
+    tradeableOutputRequired: true,
+    wonderBerryAuctionBundleMesoPrice: 24.5 * meso,
+    wonderBlackMesoPrice: 10 * meso,
+    lunaSweetAuctionMesoPrice: 22 * meso,
+    lunaDreamAuctionMesoPrice: 0.1 * meso,
+    lunaKeyAuctionMesoPrice: 10 * meso,
+    auctionFeeRate: 0.03,
+  };
+  const baseline = calculatePetExpectation({ ...options, wonderBerryProcurementMode: "cheapest" }).bundlePurchase;
+  const mixed = {
+    ...options, wonderBerryProcurementMode: "auction-bundle", directPurchaseMaterial: true,
+  };
+  const average = calculatePetExpectation(mixed).bundlePurchase;
+  assert.equal(average.procurement.tradeability.synthesisResultTradable, true);
+  assert.equal(average.recovery.remainingBlackMethod, "auction");
+  assertClose(average.expected.purchasedUnits, 3.6002119427015407, "평균 묶음");
+  assertClose(average.expected.wonderBlacksConsumed, baseline.expected.wonderBlacksConsumed, "총 사용량");
+  assertClose(average.expected.wonderBlacksFromAuction, average.expected.lunaCrystals, "매 합성에 직접 구매 재료 사용");
+  assertClose(average.expected.wonderBlacksConsumed,
+    average.expected.wonderBlacksFromAuction + average.expected.wonderBlacksPulled - average.expected.remainingWonderBlacks,
+    "총 사용량은 직접 구매 재료와 뽑은 베이스의 실제 사용량 합계");
+  assertClose(average.costs.blackMeso, average.expected.wonderBlacksFromAuction * 10 * meso, "직접 구매 비용");
+  const netCost = average.costs.netMesoEquivalentAfterRemainingInventoryRecovery;
+  assert.ok(netCost < baseline.costs.netMesoEquivalentAfterRemainingInventoryRecovery);
+  const simulation = calculatePetMeanCostChance(mixed, { trials: 50_000 });
+  assertClose(simulation.meanCost, netCost, "평균 비용 확률 기준");
+  assert.ok(Math.abs(simulation.sampledMean - netCost) < 5 * simulation.meanStandardError);
+
+  const percentile = calculateWonderBerryPercentileCompletionExpectation({ ...mixed, targetChance: 0.6372 });
+  assert.equal(percentile.purchaseUnits, 4);
+  assert.ok(percentile.previousChance < 0.6372 && percentile.actualChance >= 0.6372);
+  assertClose(percentile.expected.wonderBlacksFromAuction, percentile.expected.lunaCrystals, "목표 확률의 재료 수량");
+  const capped = calculateCappedWonderBerryBundleExpectation({ ...mixed, maxBundles: 4 });
+  assertClose(capped.actualChance, percentile.actualChance, "묶음 제한과 분위수의 누적 확률");
+  const exact = calculateWonderBerryBundleCompletionExpectation({ ...mixed, completionBundle: 4 });
+  assertClose(exact.costs.netMesoEquivalent, percentile.costs.netMesoEquivalent, "해당 묶음에서 최초 도달 비용");
 });
