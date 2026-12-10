@@ -367,7 +367,10 @@ test("평균·목표 확률 묶음 결과와 블랙·스윗 경매장 비교를 
   assert.match(source, /"총 원더 블랙 개수"/);
   assert.match(source, /activeExpected\.wonderBlacksConsumed \?\? activeExpected\.wonderBlacks/);
   assert.match(source, /view\.projection\.purchaseBundles[\s\S]*activeExpected\.purchasedUnits \?\? activeExpected\.purchasedBundles[\s\S]*activeExpected\.wonderBerries \/ WONDER_BERRY_BUNDLE_SIZE/);
-  assert.match(source, /if \(auctionBlackCount > 0\)[\s\S]*경매장 원더 블랙/);
+  assert.match(source, /"원더베리 묶음 수",\s*formatCount\(purchasedBundles,/);
+  assert.match(source, /auctionBlackCount > 0\s*\? metric\("경매장 원더 블랙", formatCount\(auctionBlackCount, "마리"\)\)/);
+  assert.doesNotMatch(source, /"구매 원더베리"/);
+  assert.match(source, /\$\{metricPrefix\} 원더 블랙 확보 비용/);
   assert.match(source, /"루나 크리스탈 개수"/);
   assert.match(source, /"루나 드림"/);
   assert.match(source, /"루나 크리스탈 키"/);
@@ -380,13 +383,13 @@ test("평균·목표 확률 묶음 결과와 블랙·스윗 경매장 비교를 
   assert.match(source, /루나 스윗 1마리/);
   assert.match(source, /label: "메포 원더베리"/);
   assert.match(source, /label: "경매장 원더베리"/);
-  assert.match(source, /캐시 원더베리 평균 조달비/);
-  assert.match(source, /캐시 원더베리 구매 상한/);
+  assert.match(source, /label: "캐시 원더베리"/);
+  assert.doesNotMatch(source, /캐시 원더베리 (?:구매 상한|평균 조달비)/);
   assert.match(source, /title: "구매 방식별 원더 블랙 1마리 예상 금액"/);
   assert.match(source, /title: "구매 방식별 루나 스윗 1마리 예상 금액"/);
   assert.match(source, /currentMarketLabel: "경매장 원더블랙"/);
   assert.match(source, /currentMarketLabel: "경매장 루나 스윗"/);
-  assert.match(source, /resultMetricGroup\("필요 재료", \[totalBlackMetric, \.\.\.materialMetrics\]\)/);
+  assert.match(source, /resultMetricGroup\("필요 재료", \[\.\.\.materialQuantityMetrics, \.\.\.materialMetrics\]\)/);
   assert.match(source, /resultMetricGroup\("예상 결과", outcomeMetrics\)/);
   assert.match(source, /묶음 시세 입력 필요/);
   assert.doesNotMatch(source, /badge: "구매 후 교불"/);
