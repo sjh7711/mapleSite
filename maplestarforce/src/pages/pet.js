@@ -645,9 +645,7 @@ function purchaseDecision({
     ...(cashPurchaseAllowed
       ? [{
           key: "cashWonderBerryBundle",
-          label: kind === "sweet"
-            ? "캐시 원더베리 구매 상한"
-            : "캐시 원더베리 평균 조달비",
+          label: "캐시 원더베리",
           route: purchaseRoute(
             cashComparison?.auctionWonderBerryBundle,
             cashBundleMeso,
@@ -1345,23 +1343,22 @@ function resultCard() {
     ? activeExpected.purchasedUnits ?? activeExpected.purchasedBundles
     : activeExpected.wonderBerries / WONDER_BERRY_BUNDLE_SIZE;
   const auctionBlackCount = activeExpected.wonderBlacksFromAuction ?? 0;
-  const totalBlackMetric = metric(
-    "총 원더 블랙 개수",
-    formatCount(activeExpected.wonderBlacksConsumed ?? activeExpected.wonderBlacks, "마리"),
-    `원더베리 ${formatCount(purchasedBundles, "묶음", Number.isInteger(purchasedBundles) ? 0 : 2)}`,
-  );
-  if (auctionBlackCount > 0) {
-    totalBlackMetric.append(
-      element("small", "", `경매장 원더 블랙 ${formatCount(auctionBlackCount, "마리")}`),
-    );
-  }
+  const materialQuantityMetrics = [
+    metric(
+      "총 원더 블랙 개수",
+      formatCount(activeExpected.wonderBlacksConsumed ?? activeExpected.wonderBlacks, "마리"),
+    ),
+    metric(
+      "원더베리 묶음 수",
+      formatCount(purchasedBundles, "묶음", Number.isInteger(purchasedBundles) ? 0 : 2),
+    ),
+    auctionBlackCount > 0
+      ? metric("경매장 원더 블랙", formatCount(auctionBlackCount, "마리"))
+      : null,
+  ];
 
   const materialMetrics = percentileBundle
     ? [
-        metric(
-          "구매 원더베리",
-          `${view.projection.preparation.suppliedWonderBerries.toLocaleString("ko-KR")}개`,
-        ),
         view.projection.preparation.unopenedWonderBerries > 0
           ? metric(
               "미개봉 원더베리",
@@ -1471,7 +1468,7 @@ function resultCard() {
   const resultContent = element("div", "pet-result-content");
   const resultContentParts = [
     hero,
-    resultMetricGroup("필요 재료", [totalBlackMetric, ...materialMetrics]),
+    resultMetricGroup("필요 재료", [...materialQuantityMetrics, ...materialMetrics]),
     resultMetricGroup("예상 결과", outcomeMetrics),
     berryMaplePoints > 0
       ? resultLine(
@@ -1505,7 +1502,7 @@ function resultCard() {
     ),
     activeCosts.blackMeso > 0
       ? resultLine(
-          `${metricPrefix} 원더 블랙 구매 비용`,
+          `${metricPrefix} 원더 블랙 확보 비용`,
           formatMeso(activeCosts.blackMeso),
         )
       : null,
