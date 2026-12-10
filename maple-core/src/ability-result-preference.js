@@ -30,7 +30,7 @@ function evaluate(states, accepted, actions, stops, api) {
   for (let k = 0; k < size; k++) {
     let pivot = k;
     for (let i = k + 1; i < size; i++) if (Math.abs(rows[i][k]) > Math.abs(rows[pivot][k])) pivot = i;
-    if (Math.abs(rows[pivot][k]) < 1e-14) throw new Error('수치 개선 경로의 기대비용을 계산할 수 없습니다.');
+    if (Math.abs(rows[pivot][k]) < 1e-14) throw new Error('수치 개선 전략의 평균 비용을 계산할 수 없습니다.');
     [rows[k], rows[pivot]] = [rows[pivot], rows[k]];
     const divisor = rows[k][k];
     for (let j = k; j < size + metrics; j++) rows[k][j] /= divisor;
@@ -114,5 +114,5 @@ export function preferImprovedAbilityResults(model, api, stops, complete) {
     }
     actions = next;
   }
-  throw new Error('수치 개선 경로의 계산이 수렴하지 않았습니다.');
+  throw new Error('수치 개선 전략의 계산이 수렴하지 않았습니다.');
 }

@@ -122,7 +122,7 @@ export function calculateAbilityStationaryPolicy(states, api, stopping, complete
     const expected = complete(s) || api.compare(stops[i].vector, rolled[i]) <= 0 ? stops[i].vector : rolled[i];
     return expected.map((x, k) => Math.abs(x - values[i][k]) / Math.max(1, Math.abs(x)));
   }));
-  if (iteration === 1000 || residual > 1e-8) throw new Error("무제한 비교 경로의 계산이 수렴하지 않았습니다.");
+  if (iteration === 1000 || residual > 1e-8) throw new Error("서큘레이터 무제한 사용 전략의 비용 계산이 수렴하지 않았습니다.");
   const model = { states, stateValues: values, levels: [values], computedUses: 0, residual,
     policyBands: [{ remaining: 0, ranks: ranksFor(values, api).ranks }], actionBands: [{ remaining: 0, actions }] };
   return api.preferImprovedResults ? preferImprovedAbilityResults(model, api, stops, complete) : model;

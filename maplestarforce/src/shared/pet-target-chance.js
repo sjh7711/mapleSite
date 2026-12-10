@@ -122,10 +122,10 @@ export function calculatePetTargetChanceProjection(result, chancePercent) {
     throw new RangeError("자석펫 목표 마릿수가 올바르지 않습니다.");
   }
   if (!(routeProbability > 0 && routeProbability <= 1)) {
-    throw new RangeError("자석펫 경로 성공 확률이 올바르지 않습니다.");
+    throw new RangeError("최종합성 1회당 자석펫 획득 확률이 올바르지 않습니다.");
   }
   if (!(expectedRoutes > 0)) {
-    throw new RangeError("자석펫 평균 경로 수가 올바르지 않습니다.");
+    throw new RangeError("평균 최종합성 횟수가 올바르지 않습니다.");
   }
 
   const requestedChancePercent = normalizePetTargetChance(chancePercent);
