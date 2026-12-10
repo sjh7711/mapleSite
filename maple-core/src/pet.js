@@ -334,7 +334,7 @@ export function probabilityOfTargetWithinRoutes(routes, target, probability = ge
   const k = positiveInteger(target, "목표 마릿수");
   const p = Number(probability);
   if (!(p > 0 && p <= 1)) {
-    throw new RangeError("경로 성공 확률은 0보다 크고 1 이하여야 합니다.");
+    throw new RangeError("최종합성 1회당 성공 확률은 0보다 크고 1 이하여야 합니다.");
   }
   if (n < k) return 0;
   if (p === 1) return 1;
@@ -387,7 +387,7 @@ export function calculateCappedRouteExpectation(options = {}) {
       getPetiteRouteProbability(),
   );
   if (!(routeSuccessProbability > 0 && routeSuccessProbability <= 1)) {
-    throw new RangeError("경로 성공 확률은 0보다 크고 1 이하여야 합니다.");
+    throw new RangeError("최종합성 1회당 성공 확률은 0보다 크고 1 이하여야 합니다.");
   }
 
   let active = Array(targetCount).fill(0);
@@ -3806,7 +3806,7 @@ function selectWonderBerryEvaluationStrategy({
     if (procurementMode === "hybrid-bundle") {
       if (!hybridBundle) {
         throw new RangeError(
-          "해당 조건에서는 하이브리드 교가 경로를 계산할 수 없습니다.",
+          "이 조건에서는 교가 베이스와 교불 재료를 함께 쓰는 비용을 계산할 수 없습니다.",
         );
       }
       return hybridBundle;

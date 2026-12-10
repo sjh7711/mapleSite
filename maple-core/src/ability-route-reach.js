@@ -14,7 +14,7 @@ function randomGenerator(seed) {
 }
 function sampler(entries) {
   const mass = entries.reduce((s, [, p]) => s + p, 0);
-  if (!(mass > 0)) throw new Error('경로의 전이 확률을 계산할 수 없습니다.');
+  if (!(mass > 0)) throw new Error('다음 어빌리티 상태로 바뀔 확률을 계산할 수 없습니다.');
   let sum = 0;
   const cdf = entries.map(([value, p]) => ({ value, upper: (sum += p / mass) }));
   cdf.at(-1).upper = 1;
@@ -25,7 +25,7 @@ function sampler(entries) {
   };
 }
 function geometric(p, random) {
-  if (!(p > 0 && p <= 1 + 1e-9)) throw new Error('경로의 진행 확률이 유효하지 않습니다.');
+  if (!(p > 0 && p <= 1 + 1e-9)) throw new Error('다음 단계로 진행할 확률이 유효하지 않습니다.');
   return p >= 1 ? 1 : Math.floor(Math.log1p(-random()) / Math.log1p(-p)) + 1;
 }
 function correctedChance(events, accepted, method) {
@@ -158,7 +158,7 @@ export function calculateAbilityRouteReach(result, settings = {}, { trials = 100
         continue;
       }
       const progress = m.improvements[index];
-      if (!progress && guide.unlimited) throw new Error('무제한 경로에서 진행 가능한 결과가 없습니다.');
+      if (!progress && guide.unlimited) throw new Error('서큘레이터를 무제한 사용하는 전략에서 다음 단계로 진행할 수 있는 결과가 없습니다.');
       const wait = progress ? geometric(progress.probability, random) : Infinity;
       const consumed = Math.min(wait, remaining);
       uses += consumed;
@@ -166,7 +166,7 @@ export function calculateAbilityRouteReach(result, settings = {}, { trials = 100
       if (wait <= remaining) index = progress.draw(random);
     }
     const cost = honor * honorPrice + resetMeso + uses * itemPrice;
-    if (!Number.isFinite(cost)) throw new Error('경로 비용을 계산할 수 없습니다.');
+    if (!Number.isFinite(cost)) throw new Error('추천 전략의 비용을 계산할 수 없습니다.');
     costs[trial] = cost; useCounts[trial] = uses; total += cost; totalSquared += cost ** 2;
     honorCosts[trial] = honor * honorPrice; resetCosts[trial] = resetMeso;
     totalHonor += honor; totalResetMeso += resetMeso; totalUses += uses;
@@ -299,7 +299,7 @@ export function calculateAbilityStrategyReach(result, settings, { trials = 10000
   let withinAverage = 0;
   const costs = Float64Array.from({ length: trials }, () => {
     const cost = simulate(random);
-    if (!Number.isFinite(cost)) throw new Error("경로 비용을 계산할 수 없습니다.");
+    if (!Number.isFinite(cost)) throw new Error("추천 전략의 비용을 계산할 수 없습니다.");
     if (cost <= result.expectedTotalMeso) withinAverage++;
     return cost;
   }).sort();
