@@ -1521,7 +1521,7 @@ function optimalResultCard() {
     result.placementRecommendation ? "추천 배치 평균 비용" : "추천 전략 평균 비용",
     formatMeso(result.expectedTotalMeso),
   ));
-  if (result.advancedUnnecessary) section.append(note("이 목표는 일반 명성치 재설정 경로의 총비용이 더 낮습니다."));
+  if (result.advancedUnnecessary) section.append(note("이 목표는 일반 재설정으로 진행할 때 평균 총비용이 더 낮습니다."));
   const metrics = [metric("평균 명성치", `${formatHonor(result.expectedHonor)} 명성치`)];
   const expectedNormalResets = result.expectedNormalResets ?? result.expectedHonorResets;
   if (!state.useAdvanced || expectedNormalResets > 0) {

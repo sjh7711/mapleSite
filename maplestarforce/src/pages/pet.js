@@ -688,7 +688,7 @@ function purchaseDecision({
   if (availableRoutes.length === 0) {
     item.dataset.recommendation = "missing";
     status.dataset.tone = "missing";
-    status.textContent = "비용 설정을 입력하면 세 경로를 비교합니다.";
+    status.textContent = "비용 설정에 시세를 입력하면 구매 방식별 비용을 비교합니다.";
   } else if (outputTradeability === "tradeable") {
     item.dataset.recommendation = "tradeable-base-required";
     const tradeableRoutes = availableRoutes.filter(
@@ -1359,10 +1359,6 @@ function resultCard() {
   const materialMetrics = percentileBundle
     ? [
         metric(
-          `${formatTargetChance(state.targetChancePercent)}%`,
-          chanceLimitLabel,
-        ),
-        metric(
           "구매 원더베리",
           `${view.projection.preparation.suppliedWonderBerries.toLocaleString("ko-KR")}개`,
         ),
@@ -1423,9 +1419,6 @@ function resultCard() {
       bundlePurchase ? "평균 크리스탈 키" : "루나 크리스탈 키",
       formatCount(activeExpected.lunaKeys, "개"),
     ),
-    percentileBundle
-      ? metric(`${(view.projection.completionBundles ?? view.projection.bundles).toLocaleString("ko-KR")}묶음 개봉 후 미획득`, formatProbability(percentileFailure))
-      : null,
   ];
   const synthesisResultTradable =
     activeProcurement?.tradeability?.synthesisResultTradable === true;
