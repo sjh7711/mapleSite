@@ -839,38 +839,6 @@
   min-width: 48px;
 }
 
-.page--pet .pet-stage-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.page--pet .pet-stage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 8px;
-  padding: 7px 8px;
-  border: 1px solid var(--border-soft, rgba(43, 48, 60, 0.7));
-  border-radius: 7px;
-  background: var(--surface-soft, #161920);
-  font-size: 0.78rem;
-}
-
-.page--pet .pet-stage__number {
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.page--pet .pet-stage__value {
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .page--pet .pet-field-label {
   margin: 11px 0 6px;
   color: var(--muted);
@@ -887,6 +855,15 @@
 .page--pet .pet-probability-table th:not(:first-child),
 .page--pet .pet-probability-table td:not(:first-child) {
   text-align: right;
+}
+
+.page--pet .pet-probability-table + .result__line {
+  padding-inline: 6px;
+  border-bottom: 0;
+}
+
+:root:not([data-theme="light"]) .page--pet .pet-probability-table + .result__line > span {
+  color: #fff;
 }
 
 .page--pet .pet-term-guide {
@@ -994,166 +971,14 @@
   min-height: 0;
 }
 
-.page--pet .pet-reach-control .reach-control__metrics {
-  margin: 8px 0 0;
-}
-
 .page--pet .pet-result-content {
   min-width: 0;
 }
 
-.page--pet .pet-procurement-summary {
-  margin: 0 0 10px;
-  padding: 9px 10px;
-  border: 1px solid rgba(255, 193, 7, 0.26);
-  border-radius: 8px;
-  background: rgba(255, 193, 7, 0.055);
-}
-
-.page--pet .pet-procurement-summary[data-source="auction-bundle"] {
-  border-color: rgba(91, 190, 135, 0.32);
-  background: rgba(91, 190, 135, 0.055);
-}
-
-.page--pet .pet-procurement-summary[data-source="hybrid-bundle"] {
-  border-color: rgba(105, 154, 255, 0.38);
-  background: rgba(105, 154, 255, 0.055);
-}
-
-.page--pet .pet-procurement-summary__head,
-.page--pet .pet-procurement-summary__detail {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.page--pet .pet-procurement-summary__head span,
-.page--pet .pet-procurement-summary__detail span {
-  min-width: 0;
-  color: var(--muted);
-  font-size: 0.71rem;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.page--pet .pet-procurement-summary__head strong {
-  color: var(--accent);
+.page--pet .pet-result-metric-group__title {
+  margin: 0 0 6px;
   font-size: 0.78rem;
-  text-align: right;
-}
-
-.page--pet .pet-procurement-summary[data-source="auction-bundle"]
-  .pet-procurement-summary__head strong {
-  color: var(--text-green, #8ce9ad);
-}
-
-.page--pet .pet-procurement-summary[data-source="hybrid-bundle"]
-  .pet-procurement-summary__head strong {
-  color: var(--text-blue, #a9c5ff);
-}
-
-.page--pet .pet-procurement-summary__detail {
-  margin-top: 5px;
-  padding-top: 5px;
-  border-top: 1px solid var(--border-soft, rgba(43, 48, 60, 0.62));
-}
-
-.page--pet .pet-procurement-summary__detail strong {
-  color: var(--text);
-  font-size: 0.75rem;
-  white-space: nowrap;
-}
-
-.page--pet .pet-procurement-summary__note {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 0.68rem;
-  line-height: 1.45;
-}
-
-.page--pet .pet-procurement-components {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  margin-top: 7px;
-}
-
-.page--pet .pet-procurement-component {
-  min-width: 0;
-  padding: 7px 8px;
-  border: 1px solid var(--border-soft, rgba(43, 48, 60, 0.76));
-  border-radius: 7px;
-  background: var(--surface-soft, rgba(8, 10, 15, 0.22));
-}
-
-.page--pet .pet-procurement-component[data-source="auction-bundle"] {
-  border-color: rgba(91, 190, 135, 0.22);
-}
-
-.page--pet .pet-procurement-component[data-source="maple-point-bundle"] {
-  border-color: rgba(255, 193, 7, 0.2);
-}
-
-.page--pet .pet-procurement-component__head,
-.page--pet .pet-procurement-component__detail {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.page--pet .pet-procurement-component__head span,
-.page--pet .pet-procurement-component__detail span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.page--pet .pet-procurement-component__head span {
-  color: var(--text);
-  font-size: 0.72rem;
-  font-weight: 750;
-}
-
-.page--pet .pet-procurement-component__head strong {
-  color: var(--muted);
-  font-size: 0.67rem;
-  white-space: nowrap;
-}
-
-.page--pet
-  .pet-procurement-component[data-source="auction-bundle"]
-  .pet-procurement-component__head strong {
-  color: var(--text-green, #8ce9ad);
-}
-
-.page--pet
-  .pet-procurement-component[data-source="maple-point-bundle"]
-  .pet-procurement-component__head strong {
-  color: var(--accent);
-}
-
-.page--pet .pet-procurement-component__detail {
-  margin-top: 3px;
-}
-
-.page--pet .pet-procurement-component__detail span,
-.page--pet .pet-procurement-component__inventory {
-  color: var(--muted);
-  font-size: 0.66rem;
-  line-height: 1.42;
-}
-
-.page--pet .pet-procurement-component__detail strong {
-  color: var(--text);
-  font-size: 0.7rem;
-  white-space: nowrap;
-}
-
-.page--pet .pet-procurement-component__inventory {
-  margin: 3px 0 0;
+  line-height: 1.4;
 }
 
 .page--pet .pet-purchase-threshold {

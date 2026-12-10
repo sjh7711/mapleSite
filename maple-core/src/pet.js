@@ -572,7 +572,7 @@ function inventoryStateKey(petites, wonderBlacks, pendingSweet) {
   return `${petites}:${wonderBlacks}:${pendingSweet ? 1 : 0}`;
 }
 
-function createInventoryProcessor(targetCount) {
+function createInventoryProcessor(targetCount, firstBerryBlacks, secondBerryBlacks) {
   const first = PET_PROBABILITIES.sweetSynthesis;
   const second = PET_PROBABILITIES.dreamSynthesis;
   const memo = new Map();
@@ -592,7 +592,7 @@ function createInventoryProcessor(targetCount) {
     }
 
     if (pendingSweet) {
-      if (wonderBlacks < 1) {
+      if (wonderBlacks < secondBerryBlacks) {
         summary.transitions.set(key, 1);
         summary.transitionRewards.set(key, emptyBundleRewards());
         memo.set(key, summary);
@@ -602,17 +602,17 @@ function createInventoryProcessor(targetCount) {
       const branches = [
         {
           probability: second.petite,
-          child: process(petites + 1, wonderBlacks - 1, false),
+          child: process(petites + 1, wonderBlacks - secondBerryBlacks, false),
           rewards: { dreamRoutePetites: 1 },
         },
         {
           probability: second.dream,
-          child: process(petites, wonderBlacks - 1, false),
+          child: process(petites, wonderBlacks - secondBerryBlacks, false),
           rewards: { lunaDreams: 1 },
         },
         {
           probability: second.key,
-          child: process(petites, wonderBlacks - 1, false),
+          child: process(petites, wonderBlacks - secondBerryBlacks, false),
           rewards: { dreamKeys: 1, lunaKeys: 1 },
         },
       ];
@@ -628,7 +628,7 @@ function createInventoryProcessor(targetCount) {
       return summary;
     }
 
-    if (wonderBlacks < 2) {
+    if (wonderBlacks < firstBerryBlacks) {
       summary.transitions.set(key, 1);
       summary.transitionRewards.set(key, emptyBundleRewards());
       memo.set(key, summary);
@@ -638,17 +638,17 @@ function createInventoryProcessor(targetCount) {
     const branches = [
       {
         probability: first.petite,
-        child: process(petites + 1, wonderBlacks - 2, false),
+        child: process(petites + 1, wonderBlacks - firstBerryBlacks, false),
         rewards: { directPetites: 1 },
       },
       {
         probability: first.sweet,
-        child: process(petites, wonderBlacks - 2, true),
+        child: process(petites, wonderBlacks - firstBerryBlacks, true),
         rewards: { lunaSweets: 1 },
       },
       {
         probability: first.key,
-        child: process(petites, wonderBlacks - 2, false),
+        child: process(petites, wonderBlacks - firstBerryBlacks, false),
         rewards: { sweetKeys: 1, lunaKeys: 1 },
       },
     ];
@@ -679,12 +679,16 @@ function binomialDistribution(trials, probability) {
   return distribution;
 }
 
-function createBundleBoundaryStates(targetCount) {
+function createBundleBoundaryStates(targetCount, firstBerryBlacks, secondBerryBlacks) {
   const states = [];
   for (let petites = 0; petites < targetCount; petites += 1) {
     states.push({ petites, wonderBlacks: 0, pendingSweet: false });
-    states.push({ petites, wonderBlacks: 1, pendingSweet: false });
-    states.push({ petites, wonderBlacks: 0, pendingSweet: true });
+    if (firstBerryBlacks === 2) {
+      states.push({ petites, wonderBlacks: 1, pendingSweet: false });
+    }
+    if (secondBerryBlacks > 0) {
+      states.push({ petites, wonderBlacks: 0, pendingSweet: true });
+    }
   }
   return states;
 }
@@ -693,8 +697,12 @@ function createWonderBerryBundleKernel({
   targetCount,
   wonderBlackEvent,
   bundleSize,
+  directPurchaseBase,
+  directPurchaseMaterial,
 }) {
-  const states = createBundleBoundaryStates(targetCount);
+  const firstBerryBlacks = directPurchaseBase || directPurchaseMaterial ? 1 : 2;
+  const secondBerryBlacks = directPurchaseMaterial ? 0 : 1;
+  const states = createBundleBoundaryStates(targetCount, firstBerryBlacks, secondBerryBlacks);
   const stateIndexes = new Map(
     states.map((state, index) => [
       inventoryStateKey(
@@ -705,7 +713,7 @@ function createWonderBerryBundleKernel({
       index,
     ]),
   );
-  const processInventory = createInventoryProcessor(targetCount);
+  const processInventory = createInventoryProcessor(targetCount, firstBerryBlacks, secondBerryBlacks);
   const wonderBlackProbability = getWonderBlackProbability(wonderBlackEvent);
   const blackDistribution = binomialDistribution(
     bundleSize,
@@ -1144,18 +1152,24 @@ function getWonderBerryBundleKernel({
   targetCount,
   wonderBlackEvent,
   bundleSize,
+  directPurchaseBase = false,
+  directPurchaseMaterial = false,
 }) {
-  const key = hybridKernelCacheKey(
+  const sourceKey = hybridKernelCacheKey(
     targetCount,
     wonderBlackEvent,
     bundleSize,
   );
+  const key = directPurchaseBase ? sourceKey + ":direct-base"
+    : directPurchaseMaterial ? sourceKey + ":direct-material" : sourceKey;
   let kernel = PURE_BUNDLE_KERNEL_CACHE.get(key);
   if (!kernel) {
     kernel = createWonderBerryBundleKernel({
       targetCount,
       wonderBlackEvent,
       bundleSize,
+      directPurchaseBase,
+      directPurchaseMaterial,
     });
     PURE_BUNDLE_KERNEL_CACHE.set(key, kernel);
   }
@@ -2362,31 +2376,18 @@ export function calculateWonderBerryPercentileCompletionExpectation(
     options,
     wonderBerryAuctionBundleMesoPrice,
   );
+  const useDirectPurchaseBase = options.directPurchaseBase === true;
+  const useDirectPurchaseMaterial = options.directPurchaseMaterial === true;
+  const usesDirectPurchases = useDirectPurchaseBase || useDirectPurchaseMaterial;
   const template = calculateWonderBerryBundleExpectation({
     ...options,
     targetCount,
     wonderBlackEvent,
     wonderBerryBundleSize: bundleSize,
-    wonderBerryProcurementMode: "maple-point-bundle",
-    // 아래 template은 가격·환율 기본값만 공유한다. 실제 선택 제약은
-    // 세 후보를 만든 뒤 적용하므로 내부 MP reference 생성을 허용한다.
-    tradeableOutputRequired: false,
+    // 블랙을 직접 구매하는 조합은 실제 구매 방식과 교환 조건으로 검증한다.
+    wonderBerryProcurementMode: usesDirectPurchases ? procurementMode : "maple-point-bundle",
+    tradeableOutputRequired: usesDirectPurchases && tradeableOutputRequired,
   });
-  const kernel = getWonderBerryBundleKernel({
-    targetCount,
-    wonderBlackEvent,
-    bundleSize,
-  });
-  const pureCompletionBundle = bundleCountForTargetChance(
-    kernel,
-    requestedChance,
-  );
-  const evaluation = evaluateCachedBundleCompletionKernel(
-    kernel,
-    pureCompletionBundle,
-  );
-  const actualChance = evaluation.cumulativeChance;
-  const previousChance = evaluation.cumulativeChanceBefore;
   const wonderBlackMesoPrice = finiteNonNegative(
     options.wonderBlackMesoPrice ?? 0,
     "원더 블랙 시세",
@@ -2410,8 +2411,17 @@ export function calculateWonderBerryPercentileCompletionExpectation(
 
   const makeCandidate = (wonderBerryProcurementMode) => {
     const selectedProcurement = wonderBerryProcurementMode;
+    const directPurchaseBase = useDirectPurchaseBase && selectedProcurement === "auction-bundle";
+    const directPurchaseMaterial = useDirectPurchaseMaterial && selectedProcurement === "auction-bundle";
+    const kernel = getWonderBerryBundleKernel({
+      targetCount, wonderBlackEvent, bundleSize, directPurchaseBase, directPurchaseMaterial,
+    });
+    const purchasedBundles = bundleCountForTargetChance(kernel, requestedChance);
+    const evaluation = evaluateCachedBundleCompletionKernel(kernel, purchasedBundles);
     const strategy = buildWonderBerryStrategy({
       selectedProcurement,
+      directPurchaseBase,
+      directPurchaseMaterial,
       targetCount,
       wonderBlackEvent,
       purchaseUnitSize: bundleSize,
@@ -2432,7 +2442,6 @@ export function calculateWonderBerryPercentileCompletionExpectation(
       auctionFeeRate: template.recovery.auctionFeeRate,
       currency: template.currency,
     });
-    const purchasedBundles = pureCompletionBundle;
     const plan = {
       purchasedBundles,
       maplePointBundles:
@@ -2531,8 +2540,8 @@ export function calculateWonderBerryPercentileCompletionExpectation(
       requiredPurchaseBundles: purchasedBundles,
       suppliedWonderBerries: purchasedBundles * bundleSize,
       unopenedWonderBerries: 0,
-      actualChance,
-      previousChance,
+      actualChance: evaluation.cumulativeChance,
+      previousChance: evaluation.cumulativeChanceBefore,
       netMesoEquivalentAfterRemainingBlackSale:
         completion.costs.netMesoEquivalentAfterRemainingBlackSale,
       plan,
@@ -2928,6 +2937,8 @@ function buildWonderBerryStrategy({
   auctionFeeRate,
   currency,
   procurementPlan = null,
+  directPurchaseBase = false,
+  directPurchaseMaterial = false,
   purchaseUnitLabel: purchaseUnitLabelOverride = null,
 }) {
   const expected = decorateExpectedForWonderBerryProcurement(
@@ -2937,13 +2948,20 @@ function buildWonderBerryStrategy({
   );
   const costToMeso = currency.maplePointToMeso;
   const paybackMeso = PET_PAYBACK_POINTS * costToMeso;
-  const tradeableOutputs = selectedProcurement === "auction-bundle";
+  const tradeableBerryBlacks = selectedProcurement === "auction-bundle";
+  const tradeableOutputs = tradeableBerryBlacks && !directPurchaseBase;
+  const usesDirectPurchases = directPurchaseBase || directPurchaseMaterial;
+  const purchasedBlackCount =
+    (usesDirectPurchases ? expected.sweetSynthesisAttempts : 0) +
+    (directPurchaseMaterial ? expected.dreamSynthesisAttempts : 0);
+  const blackMeso = purchasedBlackCount * wonderBlackMesoPrice;
+  if (usesDirectPurchases) expected.wonderBlacksFromAuction = purchasedBlackCount;
   const netAuctionPrice = (price) => price * (1 - auctionFeeRate);
-  const buildPetRecovery = (count, auctionPrice) => {
+  const buildPetRecovery = (count, auctionPrice, canSell = tradeableOutputs) => {
     const paybackMaplePoints = count * PET_PAYBACK_POINTS;
     const paybackMesoEquivalent = paybackMaplePoints * costToMeso;
     const auctionNetMesoPerPet = netAuctionPrice(auctionPrice);
-    const auctionSaleApplicable = tradeableOutputs && auctionPrice > 0;
+    const auctionSaleApplicable = canSell && auctionPrice > 0;
     const auctionRecoveryMeso = auctionSaleApplicable
       ? count * auctionNetMesoPerPet
       : 0;
@@ -2958,7 +2976,7 @@ function buildWonderBerryStrategy({
       ? null
       : count <= 0
         ? "no-expected-output"
-        : !tradeableOutputs
+        : !canSell
           ? "output-untradeable"
           : !(auctionPrice > 0)
             ? "auction-price-not-provided"
@@ -3003,10 +3021,11 @@ function buildWonderBerryStrategy({
   );
   // 메포 묶음에서 나온 교불 원더 블랙은 다음 합성 재료로 보관한다.
   // 아직 현금화하지 않은 재고이므로 페이백이나 비용 회수로 잡지 않는다.
-  const remainingBlackLedger = tradeableOutputs
+  const remainingBlackLedger = tradeableBerryBlacks
     ? buildPetRecovery(
       expected.remainingWonderBlacks ?? 0,
       wonderBlackMesoPrice,
+      true,
     )
     : buildKeptPetInventory(
       expected.remainingWonderBlacks ?? 0,
@@ -3073,7 +3092,7 @@ function buildWonderBerryStrategy({
   const berryProcurementMesoEquivalent =
     berryMaplePoints * costToMeso + wonderBerryAuctionBundleMeso;
   const grossMesoEquivalent =
-    grossMaplePoints * costToMeso + wonderBerryAuctionBundleMeso;
+    grossMaplePoints * costToMeso + wonderBerryAuctionBundleMeso + blackMeso;
   const remainingBlackPaybackMaplePoints =
     remainingBlackLedger.paybackMaplePoints;
   const remainingBlackPaybackMesoEquivalent =
@@ -3126,9 +3145,9 @@ function buildWonderBerryStrategy({
       : "untradeable",
     outputTradeabilityBasis: tradeableOutputs
       ? "official-rules-derived-inference"
-      : "maple-point-purchase-untradeable",
-    openedWonderBlackTradable: tradeableOutputs,
-    wonderBlackTradable: tradeableOutputs,
+      : directPurchaseBase ? "direct-purchase-base-untradeable" : "maple-point-purchase-untradeable",
+    openedWonderBlackTradable: tradeableBerryBlacks,
+    wonderBlackTradable: tradeableBerryBlacks,
     synthesisBaseTradable: tradeableOutputs,
     synthesisResultTradable: tradeableOutputs,
     lunaDreamTradable: tradeableOutputs,
@@ -3144,6 +3163,7 @@ function buildWonderBerryStrategy({
     wonderBerryAuctionBundleMeso,
     berryProcurementMesoEquivalent,
     crystalMaplePoints,
+    ...(usesDirectPurchases && { blackMeso }),
     grossMaplePoints,
     wonderPetPaybackMaplePoints,
     berryRecoveryMaplePoints: wonderPetPaybackMaplePoints,
@@ -3156,10 +3176,10 @@ function buildWonderBerryStrategy({
     remainingBlackPaybackMaplePoints,
     remainingBlackPaybackMesoEquivalent,
     remainingBlackAuctionRecoveryMeso,
-    remainingTradeableBlackPaybackMaplePoints: tradeableOutputs
+    remainingTradeableBlackPaybackMaplePoints: tradeableBerryBlacks
       ? remainingBlackPaybackMaplePoints
       : 0,
-    remainingTradeableBlackPaybackMesoEquivalent: tradeableOutputs
+    remainingTradeableBlackPaybackMesoEquivalent: tradeableBerryBlacks
       ? remainingBlackPaybackMesoEquivalent
       : 0,
     remainingUntradeableBlackPaybackMaplePoints: 0,
@@ -3217,10 +3237,10 @@ function buildWonderBerryStrategy({
     keyAuctionSaleApplied,
     keyAuctionSaleNonApplicationReason,
     remainingBlackMethod: remainingBlackLedger.method,
-    remainingTradeableBlackMethod: tradeableOutputs
+    remainingTradeableBlackMethod: tradeableBerryBlacks
       ? remainingBlackLedger.method
       : null,
-    remainingUntradeableBlackMethod: tradeableOutputs
+    remainingUntradeableBlackMethod: tradeableBerryBlacks
       ? null
       : "keep",
     remainingBlackPaybackMaplePoints,
@@ -3237,7 +3257,7 @@ function buildWonderBerryStrategy({
     remainingUntradeableBlackAuctionSaleApplicable: false,
     remainingUntradeableBlackAuctionSaleApplied: false,
     remainingUntradeableBlackAuctionSaleNonApplicationReason:
-      tradeableOutputs
+      tradeableBerryBlacks
         ? "no-expected-output"
         : (expected.remainingUntradeableWonderBlacks ?? 0) > 0
           ? "inventory-kept"
@@ -3285,6 +3305,8 @@ function buildWonderBerryStrategy({
     targetCount,
     wonderBlackEvent,
     bundleSize: purchaseUnitSize,
+    directPurchaseBase,
+    directPurchaseMaterial,
   });
   const checkpoints = [0.5, 0.9, 0.95].map((chance) => {
     const units = bundleCountForTargetChance(kernel, chance);
@@ -3312,6 +3334,8 @@ function buildWonderBerryStrategy({
       purchaseUnitLabel,
       maplePointBundleSize,
       selectedProcurement,
+      ...(directPurchaseBase && { directPurchaseBase: true }),
+      ...(directPurchaseMaterial && { directPurchaseMaterial: true }),
       openEntireBundle: true,
       openEntirePurchaseUnit: true,
       pendingSweetFirst: true,
@@ -3962,6 +3986,18 @@ export function calculateWonderBerryBundleExpectation(options = {}) {
     options.wonderBlackMesoPrice ?? 0,
     "원더 블랙 시세",
   );
+  const directPurchaseBase = options.directPurchaseBase === true;
+  const directPurchaseMaterial = options.directPurchaseMaterial === true;
+  if (directPurchaseBase && (
+    procurementMode !== "auction-bundle" || tradeableOutputRequired || !(wonderBlackMesoPrice > 0)
+  )) {
+    throw new RangeError("교불 베이스를 직접 구매하려면 원더 블랙과 경매장 원더베리 시세가 필요합니다.");
+  }
+  if (directPurchaseMaterial && (
+    procurementMode !== "auction-bundle" || !tradeableOutputRequired || !(wonderBlackMesoPrice > 0)
+  )) {
+    throw new RangeError("교가 합성에서 재료를 직접 구매하려면 원더 블랙과 경매장 원더베리 시세가 필요합니다.");
+  }
   const currency = resolveCostConversion(options);
   const lunaDreamAuctionMesoPrice = finiteNonNegative(
     options.lunaDreamAuctionMesoPrice ?? options.lunaDreamMesoRecovery ?? 0,
@@ -4008,14 +4044,22 @@ export function calculateWonderBerryBundleExpectation(options = {}) {
       directSolution.remainingWonderBlackDistribution,
   });
   const auctionBundle = wonderBerryAuctionBundleMesoPrice > 0
-    ? buildWonderBerryStrategy({
-      ...common,
-      selectedProcurement: "auction-bundle",
-      purchaseUnitSize: bundleSize,
-      rawExpected: directSolution.expected,
-      remainingWonderBlackDistribution:
-        directSolution.remainingWonderBlackDistribution,
-    })
+    ? (() => {
+      const solution = directPurchaseBase || directPurchaseMaterial
+        ? solveUnlimitedBundleKernel(getWonderBerryBundleKernel({
+          targetCount, wonderBlackEvent, bundleSize, directPurchaseBase, directPurchaseMaterial,
+        }))
+        : directSolution;
+      return buildWonderBerryStrategy({
+        ...common,
+        selectedProcurement: "auction-bundle",
+        purchaseUnitSize: bundleSize,
+        rawExpected: solution.expected,
+        remainingWonderBlackDistribution: solution.remainingWonderBlackDistribution,
+        directPurchaseBase,
+        directPurchaseMaterial,
+      });
+    })()
     : null;
   const hybridBundle = wonderBerryAuctionBundleMesoPrice > 0
     ? (() => {
@@ -4173,11 +4217,26 @@ export function calculateWonderBerryBundleCompletionExpectation(
     ...common,
     selectedProcurement: "maple-point-bundle",
   });
+  const directPurchaseBase = template.policy.directPurchaseBase === true;
+  const directPurchaseMaterial = template.policy.directPurchaseMaterial === true;
+  const auctionEvaluation = directPurchaseBase || directPurchaseMaterial
+    ? evaluateCachedBundleCompletionKernel(getWonderBerryBundleKernel({
+        targetCount: template.targetCount,
+        wonderBlackEvent: template.wonderBlackEvent,
+        bundleSize: template.purchaseUnitSize,
+        directPurchaseBase,
+        directPurchaseMaterial,
+      }), completionBundle)
+    : evaluation;
   const auctionBundle =
     template.costs.wonderBerryAuctionBundleMesoPrice > 0
       ? buildWonderBerryStrategy({
         ...common,
         selectedProcurement: "auction-bundle",
+        directPurchaseBase,
+        directPurchaseMaterial,
+        rawExpected: auctionEvaluation.expected,
+        remainingWonderBlackDistribution: auctionEvaluation.remainingWonderBlackDistribution,
       })
       : null;
   const hybridKernel =
@@ -4245,7 +4304,7 @@ export function calculateWonderBerryBundleCompletionExpectation(
   );
   const selectedEvaluation = strategy.selectedProcurement === "hybrid-bundle"
     ? hybridEvaluation
-    : evaluation;
+    : strategy.selectedProcurement === "auction-bundle" ? auctionEvaluation : evaluation;
   const wonderBerryProcurement = {
     ...strategy.procurement,
     mode: template.wonderBerryProcurement.mode,
@@ -4297,7 +4356,7 @@ export function calculateWonderBerryBundleCompletionExpectation(
     remainingWonderBlackDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? null
-        : evaluation.remainingWonderBlackDistribution,
+        : selectedEvaluation.remainingWonderBlackDistribution,
     remainingHybridInventoryDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? hybridEvaluation.remainingHybridInventoryDistribution
@@ -4305,7 +4364,7 @@ export function calculateWonderBerryBundleCompletionExpectation(
     completionRemainingWonderBlackDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? null
-        : evaluation.completionRemainingWonderBlackDistribution,
+        : selectedEvaluation.completionRemainingWonderBlackDistribution,
     completionRemainingHybridInventoryDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? hybridEvaluation.completionRemainingHybridInventoryDistribution
@@ -4398,11 +4457,26 @@ export function calculateCappedWonderBerryBundleExpectation(options = {}) {
     ...common,
     selectedProcurement: "maple-point-bundle",
   });
+  const directPurchaseBase = template.policy.directPurchaseBase === true;
+  const directPurchaseMaterial = template.policy.directPurchaseMaterial === true;
+  const auctionEvaluation = directPurchaseBase || directPurchaseMaterial
+    ? evaluateCappedBundleKernel(getWonderBerryBundleKernel({
+        targetCount: template.targetCount,
+        wonderBlackEvent: template.wonderBlackEvent,
+        bundleSize: template.purchaseUnitSize,
+        directPurchaseBase,
+        directPurchaseMaterial,
+      }), maxBundles)
+    : evaluation;
   const auctionBundle =
     template.costs.wonderBerryAuctionBundleMesoPrice > 0
       ? buildWonderBerryStrategy({
         ...common,
         selectedProcurement: "auction-bundle",
+        directPurchaseBase,
+        directPurchaseMaterial,
+        rawExpected: auctionEvaluation.expected,
+        remainingWonderBlackDistribution: auctionEvaluation.remainingWonderBlackDistribution,
       })
       : null;
   const hybridKernel =
@@ -4461,7 +4535,7 @@ export function calculateCappedWonderBerryBundleExpectation(options = {}) {
       : "explicit-procurement-mode";
   comparison.maplePointBundle.actualChance = evaluation.actualChance;
   if (comparison.auctionBundle) {
-    comparison.auctionBundle.actualChance = evaluation.actualChance;
+    comparison.auctionBundle.actualChance = auctionEvaluation.actualChance;
   }
   if (comparison.hybridBundle && hybridEvaluation) {
     comparison.hybridBundle.actualChance =
@@ -4469,7 +4543,7 @@ export function calculateCappedWonderBerryBundleExpectation(options = {}) {
   }
   const selectedEvaluation = strategy.selectedProcurement === "hybrid-bundle"
     ? hybridEvaluation
-    : evaluation;
+    : strategy.selectedProcurement === "auction-bundle" ? auctionEvaluation : evaluation;
   const wonderBerryProcurement = {
     ...strategy.procurement,
     mode: template.wonderBerryProcurement.mode,
@@ -4513,7 +4587,7 @@ export function calculateCappedWonderBerryBundleExpectation(options = {}) {
     remainingWonderBlackDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? null
-        : evaluation.remainingWonderBlackDistribution,
+        : selectedEvaluation.remainingWonderBlackDistribution,
     remainingHybridInventoryDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? hybridEvaluation.remainingHybridInventoryDistribution
@@ -4521,7 +4595,7 @@ export function calculateCappedWonderBerryBundleExpectation(options = {}) {
     successfulRemainingWonderBlackDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? null
-        : evaluation.successfulRemainingWonderBlackDistribution,
+        : selectedEvaluation.successfulRemainingWonderBlackDistribution,
     successfulRemainingHybridInventoryDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? hybridEvaluation.successfulRemainingHybridInventoryDistribution
@@ -4529,7 +4603,7 @@ export function calculateCappedWonderBerryBundleExpectation(options = {}) {
     failedRemainingWonderBlackDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? null
-        : evaluation.failedRemainingWonderBlackDistribution,
+        : selectedEvaluation.failedRemainingWonderBlackDistribution,
     failedRemainingHybridInventoryDistribution:
       strategy.selectedProcurement === "hybrid-bundle"
         ? hybridEvaluation.failedRemainingHybridInventoryDistribution
@@ -4667,6 +4741,7 @@ export function calculatePetExpectation(options = {}) {
   if (
     !tradeableOutputRequired &&
     sourceMode === "auction" &&
+    options.directPurchaseBase !== true &&
     !(wonderBlackMesoPrice > 0)
   ) {
     throw new RangeError("경매장 준비를 선택했다면 원더 블랙 시세를 입력해야 합니다.");
@@ -4702,6 +4777,8 @@ export function calculatePetExpectation(options = {}) {
     wonderBerryAuctionBundleMesoPrice,
     wonderBerryProcurementMode:
       options.wonderBerryProcurementMode,
+    directPurchaseBase: options.directPurchaseBase,
+    directPurchaseMaterial: options.directPurchaseMaterial,
     tradeableOutputRequired,
     lunaCrystalPrice,
     wonderBlackMesoPrice,
@@ -4764,10 +4841,9 @@ export function calculatePetExpectation(options = {}) {
       bundlePurchase.costs.netMesoEquivalentAfterRemainingBlackSale /
       targetCount,
   };
-  let selectedSource = tradeableOutputRequired
-    ? "wonderberry"
-    : sourceMode;
-  if (!tradeableOutputRequired && sourceMode === "cheapest") {
+  const bundleOnly = tradeableOutputRequired || options.directPurchaseBase === true;
+  let selectedSource = bundleOnly ? "wonderberry" : sourceMode;
+  if (!bundleOnly && sourceMode === "cheapest") {
     const candidates = [
       wonderberryComparisonScenario,
       auctionScenario,
@@ -5276,7 +5352,7 @@ export function calculatePetExpectation(options = {}) {
       wonderBlacks: bundlePurchase.expected.wonderBlacksPulled,
       wonderBlacksFromBerry:
         bundlePurchase.expected.wonderBlacksPulled,
-      wonderBlacksFromAuction: 0,
+      wonderBlacksFromAuction: bundlePurchase.expected.wonderBlacksFromAuction ?? 0,
       wonderBerries: bundlePurchase.expected.openedWonderBerries,
       wonderBlacksFromMaplePointWonderBerry:
         bundlePurchase.expected.untradeableWonderBlacksPulled ?? 0,
@@ -5285,7 +5361,7 @@ export function calculatePetExpectation(options = {}) {
           bundlePurchase.expected.wonderBlacksPulled,
     });
     Object.assign(result.costs, bundlePurchase.costs, {
-      blackMeso: 0,
+      blackMeso: bundlePurchase.costs.blackMeso ?? 0,
       berryCash: bundlePurchase.costs.berryMaplePoints,
       crystalCash: bundlePurchase.costs.crystalMaplePoints,
       grossCash: bundlePurchase.costs.grossMaplePoints,
