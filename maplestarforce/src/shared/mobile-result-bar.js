@@ -14,41 +14,39 @@ function compactLabel(label) {
 }
 
 function resultSummary(result) {
-  const explicit = result.querySelector("[data-mobile-result-summary]");
-  if (explicit) {
-    return {
-      label: compactLabel(explicit.dataset.mobileResultLabel || text(explicit)),
-      value: explicit.dataset.mobileResultValue || text(explicit.querySelector("strong")),
-    };
-  }
-
   const hero = result.querySelector(".result-hero");
   if (hero) {
     return {
       label: compactLabel(text(hero.querySelector(".result-hero__label"))),
-      value: text(hero.querySelector("strong")),
+      amount: hero.querySelector("strong"),
     };
   }
 
-  const metrics = [...result.querySelectorAll(".metric")];
-  const averageCost = metrics.find((metric) =>
-    /평균.*비용|비용.*평균/.test(text(metric.querySelector("span"))),
-  );
-  if (averageCost) {
+  const reach = result.querySelector(".reach-control");
+  const manual = reach?.dataset.mode === "chance";
+  const chance = reach?.dataset.chance;
+  // 추가옵션은 평균 확률의 기준으로 사용하는 환불과 같은 행을 표시한다.
+  const source = reach?.querySelector("[data-mobile-result-source]");
+  if (source) {
     return {
-      label: "평균 비용",
-      value: text(averageCost.querySelector("strong")),
+      label: text(source.querySelector("th")) + " " + (chance || "평균"),
+      amount: source.querySelector(manual ? "td:last-child strong" : "td:first-of-type strong"),
     };
   }
 
-  if (result.querySelector(".add-option-result-table")) {
-    return { label: "환불별 평균 비용", value: "" };
+  // 비교표의 마지막 행은 총비용, 메소를 쓰지 않는 계산기에서는 필요 재료다.
+  const metric = reach?.querySelector(manual
+    ? ".reach-comparison .metric:last-child"
+    : ".reach-comparison .metric:nth-last-child(2)");
+  if (metric) {
+    const unit = text(metric.querySelector("span")).replace(/^필요 솔 에르다 조각$/, "조각");
+    return { label: (chance || "평균") + " " + unit, amount: metric.querySelector("strong") };
   }
 
-  return {
-    label: text(result.querySelector("h2")) || "계산 결과",
-    value: "",
-  };
+  const total = [...result.querySelectorAll(".metric")].find((box) =>
+    /평균.*비용|비용.*평균/.test(text(box.querySelector("span"))),
+  );
+  return { label: "평균 비용", amount: total?.querySelector("strong") };
 }
 
 function createBar() {
@@ -74,35 +72,71 @@ function createBar() {
   return bar;
 }
 
+// 총액이 첫 화면에 들어오면 요약을 위한 공간을 따로 두지 않는다.
+// 긴 입력 폼에서는 상단에 한 줄을 확보해 첫 입력칸과 겹치지 않게 한다.
+function trackMobileAmount(bar, tool) {
+  const mobile = window.matchMedia("(max-width: 760px)");
+  let amount = null;
+  const syncVisibility = () => {
+    if (!mobile.matches || !amount) {
+      bar.hidden = true;
+      return;
+    }
+    const rect = amount.getBoundingClientRect();
+    const inline = !bar.hidden && !bar.classList.contains("mobile-result-bar--pinned");
+    const rowHeight = inline ? bar.offsetHeight + (parseFloat(getComputedStyle(bar).marginBottom) || 0)
+      + (parseFloat(getComputedStyle(bar.parentElement).rowGap) || 0) : 0;
+    const fits = rect.bottom + window.scrollY - rowHeight <= window.innerHeight;
+    const above = rect.top < 48;
+    bar.classList.toggle("mobile-result-bar--pinned", fits);
+    bar.classList.toggle("mobile-result-bar--above", above);
+    bar.classList.toggle("mobile-result-bar--at-result", !above && rect.bottom <= window.innerHeight);
+    bar.hidden = fits && !above;
+  };
+
+  const visibility = new IntersectionObserver(syncVisibility, {
+    threshold: [0, 1],
+    rootMargin: "-48px 0px 0px",
+  });
+  const resize = new ResizeObserver(syncVisibility);
+  resize.observe(tool);
+  window.addEventListener("resize", syncVisibility);
+  return (next) => {
+    if (next !== amount) {
+      visibility.disconnect();
+      amount = next;
+      if (amount) visibility.observe(amount);
+    }
+    syncVisibility();
+  };
+}
+
 /**
- * 모바일 계산기에서 현재 결과를 화면 아래에 요약하고, 누르면 결과 카드로 이동한다.
+ * 모바일 계산기에서 입력 중에도 현재 비용을 표시하고, 누르면 결과 카드로 이동한다.
  * 각 계산기는 결과 영역을 통째로 다시 그리므로 #tool을 감시해 최신 값을 읽는다.
  */
 export function installMobileResultBar(tool = document.querySelector("#tool")) {
   if (!tool || document.getElementById(MOBILE_RESULT_BAR_ID)) return;
 
   const bar = createBar();
-  document.body.append(bar);
+  tool.before(bar);
+  const trackAmount = trackMobileAmount(bar, tool);
   let currentResult = null;
   let scheduled = false;
 
   const refresh = () => {
     scheduled = false;
     currentResult = tool.querySelector(".calculator-result");
-    if (!currentResult) {
-      bar.hidden = true;
-      document.body.classList.remove("has-mobile-result-bar");
-      return;
-    }
-
-    const summary = resultSummary(currentResult);
+    const ready = currentResult && !currentResult.querySelector(".result-empty, #hexa-reach[hidden]");
+    const summary = ready ? resultSummary(currentResult) : null;
+    const amount = summary?.amount ?? null;
+    if (!amount) return trackAmount(null);
+    const value = text(amount);
     bar.querySelector(".mobile-result-bar__label").textContent = summary.label;
-    const value = bar.querySelector(".mobile-result-bar__value");
-    value.textContent = summary.value;
-    value.hidden = !summary.value;
-    bar.title = [summary.label, summary.value, "결과 보기"].filter(Boolean).join(" · ");
-    bar.hidden = false;
-    document.body.classList.add("has-mobile-result-bar");
+    bar.querySelector(".mobile-result-bar__value").textContent = value;
+    bar.title = [summary.label, value, "결과 보기"].join(" · ");
+    bar.setAttribute("aria-label", bar.title);
+    trackAmount(amount);
   };
 
   const scheduleRefresh = () => {
@@ -116,17 +150,25 @@ export function installMobileResultBar(tool = document.querySelector("#tool")) {
     childList: true,
     subtree: true,
     characterData: true,
+    attributeFilter: ["hidden", "data-mode", "data-chance"],
   });
 
   bar.addEventListener("click", () => {
     const result = tool.querySelector(".calculator-result") || currentResult;
-    result?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!result) return;
+    result.tabIndex = -1;
+    result.focus({ preventScroll: true });
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      result.scrollIntoView({ block: "start" });
+    } else {
+      result.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   });
 
   refresh();
 }
 
-/** 스타포스는 위쪽 합계가 화면 밖으로 사라졌을 때 장비 버튼 옆에서 안내한다. */
+/** 스타포스는 합계가 화면 밖으로 사라지면 총비용과 복귀 버튼을 고정한다. */
 export function installStarforceMobileResultBar() {
   const result = document.querySelector("#starforce-total");
   if (!result || document.getElementById(MOBILE_RESULT_BAR_ID)) return;
@@ -135,17 +177,19 @@ export function installStarforceMobileResultBar() {
   bar.classList.add("mobile-result-bar--starforce");
   bar.setAttribute("aria-controls", result.id);
   bar.querySelector(".mobile-result-bar__label").textContent = "준비할 메소";
-  document.body.append(bar);
+  const tool = result.closest(".layout");
+  const cost = result.querySelector("#total-cost");
+  tool.before(bar);
+  const trackAmount = trackMobileAmount(bar, tool);
 
-  const mobile = window.matchMedia("(max-width: 760px)");
   let scheduled = false;
   const refresh = () => {
     scheduled = false;
-    const value = text(result.querySelector("#total-cost"));
+    const value = text(cost);
     bar.querySelector(".mobile-result-bar__value").textContent = value;
-    bar.title = `준비할 메소 ${value} · 결과 보기`;
-    bar.setAttribute("aria-label", `준비할 메소 ${value}, 위쪽 계산 결과로 이동`);
-    bar.hidden = !mobile.matches || result.getBoundingClientRect().bottom >= 0;
+    bar.title = "준비할 메소 " + value + " · 결과 보기";
+    bar.setAttribute("aria-label", bar.title);
+    trackAmount(document.querySelector("#items .item__details") ? cost : null);
   };
   const scheduleRefresh = () => {
     if (scheduled) return;
@@ -153,16 +197,10 @@ export function installStarforceMobileResultBar() {
     requestAnimationFrame(refresh);
   };
 
-  // 캐릭터 장비창·목록 변화와 합계 갱신도 위치 및 표시 금액에 반영한다.
+  // 장비 추가·삭제와 합계 변경을 함께 반영한다.
   const observer = new MutationObserver(scheduleRefresh);
-  observer.observe(result.closest(".card--enhance"), {
-    childList: true,
-    subtree: true,
-    characterData: true,
-  });
-  window.addEventListener("scroll", scheduleRefresh, { passive: true });
-  window.addEventListener("resize", scheduleRefresh);
-  mobile.addEventListener("change", scheduleRefresh);
+  observer.observe(document.querySelector("#items"), { childList: true });
+  observer.observe(cost, { childList: true, characterData: true, subtree: true });
 
   bar.addEventListener("click", () => {
     result.focus({ preventScroll: true });

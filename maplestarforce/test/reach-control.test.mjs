@@ -36,7 +36,9 @@ test("mean endpoints remain exact; moving the slider selects a finite manual qua
     range.value = "100";
     range.dispatchEvent(new Event("input"));
     assert.deepEqual(selected, { value: 99.99, average: false });
+    assert.equal(control.dataset.chance, "99.99%");
     reset.dispatchEvent(new Event("click"));
+    assert.equal(control.dataset.chance, "");
     assert.deepEqual(selected, { value: 100, average: true });
     range.value = "0";
     range.dispatchEvent(new Event("input"));
@@ -73,7 +75,7 @@ test("mean endpoints remain exact; moving the slider selects a finite manual qua
   } finally { globalThis.document = original; }
 });
 
-test("비교 열은 평균에서 값을 비우고 선택 확률을 적용해도 같은 위치를 쓴다", () => {
+test("평균에서는 비교 열을 숨기고 확률을 입력하면 비교 값을 다시 표시한다", () => {
   const original = globalThis.document;
   globalThis.document = { createElement: (tag) => new Element(tag) };
   try {
@@ -84,10 +86,11 @@ test("비교 열은 평균에서 값을 비우고 선택 확률을 적용해도 
     const [average, heading, attempts, needed, cost, budget] = comparison.node.children;
     assert.equal(average.textContent, "평균");
     comparison.update(null);
-    assert.equal(heading.textContent, "도달 기준");
+    assert.equal(heading.hidden, true);
     assert.equal(needed.lastElementChild.attributes.get("aria-hidden"), "true");
     comparison.update(90, "93회", "46.5억 메소");
-    assert.equal(heading.textContent, "90.00% 도달");
+    assert.equal(heading.hidden, false);
+    assert.equal(heading.textContent, "90.00% 이내 성공");
     assert.equal(needed.lastElementChild.attributes.get("aria-hidden"), "false");
     assert.equal(needed.lastElementChild.textContent, "93회");
     assert.equal(budget.lastElementChild.textContent, "46.5억 메소");

@@ -129,6 +129,7 @@ export function createReachComparison(rows) {
   const selectedValues = rows.map(({ label, average, highlight = false }) => {
     const mean = metric(label, average);
     const selected = metric(label, average);
+    selected.classList.add("reach-comparison__selected");
     selected.lastElementChild.classList.add("reach-comparison__target");
     if (highlight) {
       mean.classList.add("reach-comparison__highlight");
@@ -141,6 +142,7 @@ export function createReachComparison(rows) {
   return {
     node,
     update(chance, ...values) {
+      selectedHeading.hidden = chance === null;
       selectedHeading.textContent = formatReachChanceHeading(chance);
       for (const [index, value] of selectedValues.entries()) {
         value.setAttribute("aria-hidden", String(chance === null));

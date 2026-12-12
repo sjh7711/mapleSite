@@ -713,6 +713,7 @@ function resultCard() {
   const averageChance = averageSource ? calculateGeometricMeanChance(averageSource.probability) : null;
   const chanceRows = sources.map((source) => {
     const row = document.createElement("tr");
+    if (source === averageSource) row.dataset.mobileResultSource = "";
     const name = element("th", "", getAddOptionSourceLabel(source.key));
     name.scope = "row";
     const average = element("td", "add-option-estimate");
@@ -743,6 +744,7 @@ function resultCard() {
     onChange: (chancePercent, { average }) => {
       state.targetChanceAverage = average;
       if (!average && chancePercent !== null) state.targetChancePercent = chancePercent;
+      chanceHeading.hidden = average;
       chanceHeading.textContent = formatReachChanceHeading(average ? null : chancePercent);
       for (const { probability, price, cell } of chanceRows) {
         cell.setAttribute("aria-hidden", String(average));

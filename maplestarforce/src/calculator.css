@@ -182,42 +182,40 @@
   top: 14px;
 }
 
-/* 모바일에서는 입력 카드가 길어도 현재 결과와 이동 동작을 화면 아래에 둔다. */
+/* 입력 중에도 비용이 보이도록 폼 위 요약을 화면 상단에 고정한다. */
 .mobile-result-bar {
   display: none;
 }
 
 @media (max-width: 760px) {
   .mobile-result-bar:not([hidden]) {
-    position: fixed;
-    left: 50%;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    z-index: 65;
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 30;
+    width: 100%;
+    margin-bottom: 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    width: min(560px, calc(100vw - 24px));
     min-height: 48px;
     padding: 9px 12px 9px 14px;
     border: 1px solid rgba(255, 190, 0, 0.58);
     border-radius: 12px;
-    background: var(--surface-overlay, rgba(27, 30, 38, 0.96));
+    background: var(--card);
     color: var(--text);
     font: inherit;
     text-align: left;
-    transform: translateX(-50%);
     cursor: pointer;
-    backdrop-filter: blur(12px);
   }
 
   .mobile-result-bar__summary {
     min-width: 0;
     display: flex;
     align-items: baseline;
-    gap: 7px;
-    overflow: hidden;
-    white-space: nowrap;
+    flex-wrap: wrap;
+    gap: 2px 7px;
+    word-break: keep-all;
   }
 
   .mobile-result-bar__label {
@@ -228,10 +226,9 @@
 
   .mobile-result-bar__value {
     min-width: 0;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     color: var(--accent);
     font-size: 0.9375rem;
-    text-overflow: ellipsis;
   }
 
   .mobile-result-bar__action {
@@ -246,6 +243,10 @@
     margin-left: 4px;
   }
 
+  .mobile-result-bar--above .mobile-result-bar__action::after {
+    content: "↑";
+  }
+
   .mobile-result-bar:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -255,8 +256,13 @@
     scroll-margin-top: 12px;
   }
 
-  body.has-mobile-result-bar .page {
-    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  .calculator-result:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  body[data-toolnav-drawer="open"] .mobile-result-bar,
+  .calculator-shell:has(.search-select[data-open="true"]) .mobile-result-bar {
+    visibility: hidden;
   }
 }
 
@@ -695,6 +701,10 @@
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
+.page--scroll .scroll-settings-section--cost .settings--row {
+  align-items: end;
+}
+
 .page--scroll .field--inline {
   flex-direction: column;
   align-items: stretch;
@@ -702,6 +712,7 @@
 }
 
 .page--scroll .field--inline > span {
+  word-break: keep-all;
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
@@ -846,6 +857,7 @@
 }
 
 .page--pet .field > span {
+  word-break: keep-all;
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
@@ -920,6 +932,8 @@
 
 .page--pet .pet-result-unit {
   display: flex;
+  flex: none;
+  white-space: nowrap;
   gap: 4px;
 }
 
@@ -927,6 +941,12 @@
   min-height: 28px;
   padding: 3px 8px;
   font-size: 0.72rem;
+}
+
+.page--pet .pet-rate-link {
+  margin-top: 8px;
+  font-size: 0.8125rem;
+  word-break: keep-all;
 }
 
 .page--pet .pet-result-basis {
@@ -1368,6 +1388,18 @@
   color: var(--muted);
   text-align: center;
   font-size: 0.875rem;
+}
+
+.page--calculator .target-prompt {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  word-break: keep-all;
+}
+
+.page--calculator .target-prompt .button {
+  min-height: 44px;
+  color: var(--accent);
 }
 
 .page--scroll .scroll-return-calculation {
@@ -2044,13 +2076,19 @@
 }
 
 .page--calculator .reach-comparison .metric strong {
+  text-wrap: balance;
+  word-break: keep-all;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
-.page--calculator .reach-comparison__target[aria-hidden="true"],
-.page--calculator .add-option-estimate[aria-hidden="true"] > * {
-  visibility: hidden;
+.page--calculator .reach-control[data-mode="average"] .reach-comparison {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page--calculator .reach-control[data-mode="average"] .reach-comparison__selected,
+.page--calculator .add-option-estimate[aria-hidden="true"] {
+  display: none;
 }
 
 .page--calculator .reach-control[data-mode="average"] .reach-comparison__highlight strong,
@@ -4269,6 +4307,9 @@ html[data-equipment-tooltip-layout] {
 }
 
 .page--scroll .scroll-policy__current-action strong {
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   color: var(--accent);
 }
 
@@ -4387,6 +4428,12 @@ html[data-equipment-tooltip-layout] {
 .page--calculator .add-option-result-table td {
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+.page--calculator .add-option-result-table thead th:last-child {
+  white-space: normal;
+  word-break: keep-all;
+  text-wrap: balance;
 }
 
 .page--calculator .add-option-result-table th[scope="row"] {
@@ -4517,6 +4564,14 @@ html[data-equipment-tooltip-layout] {
 
   .page--ability .ability-target-row[data-mode="value"] {
     grid-template-columns: 70px minmax(180px, 1fr) minmax(108px, 0.42fr);
+  }
+}
+
+@media (min-width: 621px) and (max-width: 1279px) {
+  .page--pet .pet-draw-settings,
+  .page--pet .pet-cost-grid--rates,
+  .page--pet .pet-cost-grid--auction {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -4678,6 +4733,15 @@ html[data-equipment-tooltip-layout] {
 
   .page--scroll .scroll-methods .chip {
     width: 100%;
+  }
+
+  .page--pet .pet-result-hero__head {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+  }
+
+  .page--pet .pet-result-unit {
+    align-self: flex-end;
   }
 
   .page--pet .pet-rate-grid,
@@ -5121,4 +5185,45 @@ html[data-equipment-tooltip-layout] {
 @media (max-width: 420px) {
  .page--ability .ability-stepper-row { grid-template-columns: 19px minmax(0, 1fr) 65px; }
  .page--ability .ability-stepper-lock { grid-column: 2 / 4; }
+}
+
+/* A closed input keeps its accessible value. The visual label can wrap. */
+.page--ability .ability-target-type[data-selected-label]:not([data-selected-label=""], [data-open="true"]) {
+  display: grid;
+}
+
+.page--ability .ability-target-type[data-selected-label]:not([data-selected-label=""], [data-open="true"])::after {
+  content: attr(data-selected-label);
+  grid-area: 1 / 1;
+  align-self: center;
+  padding: 8px 62px 8px 11px;
+  text-wrap: balance;
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.page--ability .ability-target-type[data-selected-label]:not([data-selected-label=""], [data-open="true"]) .search-select__input {
+  grid-area: 1 / 1;
+  height: 100%;
+  color: transparent;
+  caret-color: transparent;
+}
+
+@media (max-width: 410px) {
+  .page--pet .pet-probability-table :is(th, td) {
+    padding-inline: 3px;
+    font-size: 0.72rem;
+  }
+
+  .page--pet .pet-probability-table :is(th, td):last-child {
+    text-wrap: balance;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
 }

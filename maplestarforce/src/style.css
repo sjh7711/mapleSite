@@ -366,6 +366,17 @@ input:focus {
   overflow-x: auto;
 }
 
+.table-scroll-hint {
+  text-align: right;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.table-scroll--more {
+  mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -1556,34 +1567,51 @@ td:not(.empty):nth-last-child(-n + 2) {
     pointer-events: none;
   }
 
+  /* 합계가 화면 위로 지나가면 가장자리에 요약을 고정한다. */
   .mobile-result-bar--starforce:not([hidden]) {
-    position: fixed;
-    top: 12px;
-    right: 72px;
-    z-index: 45;
-    display: inline-flex;
+    position: sticky;
+    top: 0;
+    z-index: 35;
+    display: flex;
+    width: 100%;
     align-items: center;
+    justify-content: space-between;
     gap: 12px;
-    max-width: calc(100vw - 84px);
-    height: 40px;
-    padding: 0 10px;
-    border: 1px solid var(--accent);
-    border-radius: 10px;
+    min-height: 44px;
+    padding: max(6px, env(safe-area-inset-top)) 14px 6px;
+    border: 0;
+    border-bottom: 1px solid var(--accent);
     background: var(--card);
     color: var(--text);
     font: inherit;
     cursor: pointer;
   }
 
+  .page .mobile-result-bar--pinned:not([hidden]) {
+    position: fixed;
+    inset: 0 0 auto;
+    width: 100%;
+    margin: 0;
+  }
+
+  .mobile-result-bar--at-result {
+    visibility: hidden;
+  }
+
+  html:has(.mobile-result-bar:not([hidden])) {
+    scroll-padding-top: calc(60px + env(safe-area-inset-top));
+  }
+
   .mobile-result-bar--starforce .mobile-result-bar__label {
-    display: none;
+    margin-right: 7px;
+    color: var(--muted);
+    font-size: 0.8125rem;
   }
 
   .mobile-result-bar--starforce .mobile-result-bar__summary {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
   }
 
   .mobile-result-bar--starforce .mobile-result-bar__value {
@@ -1599,6 +1627,10 @@ td:not(.empty):nth-last-child(-n + 2) {
   }
 
   .mobile-result-bar--starforce .mobile-result-bar__action::after {
+    content: " ↓";
+  }
+
+  .mobile-result-bar--starforce.mobile-result-bar--above .mobile-result-bar__action::after {
     content: " ↑";
   }
 
@@ -3012,6 +3044,20 @@ input,
   width: 18px;
   display: grid;
   gap: 4px;
+}
+
+.page__brand:has(.page__tool-name) .toolnav-toggle__label {
+  display: block;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.2;
+}
+.page__tool-name {
+  display: block;
+  font-size: 1.125rem;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
 .toolnav-toggle__label {

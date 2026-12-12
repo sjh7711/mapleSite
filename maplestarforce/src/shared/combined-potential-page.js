@@ -1,3 +1,4 @@
+import { emptyTargetPrompt } from "./potential-form-ui.js";
 import { calculatorStorage, registerResultShare } from "./result-share-state.js";
 import {
   POTENTIAL_GRADES,
@@ -697,7 +698,10 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
       targetType: target.type,
       target: Number(target.value),
     }));
-    if (!targets.length) return section;
+    if (!targets.length) {
+      section.append(emptyTargetPrompt());
+      return section;
+    }
     if (tableState !== "ready" || !regularTables || !additionalTables) {
       const empty = element("div", "result-empty", tableMessage);
       empty.dataset.tone = tableState === "error" ? "error" : "";

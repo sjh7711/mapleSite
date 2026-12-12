@@ -87,8 +87,13 @@ test("모바일 계산기는 즉시 갱신되는 결과 이동 막대를 공통�
   assert.match(bar, /scrollIntoView\(\{ behavior: "smooth", block: "start" \}\)/);
   assert.match(bar, /평균.*비용\|비용.*평균/);
   assert.match(css, /@media \(max-width: 760px\)[\s\S]*?\.mobile-result-bar:not\(\[hidden\]\)/);
-  assert.match(css, /position:\s*fixed/);
-  assert.match(css, /env\(safe-area-inset-bottom\)/);
+  assert.match(bar, /tool\.before\(bar\)/);
+  assert.match(bar, /new IntersectionObserver/);
+  assert.match(bar, /mobile-result-bar--at-result/);
+  assert.match(css, /\.mobile-result-bar:not\(\[hidden\]\)\s*\{[^}]*position:\s*sticky/);
+  assert.match(bar, /visibility\.observe\(amount\)/);
+  assert.match(bar, /data-mobile-result-source/);
+  assert.doesNotMatch(css, /\.mobile-result-bar:not\(\[hidden\]\)\s*\{[^}]*position:\s*fixed/);
 });
 
 test("스타포스 모바일 장비 서랍은 햄버거 대신 장비 텍스트 버튼으로 연다", async () => {

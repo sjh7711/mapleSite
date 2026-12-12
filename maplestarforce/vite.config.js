@@ -153,6 +153,7 @@ const pages = {
   "guide-scroll": resolve(__dirname, "guide/scroll/index.html"),
   "guide-pet": resolve(__dirname, "guide/pet/index.html"),
   "guide-soul": resolve(__dirname, "guide/soul/index.html"),
+  "guide-hexa-stat": resolve(__dirname, "guide/hexa-stat/index.html"),
   about: resolve(__dirname, "about/index.html"),
   privacy: resolve(__dirname, "privacy/index.html"),
   sources: resolve(__dirname, "sources/index.html"),
@@ -165,6 +166,19 @@ export default defineConfig({
     sharedTheme(),
     staticToolNav(),
     sharedSiteFooter(),
+    // The VM serves preview builds in a subdirectory. Vite resolves assets
+    // relative to each HTML file, but leaves plain navigation anchors alone.
+    {
+      name: "relative-preview-links",
+      apply: (config, env) => env.command === "build" && env.mode === "preview",
+      transformIndexHtml: {
+        order: "post",
+        handler(html, context) {
+          const base = "../".repeat(context.path.split("/").length - 2) || "./";
+          return html.replace(/(<a\s[^>]*?\bhref=")\/(?!\/)/gu, `$1${base}`);
+        },
+      },
+    },
     applicationPublicAssets(),
     calculatorStartup(),
   ],

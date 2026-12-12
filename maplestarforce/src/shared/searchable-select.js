@@ -50,6 +50,7 @@ export function searchableSelect(options, value, onChange, {
   disabled = false,
   className = "",
   clearable = false,
+  wrapLabel = false,
   placeholder = "검색 또는 선택",
   emptyText = "검색 결과 없음",
   filterOptions,
@@ -111,11 +112,13 @@ export function searchableSelect(options, value, onChange, {
   list.className = "search-select__options";
   list.id = `search-select-options-${nextListId += 1}`;
   list.hidden = true;
+  list.tabIndex = -1;
   list.setAttribute("role", "listbox");
   if (columns > 0) list.dataset.columns = String(columns);
   input.setAttribute("aria-controls", list.id);
 
   const refreshClear = () => {
+    if (wrapLabel) root.dataset.selectedLabel = selected?.label ?? "";
     clear.hidden = !clearable || !selected || selected.value === "";
   };
 
@@ -217,6 +220,8 @@ export function searchableSelect(options, value, onChange, {
       const control = document.createElement("button");
       control.className = "search-select__option";
       control.type = "button";
+      // The combobox owns keyboard focus via aria-activedescendant.
+      control.tabIndex = -1;
       control.id = `${list.id}-option-${index}`;
       control.textContent = option.label;
       control.disabled = option.disabled === true;

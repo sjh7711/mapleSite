@@ -4,7 +4,7 @@ import test from "node:test";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
-const calculators = ["starforce", "potential", "ability", "add-option", "scroll", "pet", "soul"];
+const calculators = ["starforce", "potential", "ability", "add-option", "scroll", "pet", "soul", "hexa-stat"];
 
 test("이용 안내에서 공개 계산기별 정적 사용법과 계산기로 이동할 수 있다", async () => {
   const hub = await read("guide/index.html");
