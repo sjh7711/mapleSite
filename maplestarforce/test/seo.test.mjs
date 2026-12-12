@@ -24,13 +24,14 @@ const PUBLIC_URLS = [
   "https://starforce.pages.dev/guide/scroll/",
   "https://starforce.pages.dev/guide/pet/",
   "https://starforce.pages.dev/guide/soul/",
+  "https://starforce.pages.dev/guide/hexa-stat/",
 ];
 
 const FAVICON_PAGES = [
   "../index.html", "../potential/index.html", "../additional/index.html", "../add-option/index.html",
   "../scroll/index.html", "../ability/index.html", "../pet/index.html", "../soul/index.html",
   "../hexa-stat/index.html", "../sitemap-submit/index.html", "../about/index.html", "../privacy/index.html", "../sources/index.html",
-  "../guide/index.html", ...["starforce", "potential", "add-option", "scroll", "ability", "pet", "soul"].map((tool) => `../guide/${tool}/index.html`),
+  "../guide/index.html", ...["starforce", "potential", "add-option", "scroll", "ability", "pet", "soul", "hexa-stat"].map((tool) => `../guide/${tool}/index.html`),
   ...["login", "starforce-prices", "soul-ether-prices", "blacksmith-inboxes"].map((page) => `../admin/${page}/index.html`),
   "../public/404.html",
 ];

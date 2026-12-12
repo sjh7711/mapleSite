@@ -10,6 +10,23 @@ export function potentialSelectorGroup(label, picker, variant = "grade") {
   return group;
 }
 
+export function emptyTargetPrompt() {
+  const prompt = element("div", "result-empty target-prompt");
+  const choose = element("button", "button button--quiet", "목표 옵션 선택");
+  choose.type = "button";
+  choose.addEventListener("click", () => {
+    const input = document.querySelector(".calculator-targets .target-row .search-select__input:enabled");
+    if (!input) return;
+    const row = input.closest(".target-row");
+    row.scrollIntoView({ block: "center" });
+    const value = row.querySelector(".target-value input:enabled");
+    if (value && !value.value) value.focus({ preventScroll: true });
+    else input.closest(".search-select").openSelect();
+  });
+  prompt.append(element("span", "", "목표 옵션을 하나 이상 선택해 주세요."), choose);
+  return prompt;
+}
+
 export function potentialTargetItem({ select, value, unit = "", disabled = false }) {
   const valueControl = element("span", "target-value");
   valueControl.append(value, element("span", "target-value__unit", unit));

@@ -27,7 +27,7 @@ export function formatReachChancePercent(value) {
 }
 
 export function formatReachChanceHeading(value) {
-  return value === null ? "도달 기준" : formatReachChancePercent(value) + " 도달";
+  return value === null ? "도달 기준" : formatReachChancePercent(value) + " 이내 성공";
 }
 
 export function createReachChanceControl({
@@ -107,6 +107,7 @@ export function createReachChanceControl({
 
   const paintMode = () => {
     control.dataset.mode = averageMode ? "average" : "chance";
+    control.dataset.chance = averageMode || currentValue === null ? "" : formatReachChancePercent(currentValue);
     modeStatus.hidden = !averageMode;
     reset.hidden = averageMode;
     reset.disabled = averageMode;

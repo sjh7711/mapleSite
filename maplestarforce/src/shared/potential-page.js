@@ -24,6 +24,7 @@ import { loadPotentialTables } from "./potential-tables.js";
 import {
   potentialCalculatorLayout, potentialOptionSet, potentialSelectorGroup,
   potentialSuccessCombinationList, potentialTargetItem,
+  emptyTargetPrompt,
 } from "./potential-form-ui.js";
 import {
   MAX_POTENTIAL_TARGET_SETS,
@@ -1828,6 +1829,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       .filter((targetSet) => targetSet.targets.length > 0);
     const targetSets = activeTargetSets.map((targetSet) => targetSet.targets);
     if (targetSets.length === 0) {
+      section.append(emptyTargetPrompt());
       return section;
     }
     if (tableState !== "ready" || !tables) {

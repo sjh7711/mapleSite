@@ -1,3 +1,4 @@
+import { indicateTableOverflow } from "../shared/table-scroll-hint.js";
 import { calculatorStorage, registerResultShare } from "../shared/result-share-state.js";
 import { SCROLL_PRICE_DEFAULTS, migrateScrollPrices } from "../shared/scroll-price-defaults.js";
 import {
@@ -1205,6 +1206,7 @@ function policyTable(policy, slots, options) {
     legend.append(item);
   }
   panel.append(scroll, legend);
+  indicateTableOverflow(scroll);
   return panel;
 }
 

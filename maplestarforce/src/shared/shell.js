@@ -181,7 +181,11 @@ function enhanceToolNav(container) {
   const titleLabel = document.createElement("span");
   titleLabel.className = "toolnav-toggle__label";
   titleLabel.textContent = pageTitle;
-  heading.replaceChildren(titleLabel);
+  const currentTool = container.querySelector('[aria-current="page"] .toolnav__label');
+  const shortTitle = document.createElement("span");
+  shortTitle.className = "page__tool-name";
+  shortTitle.textContent = currentTool?.textContent || pageTitle;
+  heading.replaceChildren(titleLabel, shortTitle);
   toggle.disabled = false;
 
   const close = document.createElement("button");

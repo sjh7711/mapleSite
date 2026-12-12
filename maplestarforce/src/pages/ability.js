@@ -454,6 +454,7 @@ function targetRow(line) {
     anchorValue: "",
     ariaLabel: `${LINE_NAMES[line]} 목표 옵션`,
     className: "ability-target-type",
+    wrapLabel: true,
     clearable: true,
   });
 

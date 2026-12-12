@@ -1,3 +1,4 @@
+import { indicateTableOverflow } from "./shared/table-scroll-hint.js";
 import { publicApiPath } from "./shared/public-api-path.js";
 import { calculatorStorage, calculatorSessionStorage, isSharedResult, registerResultShare } from "./shared/result-share-state.js";
 import { readStarforceItems, STARFORCE_ITEMS_KEY as ITEMS_KEY } from "./shared/starforce-item-storage.js";
@@ -620,8 +621,16 @@ function iconOf(preset) {
 const MOBILE = window.matchMedia("(max-width: 760px)");
 const isMobile = () => MOBILE.matches;
 
+let drawerOpener = null;
 function setDrawer(open) {
+  if (open) drawerOpener = document.activeElement;
+  elements.side.inert = isMobile() && !open;
   document.body.dataset.drawer = open ? "open" : "closed";
+  if (open) elements.pickerClose.focus({ preventScroll: true });
+  else if (drawerOpener && isMobile()) {
+    (drawerOpener.isConnected ? drawerOpener : elements.menu).focus({ preventScroll: true });
+  }
+  if (!open) drawerOpener = null;
   elements.menu.setAttribute("aria-expanded", String(open));
   elements.menu.setAttribute("aria-label", open ? "장비 목록 닫기" : "장비 목록 열기");
 }
@@ -1587,6 +1596,7 @@ function renderItems(
         '<thead><tr><th scope="col">강화 단계</th><th scope="col">기댓값</th><th scope="col" aria-label="누적 기댓값">(누적)</th><th scope="colgroup" colspan="2">스탯 상승량</th><th scope="col" aria-label="누적 스탯 상승량">(누적)</th><th scope="col">평균 스페어</th></tr></thead><tbody></tbody>';
       scroll.append(table);
       details.append(scroll);
+      indicateTableOverflow(scroll);
 
       row.append(head, strategy, details);
       return row;

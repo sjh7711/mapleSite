@@ -60,7 +60,7 @@ const defaults = {
   lunaDreamEokPrice: "",
   lunaKeyEokPrice: "",
   auctionFeeRate: 0.05,
-  resultUnit: "won",
+  resultUnit: "meso",
   resultMode: "average",
   targetChancePercent: DEFAULT_PET_TARGET_CHANCE_PERCENT,
 };
@@ -97,7 +97,7 @@ function loadState() {
               defaults.mesoMarketMaplePointsPerEok,
             cashWonPerEok: "",
             resultUnit:
-              legacy.resultUnit === "meso" ? "meso" : "won",
+              legacy.resultUnit === "won" ? "won" : "meso",
           }
         : null;
     const loaded = saved && typeof saved === "object"
@@ -107,11 +107,9 @@ function loadState() {
       loaded.targetChancePercent,
     );
     loaded.targetCount = normalizeTargetCount(loaded.targetCount);
-    loaded.resultUnit = ["won", "maple-point", "meso"].includes(
-        loaded.resultUnit,
-      )
-      ? loaded.resultUnit
-      : defaults.resultUnit;
+    loaded.resultUnit = ["won", "maple-point", "meso"].includes(saved?.resultUnit)
+      ? saved.resultUnit
+      : Number(loaded.cashWonPerEok) > 0 ? "won" : defaults.resultUnit;
     loaded.resultMode = loaded.resultMode === "chance"
       ? "chance"
       : "average";
@@ -269,7 +267,7 @@ function formatResultCost(mesoEquivalent) {
       mesoEquivalent / MESO * Number(state.mesoMarketMaplePointsPerEok),
     );
   }
-  if (!hasCashWonRate()) return "원 환산 불가";
+  if (!hasCashWonRate()) return formatMeso(mesoEquivalent);
   return formatWon(
     mesoEquivalent / MESO * Number(state.cashWonPerEok),
   );
@@ -1330,12 +1328,23 @@ function resultCard() {
         : state.resultUnit === "won"
           ? hasCashRate
             ? `1억 메소 ${cashWonPerEok.toLocaleString("ko-KR")}원 기준`
-            : "1억 메소 시세(원)를 입력하면 원으로 환산합니다."
+            : "원화 시세를 입력하기 전까지 메소로 표시합니다."
           : state.resultUnit === "maple-point"
             ? `1억 메소 ${Number(state.mesoMarketMaplePointsPerEok).toLocaleString("ko-KR")}메포 기준`
             : `메포 비용은 메소마켓 1억 ${Number(state.mesoMarketMaplePointsPerEok).toLocaleString("ko-KR")}메포로 환산`,
     ),
   );
+
+  if (state.resultUnit === "won" && !hasCashRate) {
+    const rateLink = element("button", "button button--quiet pet-rate-link", "원으로 보려면 1억 메소 시세 입력");
+    rateLink.type = "button";
+    rateLink.addEventListener("click", () => {
+      const field = root.querySelector('input[data-key="cashWonPerEok"]');
+      field.scrollIntoView({ block: "center" });
+      field.focus({ preventScroll: true });
+    });
+    hero.append(rateLink);
+  }
 
   const purchasedBundles = percentileBundle
     ? view.projection.purchaseBundles
