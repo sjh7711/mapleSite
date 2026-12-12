@@ -34,6 +34,20 @@ export function rootPrefix(current) {
   return current === "starforce" ? "./" : "../";
 }
 
+// 첫 화면부터 메뉴 버튼과 두 줄 제목이 초기화 후와 같은 자리를 차지한다.
+export function renderStaticToolHeader(current) {
+  const tool = TOOLS.find(({ id }) => id === current);
+  if (!tool) throw new Error(`계산기 제목을 찾을 수 없습니다: ${current}`);
+  return `<div class="page__title-row">
+          <div class="page__brand">
+            <button class="toolnav-toggle" type="button" aria-label="메뉴 열기" title="메뉴" aria-controls="toolnav" aria-expanded="false" disabled>
+              <span class="toolnav-toggle__icon" aria-hidden="true"><span></span><span></span><span></span></span>
+            </button>
+            <h1><span class="toolnav-toggle__label">스타포스 데브</span><span class="page__tool-name">${tool.name}</span></h1>
+          </div>${current === "starforce" ? "<!-- equipment-text-actions -->" : ""}
+        </div>`;
+}
+
 export function renderStaticToolNav(current) {
   const root = rootPrefix(current);
   return getTools().map((tool) => {

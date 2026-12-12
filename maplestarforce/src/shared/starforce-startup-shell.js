@@ -12,7 +12,7 @@ export function renderStarforceStartupShell(html, { textTransfer, inbox }) {
     actions += action("equipment-text-paste", 'aria-label="장비목록 붙여넣기"', icon('<path d="M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="6" rx="2"/><path d="M8 13h8m-8 4h5"/>'), "장비목록 붙여넣기");
   }
   if (inbox) actions += action("inbox-launch", 'aria-label="대장장이 예약"', icon('<path stroke-linecap="round" stroke-linejoin="round" d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9m-3-3 3-3 9 9-3 3z"/>'), "대장장이 예약");
-  html = html.replace('<h1>스타포스 데브</h1>', `<div class="page__title-row"><div class="page__brand"><button class="toolnav-toggle" type="button" aria-label="메뉴 열기" aria-controls="toolnav" aria-expanded="false" disabled><span class="toolnav-toggle__icon" aria-hidden="true"><span></span><span></span><span></span></span></button><h1><span class="toolnav-toggle__label">스타포스 데브</span></h1></div>${actions ? `<div class="equipment-text-actions">${actions}</div>` : ""}</div>`);
+  html = html.replace("<!-- equipment-text-actions -->", actions ? `<div class="equipment-text-actions">${actions}</div>` : "");
   for (const [id, labels] of [
     ["event", ["없음", "30%", "파감", "샤타"]], ["mvp", ["없음", "실버", "골드", "다이아"]],
     ["pc", ["미적용", "적용"]], ["slots", ["1", "2", "3"]],

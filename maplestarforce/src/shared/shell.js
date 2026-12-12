@@ -149,7 +149,6 @@ function enhanceToolNav(container) {
     titleRow.append(heading);
   }
 
-  const pageTitle = (heading.querySelector(".toolnav-toggle__label")?.textContent ?? heading.textContent).trim();
   let brand = titleRow.querySelector(":scope > .page__brand");
   if (!brand) {
     brand = document.createElement("div");
@@ -178,14 +177,20 @@ function enhanceToolNav(container) {
     brand.prepend(toggle);
   }
 
-  const titleLabel = document.createElement("span");
-  titleLabel.className = "toolnav-toggle__label";
-  titleLabel.textContent = pageTitle;
+  let titleLabel = heading.querySelector(".toolnav-toggle__label");
+  let shortTitle = heading.querySelector(".page__tool-name");
+  if (!titleLabel || !shortTitle) {
+    const pageTitle = (titleLabel?.textContent ?? heading.textContent).trim();
+    titleLabel = document.createElement("span");
+    titleLabel.className = "toolnav-toggle__label";
+    titleLabel.textContent = pageTitle;
+    shortTitle = document.createElement("span");
+    shortTitle.className = "page__tool-name";
+    heading.replaceChildren(titleLabel, shortTitle);
+  }
   const currentTool = container.querySelector('[aria-current="page"] .toolnav__label');
-  const shortTitle = document.createElement("span");
-  shortTitle.className = "page__tool-name";
-  shortTitle.textContent = currentTool?.textContent || pageTitle;
-  heading.replaceChildren(titleLabel, shortTitle);
+  const name = currentTool?.textContent || titleLabel.textContent;
+  if (shortTitle.textContent !== name) shortTitle.textContent = name;
   toggle.disabled = false;
 
   const close = document.createElement("button");
