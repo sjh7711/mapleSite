@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
 import { renderStarforceStartupShell } from "./src/shared/starforce-startup-shell.js";
-import { renderStaticToolNav } from "./src/shared/tool-nav.js";
+import { renderStaticToolHeader, renderStaticToolNav } from "./src/shared/tool-nav.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -57,10 +57,12 @@ function staticToolNav() {
         const page = Object.entries(pages).find(([, filename]) => filename === context.filename)?.[0];
         if (!page) throw new Error(`계산기 메뉴의 페이지를 확인하지 못했습니다: ${context.filename}`);
         const current = page === "main" ? "starforce" : page === "additional" ? "potential" : page;
-        return html.replace(
-          /(<nav\b[^>]*\bid="toolnav"[^>]*>)[\s\S]*?(<\/nav>)/u,
-          (_, open, close) => `${open}\n${renderStaticToolNav(current)}\n${close}`,
-        );
+        return html
+          .replace("<h1>스타포스 데브</h1>", () => renderStaticToolHeader(current))
+          .replace(
+            /(<nav\b[^>]*\bid="toolnav"[^>]*>)[\s\S]*?(<\/nav>)/u,
+            (_, open, close) => `${open}\n${renderStaticToolNav(current)}\n${close}`,
+          );
       },
     },
   };

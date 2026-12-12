@@ -4,6 +4,25 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
+test("초기 HTML의 두 줄 제목은 활성 계산기 메뉴와 일치하고 장비 버튼을 유지한다", async () => {
+  const { default: config } = await import("../vite.config.js");
+  const { getTools } = await import("../src/shared/tool-nav.js");
+  const { renderStarforceStartupShell } = await import("../src/shared/starforce-startup-shell.js");
+  const render = config.plugins.find(({ name }) => name === "static-tool-nav").transformIndexHtml.handler;
+  for (const { id, name } of [...getTools(), { id: "additional", name: "잠재능력" }]) {
+    const filename = config.build.rollupOptions.input[id === "starforce" ? "main" : id];
+    let html = render(await readFile(filename, "utf8"), { filename });
+    if (id === "starforce") {
+      html = renderStarforceStartupShell(html, { textTransfer: true, inbox: true });
+      assert.match(html, /class="equipment-text-actions">.*data-equipment-copy.*inbox-launch/u);
+    }
+    assert.equal(html.match(/<h1>/gu)?.length, 1, id);
+    assert.match(html, /class="page__title-row">\s*<div class="page__brand">\s*<button class="toolnav-toggle"[^>]*disabled/u);
+    assert.ok(html.includes(`<h1><span class="toolnav-toggle__label">스타포스 데브</span><span class="page__tool-name">${name}</span></h1>`), id);
+    assert.equal(html.match(/aria-current="page"[^>]*>.*?<span class="toolnav__label">([^<]+)<\/span>/u)?.[1], name, id);
+  }
+});
+
 test("모든 계산기 폭과 상단 글꼴은 스타포스 기준을 공유한다", async () => {
   const [baseCss, calculatorCss] = await Promise.all([
     read("../src/style.css"),
