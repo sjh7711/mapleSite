@@ -100,7 +100,7 @@ function listingFields(current) {
   const update = () => { count.textContent = `${promotion.value.length}/${INBOX_PROMOTION_LIMIT}`; };
   promotion.addEventListener("input", update); update();
   line.append(count); promoLabel.append(line, promotion);
-  details.append(discordLabel, promoLabel, node("p", "inbox-help", "일시정지 중에도 이름과 초대 링크, 홍보 문구가 모두에게 공개됩니다."));
+  details.append(discordLabel, promoLabel, node("p", "inbox-help", "일시정지 중에도 이름과 초대 링크, 홍보 문구가 모두에게 공개됩니다. 종료 시 등록된 링크와 문구는 3일간 관리자만 확인할 수 있습니다."));
   const sync = () => { details.hidden = !enabled.checked; discord.required = enabled.checked; };
   enabled.addEventListener("change", sync); sync();
   root.append(check, details);
