@@ -274,12 +274,11 @@ export function installBlacksmithInbox(adapter) {
   };
   function updateBadge() {
     const showCount = !room && availableCount !== null;
-    const text = room ? `대장장이 대기열${info ? ` · 대기 ${counts.waiting}` : ""}`
-      : `대장장이 예약${showCount ? ` · ${availableCount}명` : ""}`;
+    const text = room ? `대장장이 대기열${info ? ` · 대기 ${counts.waiting}` : ""}` : "대장장이 예약";
     if (showCount) launch.dataset.available = String(availableCount);
     else delete launch.dataset.available;
     launchLabel.textContent = text;
-    launch.title = showCount ? `대장장이 예약 · 신청 가능 ${availableCount}명` : text;
+    launch.title = showCount ? `${text} · 신청 가능 ${availableCount}명` : text;
     launch.setAttribute("aria-label", launch.title);
   }
   function setAvailableCount(count) {
