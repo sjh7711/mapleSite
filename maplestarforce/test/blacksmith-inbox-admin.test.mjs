@@ -74,6 +74,8 @@ before(async()=>{
   await db.batch(directorySql.match(/ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const reports=await readFile(new URL('../migrations/blacksmith-inbox/0014_listing_reports.sql',import.meta.url),'utf8');
   await db.batch(reports.match(/(?:ALTER TABLE|CREATE TABLE|CREATE INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const historyListing=await readFile(new URL('../migrations/blacksmith-inbox/0015_history_listing.sql',import.meta.url),'utf8');
+  await db.batch(historyListing.match(/CREATE TRIGGER[\s\S]*?END;|ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
 });
 after(async()=>{await mf?.dispose();});
 beforeEach(async()=>{
@@ -143,6 +145,40 @@ const createFromIp=(ip,name='IP검증-'+randomUUID().slice(0,12),extraHeaders={}
 
 const history=endpoint+'/history';
 const savedHistory=id=>db.prepare('SELECT * FROM blacksmith_inbox_history WHERE id=?').bind(id).first();
+test('신고가 없는 대장장이도 현재 홍보와 주소를 확인하고 종료 시 최종 등록 내용만 보관한다',async()=>{
+  const id=await room({accepting:0}),cookie=await login(),path='/api/blacksmith-inboxes/'+id;
+  const headers={Authorization:'Bearer '+ownerToken};
+  const listing={discord:'https://discord.gg/FinalInvite',promotion:'마지막 안내'};
+  for (const value of [{discord:'https://discord.gg/FirstInvite',promotion:'이전 안내'},listing]) {
+    assert.equal((await call(path,{method:'PATCH',headers,body:{listing:value}})).status,200);
+  }
+  const current=(await (await call(endpoint,{cookie})).json()).inboxes[0];
+  assert.equal(current.accepting,false);assert.deepEqual(current.reports,[]);
+  assert.equal(current.discord,listing.discord);assert.equal(current.promotion,listing.promotion);
+  assert.equal((await call(endpoint+'/'+id+'/moderation',{cookie,method:'PATCH',
+    body:{action:'hide',listingVersion:current.listingVersion,lastReport:0}})).status,200);
+  assert.equal((await call(path,{method:'DELETE',headers})).status,200);
+  const list=await (await call(history,{cookie})).json(),detail=await (await call(history+'/'+id,{cookie})).json();
+  for (const record of [list.inboxes[0],detail.room]) {
+    assert.equal(record.discord,listing.discord);assert.equal(record.promotion,listing.promotion);
+    assert.equal(record.listingHidden,true);assert.equal(record.endReason,'owner');
+    assert.ok(!('reports' in record));assert.ok(!JSON.stringify(record).includes('FirstInvite'));
+  }
+  assert.equal((await call(history+'/'+id,{headers})).status,401);
+  await db.prepare('UPDATE blacksmith_inbox_history SET retain_until=? WHERE id=?').bind(Date.now()-1,id).run();
+  assert.equal((await call(history+'/'+id,{cookie})).status,404);
+  assert.equal((await (await call(history,{cookie})).json()).inboxes.length,0);
+});
+test('비공개 전환으로 지운 홍보와 주소는 종료 이력에도 남지 않는다',async()=>{
+  const id=await room(),cookie=await login(),path='/api/blacksmith-inboxes/'+id;
+  const headers={Authorization:'Bearer '+ownerToken};
+  for (const listing of [{discord:'https://discord.gg/Removed',promotion:'비공개 전 문구'},null]) {
+    assert.equal((await call(path,{method:'PATCH',headers,body:{listing}})).status,200);
+  }
+  assert.equal((await call(path,{method:'DELETE',headers})).status,200);
+  const record=(await (await call(history+'/'+id,{cookie})).json()).room;
+  assert.equal(record.discord,null);assert.equal(record.promotion,'');assert.equal(record.listingHidden,false);
+});
 test('활성 대장장이 신청 상세는 관리자만 조회하며 장비·상태만 반환하고 관리 정보를 변경하지 않는다',async()=>{
   const id=await room({accepting:0}),other=await room(),requestId=await seedRequest(id,'working');
   await seedRequest(other);
@@ -255,14 +291,17 @@ test('진행자 종료는 장비·처리 상태·수정 횟수를 보존하며 �
 });
 test('관리자 종료와 자동 종료를 구분하고 오래된 revision은 종료 이력을 만들지 않는다',async()=>{
   const id=await room(),cookie=await login();await seedRequest(id);
+  await db.prepare("UPDATE blacksmith_inboxes SET discord_invite='https://discord.gg/Staff',promotion='종료 직전' WHERE id=?").bind(id).run();
   assert.equal((await call(endpoint+'/'+id,{method:'DELETE',cookie,body:{revision:0}})).status,409);assert.equal(await savedHistory(id),null);
   const revision=(await getRoom(id)).revision;
   assert.equal((await call(endpoint+'/'+id,{method:'DELETE',cookie,body:{revision}})).status,200);assert.equal((await savedHistory(id)).end_reason,'admin');
+  assert.equal((await savedHistory(id)).promotion,'종료 직전');assert.equal((await savedHistory(id)).discord_invite,'https://discord.gg/Staff');
   const expired=await room(),requestId=await seedRequest(expired,'done'),deadline=Date.now()-1000;
-  await db.prepare('UPDATE blacksmith_inboxes SET expires_at=? WHERE id=?').bind(deadline,expired).run();
+  await db.prepare("UPDATE blacksmith_inboxes SET expires_at=?,discord_invite='https://discord.gg/Auto' WHERE id=?").bind(deadline,expired).run();
   assert.equal((await call('/api/blacksmith-inboxes/'+expired+'/public')).status,410);
   const record=await savedHistory(expired);assert.equal(record.end_reason,'expired');assert.equal(record.ended_at,deadline);assert.equal(record.retain_until,deadline+259200000);assert.equal(record.done,1);
   assert.equal((await (await call(history+'/'+expired,{cookie})).json()).requests[0].id,requestId);
+  assert.equal(record.discord_invite,'https://discord.gg/Auto');assert.equal(record.promotion,'');
 });
 test('종료 이력 저장에 실패하면 원래 대장장이와 신청을 함께 보존한다',async()=>{
   const id=await room(),cookie=await login();await seedRequest(id);

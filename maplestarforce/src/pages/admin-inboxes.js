@@ -111,26 +111,36 @@ async function moderate(room, action) {
   } finally { changing = false; updateControls(); }
 }
 function renderPromotion(room) {
-  const details = node("details","admin-promotion");
-  const count = room.reports.reduce((total, report) => total + report.count, 0);
-  const status = room.listingHidden ? "관리자 숨김" : room.discord ? "공개 중" : "비공개";
-  const title = node("summary","",`홍보 · ${status}`);
-  if (count) {
-    title.append(node("strong","",`미처리 신고 ${count}건`));
-    details.open = true;
+  const ended = room.expired || room.endedAt != null;
+  const reports = ended ? [] : room.reports ?? [];
+  const heading = ended ? "종료 당시 홍보" : "홍보";
+  if (ended && room.listingHidden == null) {
+    return node("p","admin-promotion-empty","종료 당시 홍보 정보 기록 없음 · 보관 시작 전 종료");
   }
+  if (!room.discord && !room.listingHidden && !reports.length) {
+    return node("p","admin-promotion-empty",`${heading} · 비공개 · 홍보 문구와 디스코드 주소 미등록`);
+  }
+  const details = node("details","admin-promotion");
+  const count = reports.reduce((total, report) => total + report.count, 0);
+  const status = room.listingHidden ? "관리자 숨김" : room.discord ? (ended ? "공개" : "공개 중") : "비공개";
+  const title = node("summary","",`${heading} · ${status}`);
+  if (count) title.append(node("strong","",`미처리 신고 ${count}건`));
+  details.open = true;
   details.append(title);
-  const snapshot = (label, entry) => {
+  const snapshot = (entry, label) => {
     const row = node("div","admin-promotion-text");
-    row.append(node("strong","",label),node("p","",entry.promotion || "등록된 홍보 문구 없음"),node("span","",entry.discord));
+    if (label) row.append(node("strong","",label));
+    row.append(node("span","","홍보 문구"),node("p","",entry.promotion || "미등록"),
+      node("span","","디스코드 주소"),node("p","admin-discord-address",entry.discord));
     details.append(row);
   };
-  if (room.discord) snapshot("현재 등록 내용",room);
+  if (room.discord) snapshot(room);
   else details.append(node("p","","진행자가 목록 공개를 해제했습니다."));
-  for (const report of room.reports) {
+  if (ended) return details;
+  for (const report of reports) {
     const reason = INBOX_REPORT_REASONS[report.reason] ?? "기타";
     const note = `${reason} · ${report.count}건 · 최근 ${date(report.reportedAt)}`;
-    if (report.listingVersion !== room.listingVersion) snapshot("신고 당시 내용 · "+note,report);
+    if (report.listingVersion !== room.listingVersion) snapshot(report,"신고 당시 내용 · "+note);
     else details.append(node("p","admin-report-reason",note));
   }
   const actions = node("div","admin-promotion-buttons");
@@ -149,7 +159,7 @@ function render(data) {
   reported.hidden = historyView || !data.reported;
   if (!reported.hidden) reported.textContent = `미처리 신고가 있는 대장장이 ${data.reported}곳 보기`;
   if(historyView) {
-    renderInboxHistory(data,{summary,list,node,date,api});
+    renderInboxHistory(data,{summary,list,node,date,api,renderPromotion});
     page=data.page;pages=data.pages;pageLabel.textContent=`${page+1} / ${pages} · ${data.total}개`;
     return;
   }
@@ -186,8 +196,7 @@ function render(data) {
     }
     const discard = node("button","admin-danger","대장장이 종료"); discard.type = "button";
     discard.setAttribute("aria-label",`${room.name} 대장장이 종료`); discard.onclick = () => void change(room); actions.append(discard);
-    article.append(main,times,actions);
-    if (!room.expired && (room.discord || room.listingHidden || room.reports?.length)) article.append(renderPromotion(room));
+    article.append(main,times,actions,renderPromotion(room));
     article.append(createInboxRequestDetails(room,{node,date,api,live:true,onBlock:application=>blockApplicant(room,application)})); return article;
   }));
   if (!data.inboxes.length) list.append(node("p","admin-inbox-empty",search.value.trim() ? "검색 결과가 없습니다." : "대장장이가 없습니다."));

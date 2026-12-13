@@ -2,7 +2,7 @@ import { createInboxRequestDetails } from "./admin-inbox-requests.js";
 
 const reasons = {owner:"진행자 종료",admin:"관리자 종료",expired:"자동 종료"};
 
-export function renderInboxHistory(data,{summary,list,node,date,api}) {
+export function renderInboxHistory(data,{summary,list,node,date,api,renderPromotion}) {
   summary.replaceChildren(...[["종료 대장장이",data.summary.total],["진행자 종료",data.summary.owner],["관리자 종료",data.summary.admin],["자동 종료",data.summary.expired]].map(([label,value])=>{
     const box=node("div");box.append(node("span","",label),node("strong","",String(value)));return box;
   }));
@@ -21,7 +21,7 @@ export function renderInboxHistory(data,{summary,list,node,date,api}) {
       times.append(line);
     }
     const details=createInboxRequestDetails(room,{node,date,api});
-    article.append(main,times,details);return article;
+    article.append(main,times,renderPromotion(room),details);return article;
   }));
   if(!data.inboxes.length)list.append(node("p","admin-inbox-empty","종료 이력이 없습니다."));
 }

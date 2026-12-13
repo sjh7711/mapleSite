@@ -97,6 +97,8 @@ before(async () => {
   await db.batch(directorySql.match(/ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const reports=await readFile(new URL('../migrations/blacksmith-inbox/0014_listing_reports.sql',import.meta.url),'utf8');
   await db.batch(reports.match(/(?:ALTER TABLE|CREATE TABLE|CREATE INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const historyListing=await readFile(new URL('../migrations/blacksmith-inbox/0015_history_listing.sql',import.meta.url),'utf8');
+  await db.batch(historyListing.match(/CREATE TRIGGER[\s\S]*?END;|ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
 });
 after(async () => { await mf?.dispose(); });
 beforeEach(async () => { trafficEnabled = false; trafficCounts.clear(); await db.batch([db.prepare("DELETE FROM blacksmith_requests"),db.prepare("DELETE FROM blacksmith_inboxes"),db.prepare("DELETE FROM blacksmith_inbox_history"),db.prepare("DELETE FROM blacksmith_limits"),db.prepare("DELETE FROM blacksmith_submissions")]); });

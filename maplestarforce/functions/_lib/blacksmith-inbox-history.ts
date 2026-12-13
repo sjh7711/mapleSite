@@ -3,9 +3,14 @@ import { AdminError, adminJson } from "./starforce-admin";
 const PAGE_SIZE = 20;
 const columns = `id,name,created_at AS createdAt,expires_at AS expiresAt,
   ended_at AS endedAt,retain_until AS retainUntil,end_reason AS endReason,
+  discord_invite AS discord,promotion,listing_hidden AS listingHidden,
   last_submitted_at AS lastSubmittedAt,last_completed_at AS lastCompletedAt,
   waiting,working,done,request_count AS requestCount,item_count AS itemCount`;
-type HistoryRoom = { id:string; name:string; requestCount:number; retainUntil:number };
+type HistoryRoom = { id:string; name:string; requestCount:number; retainUntil:number; listingHidden:number|null };
+
+function historyRoom(row: HistoryRoom) {
+  return { ...row, listingHidden: row.listingHidden == null ? null : Boolean(row.listingHidden) };
+}
 
 // Called only after site administrator authentication in the admin API.
 export async function readInboxHistory(db: D1DatabaseSession, url: URL, parts: string[], now: number) {
@@ -17,7 +22,7 @@ export async function readInboxHistory(db: D1DatabaseSession, url: URL, parts: s
     if (!room) throw new AdminError(404, "종료 이력이 없거나 3일의 보관 기간이 지났습니다.");
     const pages = Math.max(1,Math.ceil(room.requestCount/PAGE_SIZE)), page = Math.min(Number(pageText),pages-1);
     const row = await db.prepare("SELECT requests FROM blacksmith_inbox_history_pages WHERE inbox_id=? AND page=?").bind(room.id,page).first<{requests:string}>();
-    return adminJson({ room,requests:row ? JSON.parse(row.requests) : [],page,pages,total:room.requestCount,pageSize:PAGE_SIZE });
+    return adminJson({ room:historyRoom(room),requests:row ? JSON.parse(row.requests) : [],page,pages,total:room.requestCount,pageSize:PAGE_SIZE });
   }
   if (parts.length !== 1) throw new AdminError(404, "종료 이력을 찾을 수 없습니다.");
   const search = (url.searchParams.get("q") ?? "").trim().normalize("NFC");
@@ -35,7 +40,7 @@ export async function readInboxHistory(db: D1DatabaseSession, url: URL, parts: s
   ]);
   const total=Number(matched.results[0]?.total ?? 0),pages=Math.max(1,Math.ceil(total/PAGE_SIZE)),page=Math.min(Number(pageText),pages-1);
   const rows=await db.prepare(`SELECT ${columns} FROM blacksmith_inbox_history WHERE ${where} ORDER BY ${orders[sort]} LIMIT ? OFFSET ?`)
-    .bind(...params,PAGE_SIZE,page*PAGE_SIZE).all();
-  return adminJson({ summary:overview.results[0],inboxes:rows.results,page,pages,total,pageSize:PAGE_SIZE,retentionDays:3 });
+    .bind(...params,PAGE_SIZE,page*PAGE_SIZE).all<HistoryRoom>();
+  return adminJson({ summary:overview.results[0],inboxes:rows.results.map(historyRoom),page,pages,total,pageSize:PAGE_SIZE,retentionDays:3 });
 }
 
