@@ -1,5 +1,6 @@
 import { inboxItems, inboxLabel, inboxListing, INBOX_PROMOTION_LIMIT, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
 import { inboxRequestsForView } from "./blacksmith-inbox-list.js";
+import { listingPrefill, rememberListing } from "./blacksmith-inbox-prefill.js";
 import { MESO_PER_EOK } from "../calc.js";
 import { formatEquipmentText } from "./starforce-equipment-text.js";
 import { enableCalculatorStoragePersistence } from "./result-share-state.js";
@@ -46,7 +47,7 @@ function readRooms() {
     .slice(0, 10).map(r => ({ id: r.id, name: r.name,
       ...(/^[a-f0-9]{64}$/u.test(r.browserToken ?? r.ownerKey) ? { browserToken: r.browserToken ?? r.ownerKey } : { managedByIp: true }) })) : [];
 }
-async function request(path, { method = "GET", body, room, applicantToken, signal } = {}) {
+async function request(path, { method = "GET", body, room, applicantToken, signal, onCreated } = {}) {
   const timeout = AbortSignal.timeout(20000);
   const response = await fetch(`${API}${path}`, { method, cache: "no-store", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: { Accept: "application/json", "X-Inbox-Client": await clientToken(), ...(body ? { "Content-Type": "application/json" } : {}),
@@ -60,6 +61,7 @@ async function request(path, { method = "GET", body, room, applicantToken, signa
     const error = new Error(typeof detail === "string" ? detail : "대장장이 서비스에 연결하지 못했습니다.");
     error.status = response.status; throw error;
   }
+  if (response.status === 201) onCreated?.();
   return data;
 }
 function modal(title, opener, compact = false) {
@@ -81,35 +83,36 @@ function modal(title, opener, compact = false) {
   dialog.showModal(); return { dialog, content };
 }
 function listingFields(current) {
+  const initial = listingPrefill(current);
   const root = node("div", "inbox-listing-fields");
   const check = node("label", "inbox-listing-check"), enabled = node("input");
   enabled.type = "checkbox"; enabled.checked = Boolean(current);
   check.append(enabled, "대장장이 목록 노출");
   const details = node("div", "inbox-listing-details");
   const discord = input("디스코드 초대 링크", "https://discord.gg/abc123", 120);
-  discord.value = current?.discord ?? ""; discord.autocomplete = "off"; discord.inputMode = "url"; discord.spellcheck = false;
+  discord.value = initial?.discord ?? ""; discord.autocomplete = "off"; discord.inputMode = "url"; discord.spellcheck = false;
   const discordLabel = node("label", "inbox-listing-label", "디스코드 초대 링크 (필수)");
   discordLabel.append(discord);
   const promotion = node("textarea", "inbox-input");
   promotion.maxLength = INBOX_PROMOTION_LIMIT; promotion.rows = 3;
   promotion.placeholder = "진행 시간이나 대장장이 배율을 소개해 주세요.";
-  promotion.value = current?.promotion ?? "";
+  promotion.value = initial?.promotion ?? "";
   const promoLabel = node("label", "inbox-listing-label");
   const line = node("span", "inbox-listing-caption", "홍보 문구 (선택)");
   const count = node("span", "inbox-help");
   const update = () => { count.textContent = `${promotion.value.length}/${INBOX_PROMOTION_LIMIT}`; };
   promotion.addEventListener("input", update); update();
   line.append(count); promoLabel.append(line, promotion);
-  details.append(discordLabel, promoLabel, node("p", "inbox-help", "일시정지 중에도 이름과 초대 링크, 홍보 문구가 모두에게 공개됩니다. 종료 시 등록된 링크와 문구는 3일간 관리자만 확인할 수 있습니다."));
+  details.append(discordLabel, promoLabel);
   const sync = () => { details.hidden = !enabled.checked; discord.required = enabled.checked; };
   enabled.addEventListener("change", sync); sync();
   root.append(check, details);
   if (current) {
-    const warning = node("p", "inbox-help", "비공개로 저장하면 초대 링크와 홍보 문구가 삭제됩니다.");
+    const warning = node("p", "inbox-help", "비공개로 저장하면 목록에서 내려가고 입력값은 이 브라우저에 남습니다.");
     warning.hidden = true; root.append(warning);
     enabled.addEventListener("change", () => { warning.hidden = enabled.checked; });
   }
-  return { root, read: () => enabled.checked ? inboxListing({discord: discord.value, promotion: promotion.value}) : null };
+  return { root, read: () => enabled.checked ? { discord: discord.value, promotion: promotion.value } : null };
 }
 
 function reportPromotion(item, opener) {
@@ -360,6 +363,10 @@ export function installBlacksmithInbox(adapter) {
       const query = new URLSearchParams({ revision, includeItems: "1", historyPage: history.page, search: requestSearch });
       const data = await request(`/${selected.id}?${query}`, { room: selected, signal: pending.signal });
       if (epoch !== generation) return;
+      // Pick up an already open listing only for the creating browser, never by IP alone.
+      if (selected.browserToken && data.room.listing && !info) {
+        rememberListing(listingPrefill(data.room.listing));
+      }
       info = data.room;
       if (!data.unchanged) {
         if (active && data.requests.some(item => item.id === active.id && (item.status === "blocked" || (item.version ?? 0) !== active.version))) leave();
@@ -590,8 +597,9 @@ export function installBlacksmithInbox(adapter) {
     const save = button("저장", async () => {
       save.disabled = true; error.hidden = true;
       try {
-        const listing = fields.read();
+        const values = fields.read(), listing = inboxListing(values);
         await request(`/${selected.id}`, {room:selected, method:"PATCH", body:{listing}});
+        rememberListing(values);
         dialog.close();
         if (selected.id === room?.id) reloadView();
       } catch (e) {
@@ -779,7 +787,7 @@ export function installBlacksmithInbox(adapter) {
     const submit = button("대장장이 예약 열기", async () => {
       submit.disabled = true;
       try {
-        const label = inboxLabel(name.value), listing = fields.read();
+        const label = inboxLabel(name.value), values = fields.read(), listing = inboxListing(values);
         const create = async () => {
           if (!dialog.open || disposed) return;
           const existing = readRooms();
@@ -791,7 +799,9 @@ export function installBlacksmithInbox(adapter) {
           const storageProbe = `${ROOMS_KEY}:probe`;
           try { localStorage.setItem(storageProbe, "0".repeat(512)); localStorage.removeItem(storageProbe); }
           catch { throw new Error("브라우저에 대장장이 정보를 저장할 수 없습니다. 사이트 저장 공간을 확인해 주세요."); }
-          const next = await request("", { method: "POST", body: { name: label, listing, token: widget.token() } });
+          // A 200 recovers an existing room without applying the submitted listing.
+          const next = await request("", { method: "POST", body: { name: label, listing, token: widget.token() },
+            onCreated: () => rememberListing(values) });
           const previous = rooms; rooms = [next, ...rooms];
           try { persistRooms(); } catch (e) {
             try { await request(`/${next.id}`, { room: next, method: "DELETE" }); rooms = previous; }
