@@ -159,8 +159,10 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
       const listed = "FROM blacksmith_inboxes b WHERE discord_invite IS NOT NULL AND listing_hidden=0 AND expires_at>?";
       const hasSpace = "(SELECT COUNT(*) FROM blacksmith_requests WHERE inbox_id=b.id AND status IN ('waiting','working'))<?";
       if (url.searchParams.get("countOnly") === "1") {
-        const count = await db.prepare(`SELECT COUNT(*) AS availableCount ${listed} AND accepting=1 AND ${hasSpace}`)
-          .bind(Date.now(), INBOX_ACTIVE_LIMIT).first<{ availableCount: number }>();
+        const load = () => db.prepare(`SELECT COUNT(*) AS availableCount ${listed} AND accepting=1 AND ${hasSpace}`)
+          .bind(Date.now(), INBOX_ACTIVE_LIMIT).first<number>("availableCount");
+        const count = env.INBOX_AVAILABLE_COUNT ? await env.INBOX_AVAILABLE_COUNT(load) : { availableCount: await load() };
+        if (count?.availableCount == null) fail(503, "신청 가능 인원을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.");
         return adminJson(count);
       }
       const rows = await db.prepare(`SELECT id,name,accepting,discord_invite,promotion,listing_version,${hasSpace} AS hasSpace

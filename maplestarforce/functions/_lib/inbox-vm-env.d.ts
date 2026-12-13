@@ -1,5 +1,11 @@
-// Per-request IP policy flags supplied by the isolated VM APIs.
-interface Env { INBOX_RELAY_BLOCKED?: string; INBOX_FOREIGN_BLOCKED?: string; }
+// The VM supplies per-request IP policy flags and a server-scoped count cache.
+interface InboxVmEnv {
+  INBOX_RELAY_BLOCKED?: string;
+  INBOX_FOREIGN_BLOCKED?: string;
+  INBOX_AVAILABLE_COUNT?: (load: () => Promise<number | null>) =>
+    Promise<{ availableCount: number; ageMs: number; stale: boolean } | null>;
+}
+interface Env extends InboxVmEnv {}
 declare namespace Cloudflare {
-  interface Env { INBOX_RELAY_BLOCKED?: string; INBOX_FOREIGN_BLOCKED?: string; }
+  interface Env extends InboxVmEnv {}
 }

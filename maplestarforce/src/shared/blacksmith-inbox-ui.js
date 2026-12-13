@@ -1,6 +1,7 @@
 import { inboxItems, inboxLabel, inboxListing, INBOX_PROMOTION_LIMIT, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
 import { inboxRequestsForView } from "./blacksmith-inbox-list.js";
 import { listingPrefill, rememberListing } from "./blacksmith-inbox-prefill.js";
+import { countSnapshot, nextCountDelay } from "./blacksmith-inbox-badge.js";
 import { MESO_PER_EOK } from "../calc.js";
 import { formatEquipmentText } from "./starforce-equipment-text.js";
 import { enableCalculatorStoragePersistence } from "./result-share-state.js";
@@ -193,7 +194,7 @@ function renderDirectory(content, onCount) {
       const {rooms} = await request("/directory", {signal:controller.signal});
       if (controller.signal.aborted) return;
       const available = rooms.filter(canApply).length;
-      onCount(available);
+      onCount({ availableCount: available });
       const snapshot = JSON.stringify(rooms);
       if (last !== snapshot) {
         const full = rooms.filter(item => item.full).length;
@@ -252,7 +253,7 @@ export function installBlacksmithInbox(adapter) {
   let panelCleanup = null;
   let entryMode = entryTabs[0][0];
   let connection = null;
-  let availableCount = null, countRequest = null;
+  let countSample = null, countRequest = null, countTimer, countExpiry;
   let counts = { waiting: 0, working: 0, done: 0 };
   const expanded = new Set();
   let active = null, drafts = new Map();
@@ -276,32 +277,38 @@ export function installBlacksmithInbox(adapter) {
     }
   };
   function updateBadge() {
-    const showCount = !room && availableCount !== null;
+    const showCount = !room && countSample && countSample.expiresAt > Date.now();
     const text = room ? `대장장이 대기열${info ? ` · 대기 ${counts.waiting}` : ""}` : "대장장이 예약";
-    if (showCount) launch.dataset.available = String(availableCount);
+    if (showCount) launch.dataset.available = String(countSample.value);
     else delete launch.dataset.available;
     launchLabel.textContent = text;
-    launch.title = showCount ? `${text} · 신청 가능 ${availableCount}명` : text;
+    launch.title = showCount ? `${text} · 신청 가능 ${countSample.value}명${countSample.stale ? " (최근 확인 기준)" : ""}` : text;
     launch.setAttribute("aria-label", launch.title);
   }
-  function setAvailableCount(count) {
+  function setAvailableCount(data, requestedAt = Date.now()) {
     // The open directory is fresher than any in-flight header request.
     countRequest?.abort(); countRequest = null;
-    availableCount = !room && Number.isInteger(count) && count >= 0 ? count : null;
+    clearTimeout(countExpiry);
+    countSample = room ? null : countSnapshot(countSample, data, requestedAt);
+    if (countSample) countExpiry = setTimeout(updateBadge, countSample.expiresAt - Date.now());
     updateBadge();
   }
   async function refreshAvailableCount() {
-    if (room || launch.hidden || document.hidden || countRequest || document.querySelector("dialog[open] .inbox-directory-bar")) return;
+    clearTimeout(countTimer);
+    if (room || launch.hidden || document.hidden) return;
+    countTimer = setTimeout(refreshAvailableCount, nextCountDelay());
+    updateBadge();
+    if (countRequest || document.querySelector("dialog[open] .inbox-directory-bar")) return;
     const pending = new AbortController();
     countRequest = pending;
-    let count = null;
+    const requestedAt = Date.now();
+    let data = null;
     try {
-      const data = await request("/directory?countOnly=1", {signal:pending.signal});
-      count = data.availableCount;
-    } catch { /* A failed count must not appear as zero or prevent opening the dialog. */ }
+      data = await request("/directory?countOnly=1", {signal:pending.signal});
+    } catch { /* Keep only an unexpired sample. Never infer zero from failure. */ }
     if (countRequest !== pending) return;
     countRequest = null;
-    setAvailableCount(count);
+    setAvailableCount(data, requestedAt);
   }
   async function copy(value, label, opener) {
     try {
@@ -825,7 +832,6 @@ export function installBlacksmithInbox(adapter) {
   if (!applicantId && location.hash === "#open-inboxes") showDirectory(launch);
   if (!/^[a-f0-9]{24}$/u.test(applicantId ?? "")) {
     if (!room) void connectByIp().then(refreshAvailableCount);
-    setInterval(refreshAvailableCount, 60000);
   }
   if (/^[a-f0-9]{24}$/u.test(applicantId ?? "")) {
     launch.hidden = true;
