@@ -10,6 +10,7 @@ import {
   SELECTABLE_EVENTS,
   SUPPORTED_STARFORCE_LEVELS,
   appliedStrategy,
+  toggleOptimization,
   applyMultiplier,
   foldedPresets,
   equipmentGroupMembers,
@@ -729,6 +730,9 @@ function enableDrawerDrag() {
 
 
 
+
+// 가격이나 이벤트가 바뀔 때마다 화면에 표시한 최신 전략만 장비별로 기억한다.
+const displayedStrategies = new WeakMap();
 
 function toggleStar(list, star) {
   const index = list.indexOf(star);
@@ -1500,8 +1504,7 @@ function renderItems(
       optimize.innerHTML =
         `강화 최적화 <strong>${optimizeOn ? "O" : "X"}</strong>`;
       optimize.addEventListener("click", () => {
-        // 최적화 결과는 표시·계산에만 쓰고 장비별 수동 선택은 보존한다.
-        item.optimize = !optimizeOn;
+        toggleOptimization(item, displayedStrategies.get(item));
         renderItems();
         update();
       });
@@ -1525,6 +1528,7 @@ function renderItems(
               !locked && list.includes(star),
               () => {
                 toggleStar(list, star);
+                item.manualStrategyEdited = true;
                 renderItems();
                 update();
               },
@@ -1813,6 +1817,7 @@ function varianceOptions(index) {
       for (const plan of recommendedPlans) {
         const item = state.items[plan.sourceIndex];
         item.optimize = false;
+        item.manualStrategyEdited = true;
         item.destroyPrevention = [...plan.destroyPrevention];
         item.restore = [...plan.restore];
         item.riskReductionSignature = riskReductionSignature(item);
@@ -1936,6 +1941,7 @@ function update() {
       ? appliedStrategy(entry.strategyStages ?? entry.stages)
       : { destroyPrevention: [], restore: [] };
     if (item?.optimize !== false) {
+      displayedStrategies.set(item, applied);
       for (const button of row.querySelectorAll(".chip[data-kind]")) {
         const star = Number(button.dataset.star);
         button.setAttribute(

@@ -96,9 +96,21 @@ export function appliedStrategy(stages) {
       .filter((stage) => stage.safeguarded)
       .map((stage) => stage.star),
     restore: stages
-      .filter((stage) => String(stage.policy).includes("확정 복구"))
+      .filter((stage) => RESTORE_STARS.includes(stage.star) && String(stage.policy).includes("확정 복구"))
       .map((stage) => stage.star),
   };
+}
+
+// 이전 저장본에는 편집 여부가 없어 선택된 단계가 있으면 수동 설정으로 본다.
+export function toggleOptimization(item, displayed) {
+  const switchingToManual = item.optimize !== false;
+  const edited = item.manualStrategyEdited ?? Boolean(item.destroyPrevention?.length || item.restore?.length);
+  if (switchingToManual && !edited && displayed) {
+    item.destroyPrevention = [...displayed.destroyPrevention];
+    item.restore = [...displayed.restore];
+    item.manualStrategyEdited = false;
+  }
+  item.optimize = !switchingToManual;
 }
 
 export function calculateAll(items, settings) {
