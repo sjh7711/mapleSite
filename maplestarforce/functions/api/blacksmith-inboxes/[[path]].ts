@@ -156,11 +156,20 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
       return adminJson({ sitekey: env.TURNSTILE_SITEKEY ?? "", ipRestricted: Boolean(ipRestriction(env)), ipRestriction: ipRestriction(env) });
     }
     if (parts.length === 1 && parts[0] === "directory" && method === "GET") {
-      const rows = await db.prepare(`SELECT id,name,accepting,discord_invite,promotion,listing_version FROM blacksmith_inboxes
-        WHERE discord_invite IS NOT NULL AND listing_hidden=0 AND expires_at>? ORDER BY accepting DESC,created_at DESC,id LIMIT ?`)
-        .bind(Date.now(), INBOX_ROOM_LIMIT).all<Pick<Inbox, "id" | "name" | "accepting" | "discord_invite" | "promotion" | "listing_version">>();
+      const listed = "FROM blacksmith_inboxes b WHERE discord_invite IS NOT NULL AND listing_hidden=0 AND expires_at>?";
+      const hasSpace = "(SELECT COUNT(*) FROM blacksmith_requests WHERE inbox_id=b.id AND status IN ('waiting','working'))<?";
+      if (url.searchParams.get("countOnly") === "1") {
+        const count = await db.prepare(`SELECT COUNT(*) AS availableCount ${listed} AND accepting=1 AND ${hasSpace}`)
+          .bind(Date.now(), INBOX_ACTIVE_LIMIT).first<{ availableCount: number }>();
+        return adminJson(count);
+      }
+      const rows = await db.prepare(`SELECT id,name,accepting,discord_invite,promotion,listing_version,${hasSpace} AS hasSpace
+        ${listed} ORDER BY accepting DESC,hasSpace DESC,created_at DESC,id LIMIT ?`)
+        .bind(INBOX_ACTIVE_LIMIT, Date.now(), INBOX_ROOM_LIMIT)
+        .all<Pick<Inbox, "id" | "name" | "accepting" | "discord_invite" | "promotion" | "listing_version"> & { hasSpace: number }>();
       return adminJson({ rooms: rows.results.map(row => ({
         id: row.id, name: row.name, accepting: Boolean(row.accepting), discord: row.discord_invite, promotion: row.promotion, listingVersion: row.listing_version,
+        ...(row.accepting && !row.hasSpace ? { full: true } : {}),
       })) });
     }
     if (parts.length === 1 && parts[0] === "managed" && method === "GET") {
