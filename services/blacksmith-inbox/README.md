@@ -12,7 +12,7 @@ Pages retains administrator login/session checks and the existing Turnstile secr
 
 SQLite keeps existing hashed browser capabilities, hashed IP identifiers, admission quotas, nickname reservations and expiry triggers. The VM rate limiter rejects reads and failures before DB access (60 reads/20 writes per client and 300 reads/120 writes per IP per minute). These short windows reset after service restart; persisted 3-per-30-minute submission and creation limits do not. Each IP may have only one active inbox across normal/private browsers, including paused inboxes; ending or expiry releases that slot. The insert checks this atomically, while the original browser can still recover a lost creation response. Pre-existing duplicate inboxes remain manageable. IP changes can bypass IP identity, and devices sharing a public IP share the same creation slot. A five-minute cleanup removes expired inboxes and history. Closed history remains admin-only for three days.
 
-The reservation dialog opens on **열린 대장장이** (the opt-in public directory), followed by **대장장이 찾기** (exact name lookup) and **대장장이 예약 열기** (creation). Existing owners go directly to their queue.
+The reservation dialog opens on **열린 대장장이** (the opt-in public directory), followed by **대장장이 찾기** (exact name lookup) and **대장장이 열기** (creation). Existing owners go directly to their queue.
 
 `POST /api/blacksmith-inboxes/lookup` (`name` and single-use `inbox_lookup` Turnstile token) opens an applicant page by an exact, case-sensitive blacksmith name (trimmed and NFC-normalized). It returns only the room ID and name, ignores expired rooms, and requires server-side bot verification and uses the same request limits for successful and unsuccessful lookups.
 

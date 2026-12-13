@@ -9,7 +9,7 @@ const API = `${import.meta.env.VITE_INBOX_API_BASE ?? ""}/api/blacksmith-inboxes
 const ROOMS_KEY = "maplestarforce:blacksmith-inboxes:v1";
 const APPLICANT_KEY = "maplestarforce:inbox-applicant:v1";
 const OWNER_POLL_INTERVAL = 5000;
-const entryTabs = [["directory", "열린 대장장이"], ["find", "대장장이 찾기"], ["create", "대장장이 예약 열기"]];
+const entryTabs = [["directory", "열린 대장장이"], ["find", "대장장이 찾기"], ["create", "대장장이 열기"]];
 function applicationAddress(id) {
   const url = new URL("./", location.href);
   url.searchParams.set("inbox", id);
@@ -246,7 +246,7 @@ export function installBlacksmithInbox(adapter) {
   let panel = null, list = null, status = null, controls = null, filters = null, requestFilter = null, pollTimer, controller, generation = 0, backoff = OWNER_POLL_INTERVAL;
   let requestSearch = "";
   let history = { page: 0, pages: 1, total: 0 }, pagination = null, searchTimer;
-  let createCleanup = null;
+  let panelCleanup = null;
   let entryMode = entryTabs[0][0];
   let connection = null;
   let availableCount = null, countRequest = null;
@@ -602,8 +602,20 @@ export function installBlacksmithInbox(adapter) {
   }
   function renderControls() {
     if (!controls || !room) return;
+    panelCleanup?.();
     controls.replaceChildren();
     const address = input("신청 접수 주소"); address.value = publicAddress(); address.readOnly = true;
+    const updateFade = () => {
+      const remaining = address.scrollWidth - address.clientWidth - address.scrollLeft;
+      address.parentElement?.classList.toggle("has-address-overflow", remaining > 1);
+    };
+    const observer = new ResizeObserver(updateFade);
+    observer.observe(address);
+    address.addEventListener("scroll", updateFade);
+    panelCleanup = () => {
+      observer.disconnect();
+      address.removeEventListener("scroll", updateFade);
+    };
     const settings = button(info?.listingHidden ? "목록 설정 · 관리자 숨김" : info?.listing ? "목록 설정 · 공개" : "목록 설정 · 비공개", event => editListing(event.currentTarget));
     settings.disabled = !info;
     controls.append(address,
@@ -675,7 +687,7 @@ export function installBlacksmithInbox(adapter) {
   function renderPanel() {
     if (!panel?.open) return;
     panel.classList.toggle("inbox-dialog--queue", Boolean(room));
-    createCleanup?.(); createCleanup = null;
+    panelCleanup?.(); panelCleanup = null;
     const body = panel.querySelector(".inbox-body"); body.replaceChildren();
     renderHeader();
     status = node("p", "inbox-status"); status.setAttribute("role", "status"); status.hidden = true; body.append(status);
@@ -692,7 +704,7 @@ export function installBlacksmithInbox(adapter) {
       }
       if (entryMode === "directory") {
         empty.classList.add("inbox-directory");
-        createCleanup = renderDirectory(empty, setAvailableCount);
+        panelCleanup = renderDirectory(empty, setAvailableCount);
       } else if (entryMode === "find") renderFindForm(empty);
       else renderCreateForm(empty);
       return;
@@ -726,7 +738,7 @@ export function installBlacksmithInbox(adapter) {
   function showInbox() {
     if (panel?.open) return;
     panel = modal("대장장이 대기열", launch).dialog;
-    panel.addEventListener("close", () => { createCleanup?.(); createCleanup = null; panel = null; list = null; controls = null; filters = null; status = null; }, { once: true });
+    panel.addEventListener("close", () => { panelCleanup?.(); panelCleanup = null; panel = null; list = null; controls = null; filters = null; status = null; }, { once: true });
     const pending = connectByIp();
     renderPanel(); void pending; void poll();
   }
@@ -736,7 +748,7 @@ export function installBlacksmithInbox(adapter) {
     name.required = true; name.autocomplete = "off";
     const error = node("p", "inbox-status is-error"); error.hidden = true; error.setAttribute("role", "status");
     let widget, disposed = false;
-    createCleanup = () => { disposed = true; widget?.remove(); widget = null; };
+    panelCleanup = () => { disposed = true; widget?.remove(); widget = null; };
     const submit = node("button", "inbox-button is-primary", "신청서 열기"); submit.type = "submit";
     form.addEventListener("submit", async event => {
       event.preventDefault(); submit.disabled = true; error.hidden = true;
@@ -763,7 +775,7 @@ export function installBlacksmithInbox(adapter) {
     name.addEventListener("input", clearError);
     fields.root.addEventListener("input", clearError);
     error.setAttribute("role", "status"); let widget, disposed = false;
-    createCleanup = () => { disposed = true; widget?.remove(); widget = null; };
+    panelCleanup = () => { disposed = true; widget?.remove(); widget = null; };
     const submit = button("대장장이 예약 열기", async () => {
       submit.disabled = true;
       try {
