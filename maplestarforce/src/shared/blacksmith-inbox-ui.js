@@ -1,4 +1,4 @@
-import { inboxItems, inboxLabel, inboxListing, INBOX_PROMOTION_LIMIT, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
+import { inboxItems, inboxLabel, inboxListing, INBOX_PROMOTION_LIMIT, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
 import { inboxRequestsForView } from "./blacksmith-inbox-list.js";
 import { MESO_PER_EOK } from "../calc.js";
 import { formatEquipmentText } from "./starforce-equipment-text.js";
@@ -112,12 +112,48 @@ function listingFields(current) {
   return { root, read: () => enabled.checked ? inboxListing({discord: discord.value, promotion: promotion.value}) : null };
 }
 
+function reportPromotion(item, opener) {
+  const {dialog, content} = modal("홍보 신고", opener, true);
+  const summary = node("div", "inbox-report-summary");
+  summary.append(node("strong", "", item.name));
+  if (item.promotion) summary.append(node("p", "inbox-promotion", item.promotion));
+  summary.append(node("span", "inbox-help", item.discord));
+  const field = node("label", "inbox-listing-label", "신고 사유");
+  const reason = node("select", "inbox-input");
+  reason.append(new Option("사유를 선택해 주세요", ""));
+  for (const [value, label] of Object.entries(INBOX_REPORT_REASONS)) reason.append(new Option(label, value));
+  field.append(reason);
+  const feedback = node("p", "inbox-status is-error");
+  feedback.setAttribute("role", "alert");
+  const send = button("신고 보내기", async () => {
+    send.disabled = true; reason.disabled = true;
+    try {
+      await request(`/${item.id}/report`, { method: "POST", body: {reason: reason.value, listingVersion: item.listingVersion} });
+      opener.disabled = true; opener.textContent = "신고 완료";
+      opener.setAttribute("aria-label", `${item.name} 신고 완료`);
+      if (!dialog.open) return;
+      const done = button("닫기", () => dialog.close());
+      content.replaceChildren(node("strong", "", "신고가 접수되었습니다."), node("p", "inbox-help", "관리자가 홍보 내용을 검토합니다."), done);
+      done.focus();
+    } catch (error) {
+      feedback.textContent = error.message;
+      if (![404, 409, 410].includes(error.status)) { send.disabled = false; reason.disabled = false; }
+    }
+  }, "inbox-button is-primary");
+  send.disabled = true;
+  reason.addEventListener("change", () => { send.disabled = !reason.value; feedback.textContent = ""; });
+  content.append(summary, field, node("p", "inbox-help", "신고 시 현재 홍보 문구와 초대 링크가 관리자에게 전달됩니다."), feedback, send);
+  reason.focus();
+}
+
 function directoryCard(item) {
   const card = node("article", "inbox-directory-card");
   const header = node("div", "inbox-directory-head");
   const state = node("span", "inbox-directory-state", item.accepting ? "진행중" : "일시정지");
   state.classList.toggle("is-open", item.accepting);
-  header.append(node("h3", "", item.name), state);
+  const report = button("신고", event => reportPromotion(item, event.currentTarget), "inbox-button inbox-report");
+  report.setAttribute("aria-label", `${item.name} 홍보 신고`);
+  header.append(node("h3", "", item.name), state, report);
   card.append(header);
   if (item.promotion) card.append(node("p", "inbox-promotion", item.promotion));
   const actions = node("div", "inbox-directory-actions");
@@ -511,6 +547,9 @@ export function installBlacksmithInbox(adapter) {
     const selected = room;
     const {dialog, content} = modal("목록 공개 설정", opener, true);
     const fields = listingFields(info.listing);
+    if (info.listingHidden) {
+      content.append(node("p", "inbox-help", "관리자가 이 대장장이를 목록에서 숨겼습니다. 내용을 수정해도 관리자가 숨김을 해제하기 전까지는 공개되지 않습니다."));
+    }
     const error = node("p", "inbox-status is-error");
     error.setAttribute("role", "alert"); error.hidden = true;
     fields.root.addEventListener("input", () => { error.hidden = true; });
@@ -531,7 +570,7 @@ export function installBlacksmithInbox(adapter) {
     if (!controls || !room) return;
     controls.replaceChildren();
     const address = input("신청 접수 주소"); address.value = publicAddress(); address.readOnly = true;
-    const settings = button(info?.listing ? "목록 설정 · 공개" : "목록 설정 · 비공개", event => editListing(event.currentTarget));
+    const settings = button(info?.listingHidden ? "목록 설정 · 관리자 숨김" : info?.listing ? "목록 설정 · 공개" : "목록 설정 · 비공개", event => editListing(event.currentTarget));
     settings.disabled = !info;
     controls.append(address,
       button("접수 주소 복사", (event) => void copy(publicAddress(), "접수 주소", event.currentTarget)),

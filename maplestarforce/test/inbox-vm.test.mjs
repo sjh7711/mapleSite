@@ -28,6 +28,38 @@ before(async()=>{
 after(async()=>{await new Promise(r=>server?.close(r));await new Promise(r=>verifier?.close(r));await db?.close();await rm(directory,{recursive:true,force:true});});
 function call(path,{method='GET',headers={},body}={}){return fetch(url+path,{method,headers:{Origin:config.frontendOrigin,'X-Inbox-Proxy-Key':config.proxyKey,'X-Inbox-Verified-IP':'192.0.2.1','X-Inbox-Client':client,'Content-Type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});}
 const api='/api/blacksmith-inboxes';
+test('VM 관리자 숨김은 신청 및 일시정지와 독립적이고 진행자가 재공개해도 유지된다',async()=>{
+  const id=randomUUID().replaceAll('-','').slice(0,24),listing={discord:'https://discord.gg/VMTest',promotion:'테스트'};
+  const admin='/internal/admin/api/admin/blacksmith-inboxes',headers={'X-Inbox-Bridge':config.bridgeToken,'X-Inbox-Frontend':config.frontendOrigin,'X-Inbox-Visitor-IP':'192.0.2.1'};
+  const update=body=>call(api+'/'+id,{method:'PATCH',headers:{Authorization:'Bearer '+owner},body});
+  const getAdmin=async status=>(await (await call(admin+'?status='+status,{headers})).json()).inboxes.find(r=>r.id===id);
+  const listed=async()=>(await (await call(api+'/directory')).json()).rooms.find(r=>r.id===id);
+  const moderate=(action,listingVersion,lastReport=0)=>call(admin+'/'+id+'/moderation',{method:'PATCH',headers,body:{action,listingVersion,lastReport}});
+  const expiry=Date.now()+43200000;
+  await db.prepare('INSERT INTO blacksmith_inboxes(id,name,owner_hash,created_at,expires_at) VALUES (?,?,?,?,?)').bind(id,'숨김 검증',hash(id+':'+owner),Date.now(),expiry).run();
+  try {
+    await update({listing});assert.equal((await listed()).listingVersion,2);
+    const report=()=>call(api+'/'+id+'/report',{method:'POST',body:{listingVersion:2,reason:'privacy'}});
+    assert.equal((await report()).status,201);
+    const reported=await getAdmin('reported');
+    assert.equal((await moderate('hide',2,reported.reports[0].lastReport)).status,200);
+    assert.equal(await listed(),undefined);
+    assert.equal((await report()).status,404);
+    const publicInfo=await (await call(api+'/'+id+'/public')).json();
+    assert.equal(publicInfo.accepting,true);assert.equal(publicInfo.expiresAt,expiry);assert.equal(publicInfo.discord,undefined);
+    assert.equal((await update({listingHidden:false})).status,400);
+    await update({accepting:false});await update({listing:null});await update({listing});
+    assert.equal(await listed(),undefined);
+    const hidden=await getAdmin('hidden');
+    assert.equal(hidden.listingHidden,true);
+    assert.equal((await moderate('restore',hidden.listingVersion)).status,200);
+    assert.equal((await listed()).accepting,false);
+    assert.equal((await moderate('hide',(await listed()).listingVersion)).status,200);
+    await update({listing:null});
+    assert.equal((await moderate('restore',(await getAdmin('hidden')).listingVersion)).status,200);
+    assert.equal(await listed(),undefined);
+  } finally {await db.prepare('DELETE FROM blacksmith_inboxes WHERE id=?').bind(id).run();}
+});
 test('foreign applicants are notified and cannot submit/edit, even when spoofing country headers',async()=>{
   const headers={'X-Inbox-Verified-IP':'203.0.113.9','X-Inbox-Applicant':applicant,'CF-IPCountry':'KR'};
   const data=await(await call(`${api}/${room}/my-request`,{headers})).json();

@@ -95,6 +95,8 @@ before(async () => {
   await db.batch(retainedBlocksSql.match(/CREATE TRIGGER[\s\S]*?END;|(?:ALTER TABLE|CREATE VIEW|DROP TRIGGER)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const directorySql=await readFile(new URL('../migrations/blacksmith-inbox/0013_directory.sql',import.meta.url),'utf8');
   await db.batch(directorySql.match(/ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const reports=await readFile(new URL('../migrations/blacksmith-inbox/0014_listing_reports.sql',import.meta.url),'utf8');
+  await db.batch(reports.match(/(?:ALTER TABLE|CREATE TABLE|CREATE INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
 });
 after(async () => { await mf?.dispose(); });
 beforeEach(async () => { trafficEnabled = false; trafficCounts.clear(); await db.batch([db.prepare("DELETE FROM blacksmith_requests"),db.prepare("DELETE FROM blacksmith_inboxes"),db.prepare("DELETE FROM blacksmith_inbox_history"),db.prepare("DELETE FROM blacksmith_limits"),db.prepare("DELETE FROM blacksmith_submissions")]); });
@@ -127,7 +129,7 @@ test("열린 대장장이는 공개에 동의한 예약만 보여주고 일시�
   const privateRoom = await createRoom();
   assert.deepEqual(await list(), []);
   const room = await createRoom({body:{name:"공개장이",listing:{discord:"https://discord.com/invite/Ab-C_1"},token:`create-${randomUUID()}`}});
-  const expected = {id:room.id, name:room.name, accepting:true, discord:"https://discord.gg/Ab-C_1", promotion:""};
+  const expected = {id:room.id, name:room.name, accepting:true, discord:"https://discord.gg/Ab-C_1", promotion:"", listingVersion:1};
   const patch = body => call(`/${room.id}`, {method:"PATCH",room,body});
   const owner = async () => (await (await call(`/${room.id}`, {room})).json()).room;
   const before = await owner();
@@ -137,7 +139,7 @@ test("열린 대장장이는 공개에 동의한 예약만 보여주고 일시�
   assert.deepEqual(await list(), [{...expected, accepting:false}]);
   const listing = {discord:"https://discord.gg/Edit123", promotion:"평일 저녁에 진행합니다."};
   assert.equal((await patch({listing})).status, 200);
-  assert.deepEqual(await list(), [{...expected, ...listing, accepting:false}]);
+  assert.deepEqual(await list(), [{...expected, ...listing, accepting:false, listingVersion:2}]);
   const after = await owner();
   assert.deepEqual(after.listing, listing);
   assert.equal(after.expiresAt, before.expiresAt);
@@ -148,7 +150,7 @@ test("열린 대장장이는 공개에 동의한 예약만 보여주고 일시�
   assert.equal((await owner()).listing, null);
   await patch({listing});
   await patch({accepting:true});
-  assert.deepEqual(await list(), [{...expected, ...listing}]);
+  assert.deepEqual(await list(), [{...expected, ...listing, listingVersion:4}]);
   await db.prepare("UPDATE blacksmith_inboxes SET expires_at=? WHERE id=?").bind(Date.now()-1,room.id).run();
   assert.deepEqual(await list(), []);
   await call(`/${privateRoom.id}`, {method:"PATCH",room:privateRoom,body:{listing}});

@@ -8,6 +8,13 @@ export const INBOX_ROOM_LIMIT = 100;
 export const INBOX_ACTIVE_LIMIT = 50;
 export const INBOX_HISTORY_LIMIT = 300;
 export const INBOX_PROMOTION_LIMIT = 120;
+export const INBOX_REPORT_REASONS = {
+  scam: "사기·피싱 의심",
+  spam: "도배·무관한 광고",
+  abuse: "욕설·혐오·음란 표현",
+  privacy: "개인정보 노출",
+  other: "기타 부적절한 홍보",
+};
 
 // A listing exists only with an explicit, valid Discord invitation.
 export function inboxListing(value) {
