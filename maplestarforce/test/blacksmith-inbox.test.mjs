@@ -159,6 +159,34 @@ test("열린 대장장이는 공개에 동의한 예약만 보여주고 일시�
   assert.deepEqual(await list(), []);
 });
 
+test("예약 버튼은 공개된 대장장이 중 접수 중이고 대기열에 자리가 있는 인원만 집계한다", async () => {
+  const count = async availableCount => {
+    const response = await call("/directory?countOnly=1");
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("cache-control"),"no-store");
+    assert.deepEqual(await response.json(),{availableCount});
+  };
+  await createRoom();
+  await count(0);
+  const open = name => createRoom({body:{name,listing:{discord:"https://discord.gg/TestOnly"},token:`create-${randomUUID()}`}});
+  const a = await open("첫째"), b = await open("둘째");
+  await count(2);
+  await call(`/${a.id}`, {method:"PATCH",room:a,body:{accepting:false}});
+  await count(1);
+  const insert = db.prepare("INSERT INTO blacksmith_requests(id,inbox_id,nickname,items,item_count,fingerprint,status,created_at) VALUES (?,?,?,?,1,?,?,?)");
+  await db.batch(Array.from({length:50},(_,i)=>insert.bind(randomUUID(),b.id,`정원${i}`,JSON.stringify(equipment),`queue${i}`,i%2?'working':'waiting',Date.now())));
+  await count(0);
+  const list = async () => (await (await call("/directory")).json()).rooms;
+  assert.equal((await list()).find(item=>item.id===b.id).full,true);
+  await db.prepare("UPDATE blacksmith_requests SET status='done' WHERE inbox_id=? AND nickname='정원0'").bind(b.id).run();
+  await count(1);
+  assert.ok(!(await list()).find(item=>item.id===b.id).full);
+  await db.prepare("UPDATE blacksmith_inboxes SET listing_hidden=1 WHERE id=?").bind(b.id).run();
+  await count(0);
+  await db.prepare("UPDATE blacksmith_inboxes SET listing_hidden=0,expires_at=? WHERE id=?").bind(Date.now()-1,b.id).run();
+  await count(0);
+});
+
 test("공개 설정은 디스코드 초대 링크를 검증하고 잘못된 변경은 저장하지 않는다", async () => {
   const bad = {name:"링크 없음",listing:{promotion:"안녕하세요"},token:`create-${randomUUID()}`};
   assert.equal((await call("",{method:"POST",body:bad})).status,400);
