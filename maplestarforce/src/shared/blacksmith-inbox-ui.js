@@ -9,7 +9,7 @@ const API = `${import.meta.env.VITE_INBOX_API_BASE ?? ""}/api/blacksmith-inboxes
 const ROOMS_KEY = "maplestarforce:blacksmith-inboxes:v1";
 const APPLICANT_KEY = "maplestarforce:inbox-applicant:v1";
 const OWNER_POLL_INTERVAL = 5000;
-const entryTabs = [["create", "대장장이 예약 열기"], ["find", "대장장이 찾기"], ["directory", "열린 대장장이"]];
+const entryTabs = [["directory", "열린 대장장이"], ["find", "대장장이 찾기"], ["create", "대장장이 예약 열기"]];
 function applicationAddress(id) {
   const url = new URL("./", location.href);
   url.searchParams.set("inbox", id);
@@ -240,7 +240,7 @@ export function installBlacksmithInbox(adapter) {
   let requestSearch = "";
   let history = { page: 0, pages: 1, total: 0 }, pagination = null, searchTimer;
   let createCleanup = null;
-  let entryMode = "create";
+  let entryMode = entryTabs[0][0];
   let connection = null;
   let counts = { waiting: 0, working: 0, done: 0 };
   const expanded = new Set();
