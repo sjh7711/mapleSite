@@ -1,11 +1,11 @@
 import { proxyInboxRequest } from "../../_lib/blacksmith-inbox-vm";
 import { AdminError, adminJson, digestHex, isRecord, readAdminJson, requireSameOrigin } from "../../_lib/starforce-admin";
-import { inboxItems, inboxLabel, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ROOM_LIMIT, INBOX_ACTIVE_LIMIT } from "../../../src/shared/blacksmith-inbox-schema.js";
+import { inboxItems, inboxLabel, inboxListing, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ROOM_LIMIT, INBOX_ACTIVE_LIMIT } from "../../../src/shared/blacksmith-inbox-schema.js";
 import { INBOX_LIFETIME_MS } from "../../_lib/blacksmith-inbox-expiry";
 import { inboxRequestsForView } from "../../../src/shared/blacksmith-inbox-list.js";
 import { blockInboxApplicant, unblockInboxApplicant } from "../../_lib/blacksmith-applicant-block";
 
-type Inbox = { id: string; name: string; owner_hash: string; creator_hash: string | null; creator_ip_hash: string | null; accepting: number; revision: number; expires_at: number };
+type Inbox = { id: string; name: string; owner_hash: string; creator_hash: string | null; creator_ip_hash: string | null; accepting: number; revision: number; expires_at: number; discord_invite: string | null; promotion: string; listing_hidden: number; listing_version: number };
 type RoomInfo = Pick<Inbox, "id" | "name" | "accepting" | "revision" | "expires_at">;
 type Application = { id: string; nickname: string; items: string; status: string; fingerprint: string; applicant_hash: string | null; submitter_ip_hash: string | null; version: number };
 const submissionWindow = 30 * 60 * 1000;
@@ -90,6 +90,14 @@ async function verifyBot(request: Request, env: Cloudflare.Env & { INBOX_VERIFY_
 }
 
 function publicRoom(room: RoomInfo) { return { id: room.id, name: room.name, accepting: Boolean(room.accepting), revision: room.revision, expiresAt: room.expires_at }; }
+function ownerRoom(room: Inbox) {
+  return { ...publicRoom(room), listingHidden: Boolean(room.listing_hidden),
+    listing: room.discord_invite ? { discord: room.discord_invite, promotion: room.promotion } : null };
+}
+function readListing(value: unknown) {
+  try { return inboxListing(value); }
+  catch (error) { fail(400, error instanceof Error ? error.message : "목록 공개 설정을 확인해 주세요."); }
+}
 async function owner(request: Request, room: Inbox) {
   const key = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/u)?.[1];
   if (key && sameHash(await digestHex(`${room.id}:${key}`), room.owner_hash)) return;
@@ -147,6 +155,14 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
     if (parts.length === 1 && parts[0] === "config" && method === "GET") {
       return adminJson({ sitekey: env.TURNSTILE_SITEKEY ?? "", ipRestricted: Boolean(ipRestriction(env)), ipRestriction: ipRestriction(env) });
     }
+    if (parts.length === 1 && parts[0] === "directory" && method === "GET") {
+      const rows = await db.prepare(`SELECT id,name,accepting,discord_invite,promotion,listing_version FROM blacksmith_inboxes
+        WHERE discord_invite IS NOT NULL AND listing_hidden=0 AND expires_at>? ORDER BY accepting DESC,created_at DESC,id LIMIT ?`)
+        .bind(Date.now(), INBOX_ROOM_LIMIT).all<Pick<Inbox, "id" | "name" | "accepting" | "discord_invite" | "promotion" | "listing_version">>();
+      return adminJson({ rooms: rows.results.map(row => ({
+        id: row.id, name: row.name, accepting: Boolean(row.accepting), discord: row.discord_invite, promotion: row.promotion, listingVersion: row.listing_version,
+      })) });
+    }
     if (parts.length === 1 && parts[0] === "managed" && method === "GET") {
       managementOrigin(request);
       await creator(request);
@@ -179,18 +195,20 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
       const body = await readAdminJson(request, 8192);
       if (!isRecord(body)) fail(400, "대장장이 정보를 확인해 주세요.");
       const name = inboxLabel(body.name);
+      const listing = readListing(body.listing);
       await verifyBot(request, env, body, "inbox_create");
       const id = randomHex(12), now = Date.now();
       const browserToken = await digestHex(`owner:${identity.token}:${id}`);
       const [, inserted] = await db.batch([
         db.prepare("DELETE FROM blacksmith_inboxes WHERE creator_hash=? AND expires_at<=?").bind(identity.hash, now),
-        db.prepare(`INSERT INTO blacksmith_inboxes(id,name,owner_hash,created_at,expires_at,creator_hash,creator_ip_hash)
-          SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM blacksmith_inboxes WHERE creator_hash=?)
+        db.prepare(`INSERT INTO blacksmith_inboxes(id,name,owner_hash,created_at,expires_at,creator_hash,creator_ip_hash,discord_invite,promotion)
+          SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM blacksmith_inboxes WHERE creator_hash=?)
           AND NOT EXISTS (SELECT 1 FROM blacksmith_inboxes WHERE creator_ip_hash=? AND expires_at>?)
           AND NOT EXISTS (SELECT 1 FROM blacksmith_inboxes WHERE lower(name)=lower(?) AND expires_at>?)
           AND NOT EXISTS (SELECT 1 FROM blacksmith_creator_ip_blocks WHERE ip_hash=?)
           AND (SELECT COUNT(*) FROM blacksmith_inboxes WHERE expires_at>?)<?`)
-          .bind(id, name, await digestHex(`${id}:${browserToken}`), now, now + INBOX_LIFETIME_MS, identity.hash, creatorIpHash, identity.hash, creatorIpHash, now, name, now, creatorIpHash, now, INBOX_ROOM_LIMIT),
+          .bind(id, name, await digestHex(`${id}:${browserToken}`), now, now + INBOX_LIFETIME_MS, identity.hash, creatorIpHash,
+            listing?.discord ?? null, listing?.promotion ?? "", identity.hash, creatorIpHash, now, name, now, creatorIpHash, now, INBOX_ROOM_LIMIT),
       ]);
       if (inserted.meta.changes) return adminJson({ id, name, browserToken }, 201);
       if (await blocked()) fail(403, "이 IP에서는 대장장이 예약을 열 수 없습니다.");
@@ -221,6 +239,27 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
       if (!room) fail(410, "12시간 동안 새 신청이 없어 대장장이가 자동 종료되었습니다.");
     }
     if (parts.length === 2 && parts[1] === "public" && method === "GET") return adminJson(publicRoom(room));
+    if (parts.length === 2 && parts[1] === "report" && method === "POST") {
+      if (!room.discord_invite || room.listing_hidden) fail(404, "공개 중인 홍보를 찾을 수 없습니다.");
+      const body = await readAdminJson(request, 1024);
+      if (!isRecord(body) || typeof body.reason !== "string" || !Object.hasOwn(INBOX_REPORT_REASONS, body.reason) ||
+          !Number.isSafeInteger(body.listingVersion) || Object.keys(body).length !== 2) fail(400, "신고 사유를 선택해 주세요.");
+      if (body.listingVersion !== room.listing_version) fail(409, "홍보 내용이 변경되었습니다. 목록을 새로고침해 주세요.");
+      const client = await creator(request), ip = request.headers.get("CF-Connecting-IP");
+      if (!ip) fail(503, "접속 정보를 확인하지 못했습니다.");
+      await rateLimit(db, `report:${ip}`, 10, 3600);
+      const now = Date.now();
+      // Snapshot only the version the visitor saw, never client-supplied promotional text.
+      const saved = await db.prepare(`INSERT INTO blacksmith_listing_reports
+        (inbox_id,listing_version,reason,discord_invite,promotion,reported_at,client_hash,ip_hash)
+        SELECT id,listing_version,?,discord_invite,promotion,?,?,? FROM blacksmith_inboxes
+        WHERE id=? AND listing_version=? AND discord_invite IS NOT NULL AND listing_hidden=0 AND expires_at>?
+        ON CONFLICT DO NOTHING`)
+        .bind(body.reason, now, await digestHex(`report-client:${room.id}:${client.token}`),
+          await digestHex(`report-ip:${room.id}:${ip}`), room.id, body.listingVersion, now).run();
+      if (!saved.meta.changes) fail(409, "이미 신고했거나 홍보 내용이 변경되었습니다.");
+      return adminJson({ ok: true }, 201);
+    }
 
     if (parts.length === 2 && parts[1] === "my-request" && ["GET", "PATCH", "DELETE"].includes(method)) {
       if(method==="PATCH") requireApplicantIp(env);
@@ -361,7 +400,7 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
       return adminJson({ ok: true });
     }
     if (parts.length === 1 && method === "GET") {
-      if (url.searchParams.get("revision") === String(room.revision)) return adminJson({ unchanged: true, room: publicRoom(room) });
+      if (url.searchParams.get("revision") === String(room.revision)) return adminJson({ unchanged: true, room: ownerRoom(room) });
       // Only the owner can request equipment for local cost estimates. Unchanged
       // polls still read just the inbox row and never resend equipment.
       const includeItems = url.searchParams.get("includeItems") === "1";
@@ -385,13 +424,23 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
         const row = itemsById.get(summary.id);
         return row ? { ...row, items: row.items === null ? null : JSON.parse(row.items) } : summary;
       });
-      return adminJson({ room: publicRoom(room), requests, history: { page: historyPage, pages: pageCount, total: completed.length },
+      return adminJson({ room: ownerRoom(room), requests, history: { page: historyPage, pages: pageCount, total: completed.length },
         counts: { waiting: rows.results.filter(item => item.status === "waiting").length, working: rows.results.filter(item => item.status === "working").length,
           done: rows.results.filter(item => item.status === "done").length, blocked: rows.results.filter(item => item.status === "blocked").length } });
     }
     if (parts.length === 1 && method === "PATCH") {
       const body = await readAdminJson(request, 4096);
-      if (!isRecord(body) || typeof body.accepting !== "boolean" || Object.hasOwn(body, "code")) fail(400, "접수 설정을 확인해 주세요.");
+      if (!isRecord(body) || Object.keys(body).length !== 1) fail(400, "접수 설정을 확인해 주세요.");
+      if (Object.hasOwn(body, "listing")) {
+        const listing = readListing(body.listing);
+        const link = listing?.discord ?? null, text = listing?.promotion ?? "";
+        const saved = await db.prepare(`UPDATE blacksmith_inboxes SET discord_invite=?,promotion=?,revision=revision+1,
+          listing_version=listing_version+(discord_invite IS NOT ? OR promotion<>?)
+          WHERE id=? AND expires_at>?`).bind(link, text, link, text, room.id, Date.now()).run();
+        if (!saved.meta.changes) fail(410, "종료된 대장장이입니다.");
+        return adminJson({ ok: true });
+      }
+      if (typeof body.accepting !== "boolean") fail(400, "접수 설정을 확인해 주세요.");
       await db.prepare("UPDATE blacksmith_inboxes SET accepting=?,revision=revision+1 WHERE id=?")
         .bind(body.accepting ? 1 : 0, room.id).run();
       return adminJson({ ok: true });

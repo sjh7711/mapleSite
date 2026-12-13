@@ -1,11 +1,13 @@
 import { renderInboxHistory } from "./admin-inbox-history.js";
 import { createInboxRequestDetails } from "./admin-inbox-requests.js";
+import { INBOX_REPORT_REASONS } from "../shared/blacksmith-inbox-schema.js";
 
 const endpoint = "/api/admin/blacksmith-inboxes";
 const list = document.querySelector("#admin-inboxes"), summary = document.querySelector("#inbox-summary");
 const message = document.querySelector("#admin-message"), form = document.querySelector("#inbox-search");
 const search = document.querySelector("#inbox-query"), filter = document.querySelector("#inbox-status");
 const sort = document.querySelector("#inbox-sort");
+const reported = document.querySelector("#inbox-reported");
 const reload = document.querySelector("#inbox-reload"), previous = document.querySelector("#inbox-prev"), next = document.querySelector("#inbox-next");
 const pageLabel = document.querySelector("#inbox-page");
 const blockList = document.querySelector("#inbox-blocks"), blockCount = document.querySelector("#inbox-block-count");
@@ -37,7 +39,8 @@ function updateControls() {
   blockPrevious.disabled = loading || changing || blockPage<=0; blockNext.disabled = loading || changing || blockPage+1>=blockPages;
   search.disabled = changing; filter.disabled = changing; sort.disabled = changing;
   currentView.disabled=historyButton.disabled=changing;
-  for (const button of list.querySelectorAll(".admin-inbox-actions button")) button.disabled = loading || changing;
+  reported.disabled = loading || changing;
+  for (const button of list.querySelectorAll(".admin-inbox-actions button, .admin-promotion button")) button.disabled = loading || changing;
   for (const button of list.querySelectorAll("button[data-ip-unknown]")) button.disabled = true;
   for (const button of list.querySelectorAll(".admin-applicant-block,.admin-request-refresh")) button.disabled = loading || changing || button.dataset.loading === "true" || button.dataset.blockUnavailable === "true";
   for (const button of blockList.querySelectorAll("button")) button.disabled = loading || changing;
@@ -87,7 +90,64 @@ async function change(room, accepting) {
     notify(error.message, true);
   } finally { changing = false; updateControls(); }
 }
+async function moderate(room, action) {
+  if (loading || changing) return;
+  const question = {
+    hide: "열린 대장장이 목록에서 숨길까요? 기존 접수 주소와 대기열은 유지됩니다.",
+    restore: room.discord ? "현재 홍보 문구와 디스코드 주소를 다시 공개할까요?" : "관리자 숨김을 해제할까요? 진행자가 비공개로 설정해 목록에는 표시되지 않습니다.",
+    dismiss: "미처리 신고를 모두 검토 완료로 표시할까요? 공개 상태는 유지됩니다.",
+  };
+  if (!confirm(`「${room.name}」 ${question[action]}`)) return;
+  changing = true; clearTimeout(searchTimer); updateControls();
+  try {
+    await api(`${endpoint}/${room.id}/moderation`, {
+      method: "PATCH", signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({action, listingVersion: room.listingVersion, lastReport: room.reports[0]?.lastReport ?? 0}),
+    });
+    await load({hide:"목록에서 숨겼습니다.", restore:"관리자 숨김을 해제했습니다.", dismiss:"신고 검토를 마쳤습니다."}[action]);
+  } catch (error) {
+    if ([404,409,410].includes(error.status)) await load();
+    notify(error.message, true);
+  } finally { changing = false; updateControls(); }
+}
+function renderPromotion(room) {
+  const details = node("details","admin-promotion");
+  const count = room.reports.reduce((total, report) => total + report.count, 0);
+  const status = room.listingHidden ? "관리자 숨김" : room.discord ? "공개 중" : "비공개";
+  const title = node("summary","",`홍보 · ${status}`);
+  if (count) {
+    title.append(node("strong","",`미처리 신고 ${count}건`));
+    details.open = true;
+  }
+  details.append(title);
+  const snapshot = (label, entry) => {
+    const row = node("div","admin-promotion-text");
+    row.append(node("strong","",label),node("p","",entry.promotion || "등록된 홍보 문구 없음"),node("span","",entry.discord));
+    details.append(row);
+  };
+  if (room.discord) snapshot("현재 등록 내용",room);
+  else details.append(node("p","","진행자가 목록 공개를 해제했습니다."));
+  for (const report of room.reports) {
+    const reason = INBOX_REPORT_REASONS[report.reason] ?? "기타";
+    const note = `${reason} · ${report.count}건 · 최근 ${date(report.reportedAt)}`;
+    if (report.listingVersion !== room.listingVersion) snapshot("신고 당시 내용 · "+note,report);
+    else details.append(node("p","admin-report-reason",note));
+  }
+  const actions = node("div","admin-promotion-buttons");
+  function add(action, label) {
+    const button = node("button",action === "hide" ? "admin-danger" : "",label);
+    button.type = "button"; button.onclick = () => void moderate(room,action);
+    actions.append(button);
+  }
+  if (room.listingHidden) add("restore","관리자 숨김 해제");
+  else if (room.discord) add("hide","목록에서 숨기기");
+  if (count) add("dismiss","신고 검토 완료");
+  details.append(actions);
+  return details;
+}
 function render(data) {
+  reported.hidden = historyView || !data.reported;
+  if (!reported.hidden) reported.textContent = `미처리 신고가 있는 대장장이 ${data.reported}곳 보기`;
   if(historyView) {
     renderInboxHistory(data,{summary,list,node,date,api});
     page=data.page;pages=data.pages;pageLabel.textContent=`${page+1} / ${pages} · ${data.total}개`;
@@ -126,7 +186,9 @@ function render(data) {
     }
     const discard = node("button","admin-danger","대장장이 종료"); discard.type = "button";
     discard.setAttribute("aria-label",`${room.name} 대장장이 종료`); discard.onclick = () => void change(room); actions.append(discard);
-    article.append(main,times,actions,createInboxRequestDetails(room,{node,date,api,live:true,onBlock:application=>blockApplicant(room,application)})); return article;
+    article.append(main,times,actions);
+    if (!room.expired && (room.discord || room.listingHidden || room.reports?.length)) article.append(renderPromotion(room));
+    article.append(createInboxRequestDetails(room,{node,date,api,live:true,onBlock:application=>blockApplicant(room,application)})); return article;
   }));
   if (!data.inboxes.length) list.append(node("p","admin-inbox-empty",search.value.trim() ? "검색 결과가 없습니다." : "대장장이가 없습니다."));
   page = data.page; pages = data.pages; pageLabel.textContent = `${page+1} / ${pages} · ${data.total}개`;
@@ -173,11 +235,13 @@ function setView(history) {
   currentView.setAttribute("aria-pressed",String(!history));historyButton.setAttribute("aria-pressed",String(history));
   document.querySelector("#inbox-history-help").hidden=!history;
   document.querySelector(".admin-inbox-blocks").hidden=history;
-  document.querySelector("#inbox-filter-label").textContent=history?"종료 구분":"접수 상태";
-  filter.replaceChildren(...(history?[["all","전체"],["owner","진행자 종료"],["admin","관리자 종료"],["expired","자동 종료"]]:[["all","전체"],["accepting","접수 중"],["paused","접수 일시 중지"],["expired","자동 종료"]]).map(([value,label])=>new Option(label,value)));
+  reported.hidden = true;
+  document.querySelector("#inbox-filter-label").textContent=history?"종료 구분":"접수·홍보 상태";
+  filter.replaceChildren(...(history?[["all","전체"],["owner","진행자 종료"],["admin","관리자 종료"],["expired","자동 종료"]]:[["all","전체"],["accepting","접수 중"],["paused","접수 일시 중지"],["expired","자동 종료"],["reported","미처리 신고"],["hidden","관리자 숨김"],["listed","목록 공개 중"]]).map(([value,label])=>new Option(label,value)));
   sort.replaceChildren(...(history?[["ended","최근 종료 순"],["created","최근 생성 순"],["completed","최근 완료 순"]]:[["created","최근 생성 순"],["submitted","최근 신청 순"],["completed","최근 완료 순"]]).map(([value,label])=>new Option(label,value)));
   const url=new URL(location.href);if(history)url.searchParams.set("view","history");else url.searchParams.delete("view");window.history.replaceState(null,"",url);
   void load();
 }
+reported.onclick = () => { clearTimeout(searchTimer); search.value = ""; filter.value = "reported"; page = 0; void load(); };
 currentView.onclick=()=>setView(false);historyButton.onclick=()=>setView(true);
 setView(new URL(location.href).searchParams.get("view")==="history");

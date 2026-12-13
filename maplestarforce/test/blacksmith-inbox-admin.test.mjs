@@ -70,6 +70,10 @@ before(async()=>{
   await db.batch(applicantBlocksSql.match(/CREATE (?:TABLE|INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const retainedBlocksSql=await readFile(new URL('../migrations/blacksmith-inbox/0012_retained_applicant_blocks.sql',import.meta.url),'utf8');
   await db.batch(retainedBlocksSql.match(/CREATE TRIGGER[\s\S]*?END;|(?:ALTER TABLE|CREATE VIEW|DROP TRIGGER)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const directorySql=await readFile(new URL('../migrations/blacksmith-inbox/0013_directory.sql',import.meta.url),'utf8');
+  await db.batch(directorySql.match(/ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const reports=await readFile(new URL('../migrations/blacksmith-inbox/0014_listing_reports.sql',import.meta.url),'utf8');
+  await db.batch(reports.match(/(?:ALTER TABLE|CREATE TABLE|CREATE INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
 });
 after(async()=>{await mf?.dispose();});
 beforeEach(async()=>{
@@ -94,6 +98,45 @@ async function seedRequest(id,status='waiting') {
   return requestId;
 }
 const getRoom=id=>db.prepare('SELECT * FROM blacksmith_inboxes WHERE id=?').bind(id).first();
+test('공개 홍보 신고는 중복을 제한하고 변경 전 내용과 미처리 신고를 관리자만 검토한다',async()=>{
+  const id=await room({accepting:0}),cookie=await login(),api='/api/blacksmith-inboxes';
+  const set=listing=>call(api+'/'+id,{method:'PATCH',headers:{Authorization:'Bearer '+ownerToken},body:{listing}});
+  const report=(listingVersion,reason='scam',ip='192.0.2.1',client='c')=>call(api+'/'+id+'/report',{
+    method:'POST',headers:{'X-Inbox-Client':client.repeat(64),'CF-Connecting-IP':ip},body:{listingVersion,reason}});
+  const queue=async()=> (await call(endpoint+'?status=reported',{cookie})).json();
+  const moderate=(body,options={})=>call(endpoint+'/'+id+'/moderation',{cookie,method:'PATCH',body,...options});
+  const listing={discord:'https://discord.gg/TestOnly',promotion:'처음 문구'};
+  assert.equal((await report(1)).status,404);
+  await set(listing);
+  assert.equal((await report(2,'unknown')).status,400);
+  assert.equal((await report(2)).status,201);
+  assert.equal((await report(2,'spam','192.0.2.2')).status,409);
+  assert.equal((await report(2,'spam','192.0.2.1','d')).status,409);
+  const first=await queue();
+  assert.equal(first.reported,1);assert.equal(first.inboxes[0].reports[0].count,1);
+  for(const secret of ['192.0.2.1','client_hash','ip_hash','c'.repeat(64)])assert.ok(!JSON.stringify(first).includes(secret));
+  const body={action:'hide',listingVersion:2,lastReport:first.inboxes[0].reports[0].lastReport};
+  assert.equal((await moderate(body,{cookie:null})).status,401);
+  assert.equal((await moderate(body,{origin:'https://other.example'})).status,403);
+  assert.equal((await report(2,'scam','192.0.2.2','d')).status,201);
+  assert.equal((await moderate(body)).status,409);
+  const group=(await queue()).inboxes[0].reports[0];
+  assert.equal(group.count,2);body.lastReport=group.lastReport;
+  await set({...listing,promotion:'수정된 문구'});
+  assert.equal((await moderate(body)).status,409);
+  assert.equal((await report(2)).status,409);
+  const revised=(await queue()).inboxes[0];
+  assert.equal(revised.reports[0].promotion,listing.promotion);
+  assert.equal(revised.promotion,'수정된 문구');
+  body.listingVersion=revised.listingVersion;
+  assert.equal((await moderate({...body,action:'dismiss'})).status,200);
+  assert.equal((await queue()).reported,0);
+  assert.equal((await getRoom(id)).listing_hidden,0);
+  assert.equal((await report(3)).status,201);
+  assert.equal((await call(api+'/directory')).status,200);
+  await db.prepare('DELETE FROM blacksmith_inboxes WHERE id=?').bind(id).run();
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM blacksmith_listing_reports WHERE inbox_id=?').bind(id).first()).n,0);
+});
 const createFromIp=(ip,name='IP검증-'+randomUUID().slice(0,12),extraHeaders={})=>call('/api/blacksmith-inboxes',{
   method:'POST',body:{name,token:'admin-create-'+randomUUID()},headers:{'CF-Connecting-IP':ip,'X-Inbox-Client':createHash('sha256').update(randomUUID()).digest('hex'),...extraHeaders},
 });

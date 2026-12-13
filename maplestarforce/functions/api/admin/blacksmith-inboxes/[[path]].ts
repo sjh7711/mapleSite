@@ -6,6 +6,7 @@ import { readInboxRequests } from "../../../_lib/blacksmith-inbox-requests";
 import { blockInboxApplicant, unblockInboxApplicant } from "../../../_lib/blacksmith-applicant-block";
 
 const PAGE_SIZE = 20;
+const pendingReports = "EXISTS (SELECT 1 FROM blacksmith_listing_reports r WHERE r.inbox_id=b.id AND r.id>b.listing_reviewed)";
 type Counts = { total: number; active: number; accepting: number; paused: number; expired: number };
 
 export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
@@ -27,6 +28,30 @@ export async function handleInboxAdmin(request: Request, db: D1DatabaseSession):
     const parts = url.pathname.replace(/^\/api\/admin\/blacksmith-inboxes\/?/u, "").split("/").filter(Boolean);
     if (method !== "GET") requireSameOrigin(request);
     const now = Date.now();
+    if (parts.length === 2 && /^[a-f0-9]{24}$/u.test(parts[0]) && parts[1] === "moderation" && method === "PATCH") {
+      const body = await readAdminJson(request, 1024);
+      if (!isRecord(body) || Object.keys(body).length !== 3 ||
+          !Number.isSafeInteger(body.listingVersion) || Number(body.listingVersion) < 1 ||
+          !Number.isSafeInteger(body.lastReport) || Number(body.lastReport) < 0) {
+        throw new AdminError(400, "검토한 홍보와 신고 내역을 확인해 주세요.");
+      }
+      const action = body.action, listingVersion = Number(body.listingVersion), lastReport = Number(body.lastReport);
+      if (action !== "hide" && action !== "restore" && !(action === "dismiss" && lastReport > 0)) {
+        throw new AdminError(400, "신고 처리 방식을 확인해 주세요.");
+      }
+      // Atomically acknowledge only what the moderator saw. A newer report or
+      // owner edit must be reviewed again; never change application status.
+      const result = await db.prepare(`UPDATE blacksmith_inboxes SET
+        listing_hidden=CASE ? WHEN 'hide' THEN 1 WHEN 'restore' THEN 0 ELSE listing_hidden END,
+        listing_reviewed=MAX(listing_reviewed,?), listing_version=listing_version+?, revision=revision+1
+        WHERE id=? AND expires_at>? AND listing_version=?
+          AND (?='dismiss' OR (?='hide' AND listing_hidden=0 AND discord_invite IS NOT NULL) OR (?='restore' AND listing_hidden=1))
+          AND COALESCE((SELECT MAX(r.id) FROM blacksmith_listing_reports r
+            WHERE r.inbox_id=blacksmith_inboxes.id AND r.id>blacksmith_inboxes.listing_reviewed),0)=?`)
+        .bind(action, lastReport, Number(action !== "dismiss"), parts[0], now, listingVersion, action, action, action, lastReport).run();
+      if (!result.meta.changes) throw new AdminError(409, "홍보 또는 신고 내역이 변경되었거나 종료되었습니다. 다시 확인해 주세요.");
+      return adminJson({ok:true});
+    }
     if (parts[0] === "history") {
       if (method !== "GET") return adminJson({error:"종료 이력은 조회만 가능합니다."},405,{Allow:"GET"});
       return await readInboxHistory(db,url,parts,now);
@@ -85,6 +110,8 @@ export async function handleInboxAdmin(request: Request, db: D1DatabaseSession):
       const filter = url.searchParams.get("status") ?? "all";
       const conditions: Record<string, string> = {
         all: "1=1", accepting: "expires_at>? AND accepting=1", paused: "expires_at>? AND accepting=0", expired: "expires_at<=?",
+        reported: `expires_at>? AND ${pendingReports}`, hidden: "expires_at>? AND listing_hidden=1",
+        listed: "expires_at>? AND discord_invite IS NOT NULL AND listing_hidden=0",
       };
       const sort = url.searchParams.get("sort") ?? "created";
       const orders: Record<string, string> = {
@@ -104,17 +131,19 @@ export async function handleInboxAdmin(request: Request, db: D1DatabaseSession):
         where += " AND name LIKE ? ESCAPE '\\'";
         parameters.push(`%${search.replace(/[\\%_]/gu, "\\$&")}%`);
       }
-      const [overview, matched] = await db.batch<{ total: number } & Partial<Counts>>([
+      const [overview, matched, pending] = await db.batch<{ total: number } & Partial<Counts>>([
         db.prepare(`SELECT COUNT(*) AS total,
           COALESCE(SUM(expires_at>?),0) AS active,
           COALESCE(SUM(expires_at>? AND accepting=1),0) AS accepting,
           COALESCE(SUM(expires_at>? AND accepting=0),0) AS paused,
           COALESCE(SUM(expires_at<=?),0) AS expired FROM blacksmith_inboxes`).bind(now,now,now,now),
-        db.prepare(`SELECT COUNT(*) AS total FROM blacksmith_inboxes WHERE ${where}`).bind(...parameters),
+        db.prepare(`SELECT COUNT(*) AS total FROM blacksmith_inboxes b WHERE ${where}`).bind(...parameters),
+        db.prepare(`SELECT COUNT(*) AS total FROM blacksmith_inboxes b WHERE expires_at>? AND ${pendingReports}`).bind(now),
       ]);
       const total = Number(matched.results[0]?.total ?? 0), pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
       const page = Math.min(Number(pageText), pages - 1);
       const rows = await db.prepare(`SELECT id,name,accepting,revision,created_at AS createdAt,expires_at AS expiresAt,
+        listing_version AS listingVersion,listing_hidden AS listingHidden,discord_invite AS discord,promotion,
         last_submitted_at AS lastSubmittedAt,last_completed_at AS lastCompletedAt,
         creator_ip_hash IS NOT NULL AS creatorIpKnown,
         (SELECT id FROM blacksmith_creator_ip_blocks WHERE ip_hash=b.creator_ip_hash) AS creatorIpBlockId,
@@ -123,8 +152,15 @@ export async function handleInboxAdmin(request: Request, db: D1DatabaseSession):
         (SELECT COUNT(*) FROM blacksmith_requests r WHERE r.inbox_id=b.id AND status='done') AS done
         FROM blacksmith_inboxes b WHERE ${where} ORDER BY ${orders[sort]} LIMIT ? OFFSET ?`)
         .bind(...parameters,PAGE_SIZE,page * PAGE_SIZE).all();
-      return adminJson({ summary: { ...(overview.results[0] as Counts), limit: INBOX_ROOM_LIMIT },
-        inboxes: rows.results.map(row => ({ ...row, accepting: Boolean(row.accepting), creatorIpKnown: Boolean(row.creatorIpKnown), expired: Number(row.expiresAt)<=now })),
+      const ids = rows.results.map(row => row.id);
+      const reports = ids.length ? (await db.prepare(`SELECT r.inbox_id AS inboxId,r.listing_version AS listingVersion,
+        r.reason,r.discord_invite AS discord,r.promotion,MAX(r.reported_at) AS reportedAt,MAX(r.id) AS lastReport,COUNT(*) AS count
+        FROM blacksmith_listing_reports r JOIN blacksmith_inboxes b ON r.inbox_id=b.id
+        WHERE r.inbox_id IN (${ids.map(() => "?").join(",")}) AND r.id>b.listing_reviewed
+        GROUP BY r.inbox_id,r.listing_version,r.reason ORDER BY lastReport DESC`).bind(...ids).all()).results : [];
+      return adminJson({ summary: { ...(overview.results[0] as Counts), limit: INBOX_ROOM_LIMIT }, reported: pending.results[0].total,
+        inboxes: rows.results.map(row => ({ ...row, listingHidden: Boolean(row.listingHidden), reports: reports.filter(r => r.inboxId === row.id),
+          accepting: Boolean(row.accepting), creatorIpKnown: Boolean(row.creatorIpKnown), expired: Number(row.expiresAt)<=now })),
         page, pages, total, pageSize: PAGE_SIZE });
     }
     if (parts.length !== 1 || !/^[a-f0-9]{24}$/u.test(parts[0])) throw new AdminError(404, "대장장이를 찾을 수 없습니다.");
