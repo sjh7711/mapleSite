@@ -28,6 +28,30 @@ before(async()=>{
 after(async()=>{await new Promise(r=>server?.close(r));await new Promise(r=>verifier?.close(r));await db?.close();await rm(directory,{recursive:true,force:true});});
 function call(path,{method='GET',headers={},body}={}){return fetch(url+path,{method,headers:{Origin:config.frontendOrigin,'X-Inbox-Proxy-Key':config.proxyKey,'X-Inbox-Verified-IP':'192.0.2.1','X-Inbox-Client':client,'Content-Type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});}
 const api='/api/blacksmith-inboxes';
+test('VM 숫자 캐시는 공개 목록, 실제 정원 판정과 요청 제한에 영향을 주지 않는다',async()=>{
+  const id=randomUUID().replaceAll('-','').slice(0,24);
+  const count=api+'/directory?countOnly=1';
+  const headers={'X-Inbox-Client':'7'.repeat(64),'X-Inbox-Verified-IP':'192.0.2.71'};
+  await db.prepare('INSERT INTO blacksmith_inboxes(id,name,owner_hash,created_at,expires_at,discord_invite) VALUES (?,?,?,?,?,?)')
+    .bind(id,'집계 검증',hash(id+':'+owner),Date.now(),Date.now()+43200000,'https://discord.gg/Test').run();
+  try {
+    const first=await call(count,{headers});
+    assert.equal(first.headers.get('cache-control'),'no-store');
+    assert.equal((await first.json()).availableCount,1);
+    const insert=db.prepare('INSERT INTO blacksmith_requests(id,inbox_id,nickname,items,item_count,fingerprint,status,created_at) VALUES (?,?,?,?,1,?,?,?)');
+    await db.batch(Array.from({length:50},(_,i)=>insert.bind(randomUUID(),id,'대기'+i,JSON.stringify(items),'hash'+i,'waiting',Date.now())));
+    const cached=await (await call(count)).json();
+    assert.equal(cached.availableCount,1);
+    assert.equal(cached.stale,false);
+    const list=await (await call(api+'/directory')).json();
+    assert.equal(list.rooms.find(r=>r.id===id).full,true);
+    const submit=await call(api+'/'+id+'/requests',{method:'POST',headers:{'X-Inbox-Applicant':'8'.repeat(64),'X-Inbox-Verified-IP':'192.0.2.72'},
+      body:{id:randomUUID(),nickname:'마감검증',items,token:'fixture-valid'}});
+    assert.equal(submit.status,409);
+    for(let i=1;i<60;i++)assert.equal((await call(count,{headers})).status,200);
+    assert.equal((await call(count,{headers})).status,429);
+  } finally {await db.prepare('DELETE FROM blacksmith_inboxes WHERE id=?').bind(id).run();}
+});
 test('VM 관리자 숨김은 신청 및 일시정지와 독립적이고 진행자가 재공개해도 유지된다',async()=>{
   const id=randomUUID().replaceAll('-','').slice(0,24),listing={discord:'https://discord.gg/VMTest',promotion:'테스트'};
   const admin='/internal/admin/api/admin/blacksmith-inboxes',headers={'X-Inbox-Bridge':config.bridgeToken,'X-Inbox-Frontend':config.frontendOrigin,'X-Inbox-Visitor-IP':'192.0.2.1'};

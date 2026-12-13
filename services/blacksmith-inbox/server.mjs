@@ -2,6 +2,7 @@ import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { createTrafficLimiter } from './traffic.mjs';
+import { createAvailableCountCache } from './available-count.mjs';
 
 // Workerd exposes timingSafeEqual on SubtleCrypto; use Node's native constant
 // time implementation when running the same validated handlers on the VM.
@@ -9,7 +10,8 @@ if(!crypto.subtle.timingSafeEqual)Object.defineProperty(crypto.subtle,'timingSaf
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 export function createInboxServer({database,handlers,config,traffic=createTrafficLimiter(),relay={isBlocked:()=>false},country}) {
   const frontend=new URL(config.frontendOrigin);
-  const env={STARFORCE_INBOX_DB:database,STARFORCE_INBOX_ENABLED:'true',TURNSTILE_SITEKEY:config.sitekey,INBOX_TRAFFIC:traffic,INBOX_VERIFY_URL:config.verifyUrl,INBOX_VM_TOKEN:config.bridgeToken};
+  const env={STARFORCE_INBOX_DB:database,STARFORCE_INBOX_ENABLED:'true',TURNSTILE_SITEKEY:config.sitekey,INBOX_TRAFFIC:traffic,INBOX_VERIFY_URL:config.verifyUrl,INBOX_VM_TOKEN:config.bridgeToken,
+    INBOX_AVAILABLE_COUNT:createAvailableCountCache()};
   return http.createServer({maxHeaderSize:16384},async(req,res)=>{
     const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow, noarchive','X-Inbox-Backend':'vm-sqlite','Vary':'Origin'};
     const send=(status,message)=>{req.resume();res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(message));};
