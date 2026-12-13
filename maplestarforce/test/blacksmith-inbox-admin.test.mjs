@@ -70,6 +70,8 @@ before(async()=>{
   await db.batch(applicantBlocksSql.match(/CREATE (?:TABLE|INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const retainedBlocksSql=await readFile(new URL('../migrations/blacksmith-inbox/0012_retained_applicant_blocks.sql',import.meta.url),'utf8');
   await db.batch(retainedBlocksSql.match(/CREATE TRIGGER[\s\S]*?END;|(?:ALTER TABLE|CREATE VIEW|DROP TRIGGER)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const directorySql=await readFile(new URL('../migrations/blacksmith-inbox/0013_directory.sql',import.meta.url),'utf8');
+  await db.batch(directorySql.match(/ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
 });
 after(async()=>{await mf?.dispose();});
 beforeEach(async()=>{

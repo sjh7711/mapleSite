@@ -7,6 +7,21 @@ export const INBOX_EDIT_LIMIT = 5;
 export const INBOX_ROOM_LIMIT = 100;
 export const INBOX_ACTIVE_LIMIT = 50;
 export const INBOX_HISTORY_LIMIT = 300;
+export const INBOX_PROMOTION_LIMIT = 120;
+
+// A listing exists only with an explicit, valid Discord invitation.
+export function inboxListing(value) {
+  if (value == null) return null;
+  const link = typeof value.discord === "string" ? value.discord.trim() : "";
+  const invite = /^(?:https:\/\/)?(?:www\.)?(?:discord\.gg\/|discord\.com\/invite\/)([a-z0-9_-]{1,64})\/?$/iu.exec(link);
+  if (!invite) throw new Error("디스코드 초대 링크를 확인해 주세요. 예) https://discord.gg/초대코드");
+  const text = value.promotion === undefined ? "" : value.promotion;
+  if (typeof text !== "string" || text.length > INBOX_PROMOTION_LIMIT || /[\p{Cc}\p{Cf}]/u.test(text.replace(/\n/g, ""))) {
+    throw new Error(`홍보 문구는 ${INBOX_PROMOTION_LIMIT}자 이내로 입력해 주세요.`);
+  }
+  return { discord: `https://discord.gg/${invite[1]}`, promotion: text.trim().normalize("NFC") };
+}
+
 export function inboxLabel(value, max = 32) {
   if (typeof value !== "string") throw new Error("이름을 입력해 주세요.");
   const label = value.trim().normalize("NFC");

@@ -93,6 +93,8 @@ before(async () => {
   await db.batch(applicantBlocksSql.match(/CREATE (?:TABLE|INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const retainedBlocksSql=await readFile(new URL('../migrations/blacksmith-inbox/0012_retained_applicant_blocks.sql',import.meta.url),'utf8');
   await db.batch(retainedBlocksSql.match(/CREATE TRIGGER[\s\S]*?END;|(?:ALTER TABLE|CREATE VIEW|DROP TRIGGER)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const directorySql=await readFile(new URL('../migrations/blacksmith-inbox/0013_directory.sql',import.meta.url),'utf8');
+  await db.batch(directorySql.match(/ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
 });
 after(async () => { await mf?.dispose(); });
 beforeEach(async () => { trafficEnabled = false; trafficCounts.clear(); await db.batch([db.prepare("DELETE FROM blacksmith_requests"),db.prepare("DELETE FROM blacksmith_inboxes"),db.prepare("DELETE FROM blacksmith_inbox_history"),db.prepare("DELETE FROM blacksmith_limits"),db.prepare("DELETE FROM blacksmith_submissions")]); });
@@ -115,6 +117,60 @@ async function submit(room, extra = {}, options = {}) {
 const mine = (room, options = {}) => call(`/${room.id}/my-request`, { applicantToken: applicantFor(options.ip), ...options });
 const withdraw = (room, id, options = {}) => mine(room, { method: "DELETE", body: { id }, ...options });
 const edit = (room, id, extra = {}, options = {}) => mine(room, { method: "PATCH", body: { id, version: 0, nickname: "신청자", items: equipment, token: `submit-${randomUUID()}`, ...extra }, ...options });
+test("열린 대장장이는 공개에 동의한 예약만 보여주고 일시정지와 자동 종료를 구분한다", async () => {
+  const list = async () => {
+    const result = await call("/directory");
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    return (await result.json()).rooms;
+  };
+  const privateRoom = await createRoom();
+  assert.deepEqual(await list(), []);
+  const room = await createRoom({body:{name:"공개장이",listing:{discord:"https://discord.com/invite/Ab-C_1"},token:`create-${randomUUID()}`}});
+  const expected = {id:room.id, name:room.name, accepting:true, discord:"https://discord.gg/Ab-C_1", promotion:""};
+  const patch = body => call(`/${room.id}`, {method:"PATCH",room,body});
+  const owner = async () => (await (await call(`/${room.id}`, {room})).json()).room;
+  const before = await owner();
+  assert.deepEqual(await list(), [expected]);
+  assert.equal((await call(`/${room.id}`, {method:"PATCH",body:{listing:null}})).status, 401);
+  assert.equal((await patch({accepting:false})).status, 200);
+  assert.deepEqual(await list(), [{...expected, accepting:false}]);
+  const listing = {discord:"https://discord.gg/Edit123", promotion:"평일 저녁에 진행합니다."};
+  assert.equal((await patch({listing})).status, 200);
+  assert.deepEqual(await list(), [{...expected, ...listing, accepting:false}]);
+  const after = await owner();
+  assert.deepEqual(after.listing, listing);
+  assert.equal(after.expiresAt, before.expiresAt);
+  assert.equal(after.revision, before.revision + 2);
+  assert.equal((await submit(room)).status,409);
+  assert.equal((await patch({listing:null})).status, 200);
+  assert.deepEqual(await list(), []);
+  assert.equal((await owner()).listing, null);
+  await patch({listing});
+  await patch({accepting:true});
+  assert.deepEqual(await list(), [{...expected, ...listing}]);
+  await db.prepare("UPDATE blacksmith_inboxes SET expires_at=? WHERE id=?").bind(Date.now()-1,room.id).run();
+  assert.deepEqual(await list(), []);
+  await call(`/${privateRoom.id}`, {method:"PATCH",room:privateRoom,body:{listing}});
+  assert.equal((await list()).length, 1);
+  await call(`/${privateRoom.id}`, {method:"DELETE",room:privateRoom});
+  assert.deepEqual(await list(), []);
+});
+
+test("공개 설정은 디스코드 초대 링크를 검증하고 잘못된 변경은 저장하지 않는다", async () => {
+  const bad = {name:"링크 없음",listing:{promotion:"안녕하세요"},token:`create-${randomUUID()}`};
+  assert.equal((await call("",{method:"POST",body:bad})).status,400);
+  const room = await createRoom();
+  for (const listing of [
+    {discord:""}, {discord:"https://discord.gg.evil.test/code"}, {discord:"https://discord.gg/user/page"},
+    {discord:"javascript:alert(1)"}, {discord:"https://discord.com/invite/test?redirect=other"},
+    {discord:"https://discord.gg/demo",promotion:"가".repeat(121)}, {discord:"https://discord.gg/demo",promotion:{}},
+  ]) {
+    assert.equal((await call(`/${room.id}`, {method:"PATCH",room,body:{listing}})).status,400);
+  }
+  assert.deepEqual((await (await call("/directory")).json()).rooms, []);
+});
+
 test("대장장이 이름 조회는 정확히 일치하는 활성 예약만 공개하고 비공개 정보를 반환하지 않는다", async () => {
   const name = "말랑 AB장이";
   const room = await createRoom({ body: { name, token: `create-${randomUUID()}` } });
