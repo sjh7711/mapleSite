@@ -11,6 +11,7 @@ const API = `${import.meta.env.VITE_INBOX_API_BASE ?? ""}/api/blacksmith-inboxes
 const ROOMS_KEY = "maplestarforce:blacksmith-inboxes:v1";
 const APPLICANT_KEY = "maplestarforce:inbox-applicant:v1";
 const OWNER_POLL_INTERVAL = 5000;
+const OWNER_IDLE_INTERVAL = 30000;
 const entryTabs = [["directory", "열린 대장장이"], ["find", "대장장이 찾기"], ["create", "대장장이 열기"]];
 function applicationAddress(id) {
   const url = new URL("./", location.href);
@@ -247,7 +248,7 @@ export function installBlacksmithInbox(adapter) {
   if (!adapter) return;
   let rooms = readRooms();
   let room = rooms[0] ?? null, info = null, requests = [], revision = -1;
-  let panel = null, list = null, status = null, controls = null, filters = null, requestFilter = null, pollTimer, controller, generation = 0, backoff = OWNER_POLL_INTERVAL;
+  let panel = null, list = null, status = null, controls = null, filters = null, requestFilter = null, pollTimer, controller, generation = 0, backoff = 0;
   let requestSearch = "";
   let history = { page: 0, pages: 1, total: 0 }, pagination = null, searchTimer;
   let panelCleanup = null;
@@ -293,12 +294,16 @@ export function installBlacksmithInbox(adapter) {
     if (countSample) countExpiry = setTimeout(updateBadge, countSample.expiresAt - Date.now());
     updateBadge();
   }
-  async function refreshAvailableCount() {
+  function scheduleCount() {
     clearTimeout(countTimer);
     if (room || launch.hidden || document.hidden) return;
     countTimer = setTimeout(refreshAvailableCount, nextCountDelay());
+  }
+  async function refreshAvailableCount() {
+    if (room || launch.hidden || document.hidden) return;
+    scheduleCount();
     updateBadge();
-    if (countRequest || document.querySelector("dialog[open] .inbox-directory-bar")) return;
+    if (connection || countRequest || document.querySelector("dialog[open] .inbox-directory-bar")) return;
     const pending = new AbortController();
     countRequest = pending;
     const requestedAt = Date.now();
@@ -330,15 +335,23 @@ export function installBlacksmithInbox(adapter) {
   function changeRoom(next) {
     if (active) leave();
     room = next; revision = -1; requests = []; info = null; requestFilter = null; requestSearch = ""; history = { page: 0, pages: 1, total: 0 }; counts = { waiting: 0, working: 0, done: 0 }; expanded.clear(); generation += 1; controller?.abort(); controller = null;
+    backoff = 0;
+    clearTimeout(countTimer);
     renderPanel(); setAvailableCount(null); void poll();
     if (!room) void refreshAvailableCount();
   }
-  async function connectByIp() {
+  async function connectByIp(includeCount = false) {
     if (room) return;
     if (connection) return connection;
-    const epoch = generation;
-    connection = request("/managed").then(data => {
-      if (generation !== epoch || room || !/^[a-f0-9]{24}$/u.test(data.room?.id ?? "")) return;
+    const epoch = generation, requestedAt = Date.now();
+    let legacy = false;
+    connection = request(includeCount ? "/managed?includeCount=1" : "/managed").then(data => {
+      if (generation !== epoch || room) return;
+      if (!data.room && includeCount) {
+        legacy = !Object.hasOwn(data, "count");
+        if (!legacy) setAvailableCount(data.count, requestedAt);
+      }
+      if (!/^[a-f0-9]{24}$/u.test(data.room?.id ?? "")) return;
       // This marker remembers the selection only. The server rechecks the IP.
       const next = { id: data.room.id, name: data.room.name, managedByIp: true };
       rooms = [next, ...rooms];
@@ -347,6 +360,10 @@ export function installBlacksmithInbox(adapter) {
     }).catch(error => { message(error.message, true); }).finally(() => {
       connection = null;
       if (!room && panel?.querySelector(".inbox-connection")) renderPanel();
+      if (!room && includeCount && generation === epoch) {
+        if (legacy) void refreshAvailableCount();
+        else scheduleCount();
+      }
     });
     return connection;
   }
@@ -361,10 +378,15 @@ export function installBlacksmithInbox(adapter) {
     try { persistRooms(); } catch { /* A later visit will also remove the expired room. */ }
     if (room?.id === id) changeRoom(rooms[0] ?? null);
   }
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    if (!room || document.hidden || controller) return;
+    const interval = panel?.open ? OWNER_POLL_INTERVAL : OWNER_IDLE_INTERVAL;
+    pollTimer = setTimeout(() => void poll(), Math.max(backoff, interval));
+  }
   async function poll() {
     clearTimeout(pollTimer);
-    if (!room) return;
-    if (document.hidden || controller) { pollTimer = setTimeout(() => void poll(), OWNER_POLL_INTERVAL); return; }
+    if (!room || document.hidden || controller) return;
     const selected = room, epoch = generation, pending = new AbortController(); controller = pending;
     try {
       const query = new URLSearchParams({ revision, includeItems: "1", historyPage: history.page, search: requestSearch });
@@ -382,22 +404,33 @@ export function installBlacksmithInbox(adapter) {
         counts = data.counts ?? { waiting: requests.filter(item => item.status === "waiting").length, working: requests.filter(item => item.status === "working").length, done: history.total };
         renderList(); renderControls(); renderHeader(); updateBadge();
       }
-      backoff = OWNER_POLL_INTERVAL;
+      backoff = 0;
       message("");
     } catch (error) {
       if (error.name !== "AbortError" && epoch === generation) {
         if (error.status === 404 || error.status === 410 || (error.status === 401 && selected.managedByIp)) {
           forgetRoom(selected.id); message(error.message, true);
           void connectByIp();
-        } else { backoff = Math.min(backoff * 2, 60000); message(error.message, true); }
+        } else { backoff = Math.min((backoff || OWNER_POLL_INTERVAL) * 2, 60000); message(error.message, true); }
       }
     } finally {
       if (controller === pending) controller = null;
-      if (epoch === generation && room) pollTimer = setTimeout(() => void poll(), backoff);
+      if (epoch === generation) schedulePoll();
     }
   }
-  const refreshHeader = () => room ? poll() : refreshAvailableCount();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) void refreshHeader(); });
+  let needsDiscovery = !room;
+  function refreshHeader() {
+    if (document.hidden) return;
+    if (room) return poll();
+    if (launch.hidden) return;
+    if (!needsDiscovery) return refreshAvailableCount();
+    needsDiscovery = false;
+    return connectByIp(true);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { clearTimeout(pollTimer); clearTimeout(countTimer); }
+    else void refreshHeader();
+  });
   window.addEventListener("online", refreshHeader);
   window.addEventListener("storage", (event) => {
     if (event.key !== ROOMS_KEY && event.key !== null) return;
@@ -753,7 +786,7 @@ export function installBlacksmithInbox(adapter) {
   function showInbox() {
     if (panel?.open) return;
     panel = modal("대장장이 대기열", launch).dialog;
-    panel.addEventListener("close", () => { panelCleanup?.(); panelCleanup = null; panel = null; list = null; controls = null; filters = null; status = null; }, { once: true });
+    panel.addEventListener("close", () => { panelCleanup?.(); panelCleanup = null; panel = null; list = null; controls = null; filters = null; status = null; schedulePoll(); }, { once: true });
     const pending = connectByIp();
     renderPanel(); void pending; void poll();
   }
@@ -831,7 +864,7 @@ export function installBlacksmithInbox(adapter) {
   const applicantId = new URL(location.href).searchParams.get("inbox");
   if (!applicantId && location.hash === "#open-inboxes") showDirectory(launch);
   if (!/^[a-f0-9]{24}$/u.test(applicantId ?? "")) {
-    if (!room) void connectByIp().then(refreshAvailableCount);
+    if (!room) void refreshHeader();
   }
   if (/^[a-f0-9]{24}$/u.test(applicantId ?? "")) {
     launch.hidden = true;

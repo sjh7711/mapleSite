@@ -50,6 +50,7 @@ test('VM 숫자 캐시는 공개 목록, 실제 정원 판정과 요청 제한�
     assert.equal(submit.status,409);
     for(let i=1;i<60;i++)assert.equal((await call(count,{headers})).status,200);
     assert.equal((await call(count,{headers})).status,429);
+    assert.equal((await call(api+'/managed?includeCount=1',{headers})).status,429);
   } finally {await db.prepare('DELETE FROM blacksmith_inboxes WHERE id=?').bind(id).run();}
 });
 test('VM 관리자 숨김은 신청 및 일시정지와 독립적이고 진행자가 재공개해도 유지된다',async()=>{
@@ -113,16 +114,26 @@ test('VM SQLite atomically limits different browser creations to one active inbo
   await db.prepare('DELETE FROM blacksmith_inboxes WHERE id=?').bind(created.id).run();
 });
 test('VM connects private browsers by verified creator IP and rechecks direct and bridged management',async()=>{
-  const ip='192.0.2.45',headers={'X-Inbox-Verified-IP':ip,'X-Inbox-Client':'7'.repeat(64)};
+  const ip='192.0.2.45',headers={'X-Inbox-Verified-IP':ip,'X-Inbox-Client':hash('discovery-owner')};
+  const first=api+'/managed?includeCount=1';
+  const initial=await call(first,{headers});
+  assert.equal(initial.status,200);
+  assert.equal(initial.headers.get('cache-control'),'no-store');
+  const visitor=await initial.json();
+  assert.equal(visitor.room,null);
+  assert.ok(Number.isInteger(visitor.count.availableCount));
+  assert.equal((await call(first,{headers:{...headers,'X-Inbox-Client':'invalid'}})).status,401);
   const created=await(await call(api,{method:'POST',headers,body:{name:'VM IP 관리',token:'fixture-valid'}})).json();
   const incognito={...headers,'X-Inbox-Client':'8'.repeat(64)};
   try {
     const discovered=await call(api+'/managed',{headers:incognito});
     assert.equal(discovered.status,200);assert.equal(discovered.headers.get('cache-control'),'no-store');
     const body=await discovered.json();assert.equal(body.room.id,created.id);
+    assert.deepEqual(await(await call(first,{headers:incognito})).json(),body);
     for(const secret of ['browserToken','owner_hash','creator_ip_hash',created.browserToken,ip])assert.ok(!JSON.stringify(body).includes(secret));
     assert.equal((await call(`${api}/${created.id}`,{headers:incognito})).status,200);
     assert.equal((await call(`${api}/${created.id}`,{method:'PATCH',headers:incognito,body:{accepting:false}})).status,200);
+    assert.equal((await(await call(first,{headers:incognito})).json()).room.accepting,false);
     const forged={'CF-Connecting-IP':ip,'X-Forwarded-For':ip};
     assert.deepEqual(await(await call(api+'/managed',{headers:forged})).json(),{room:null});
     assert.equal((await call(`${api}/${created.id}`,{headers:forged})).status,401);
@@ -133,6 +144,30 @@ test('VM connects private browsers by verified creator IP and rechecks direct an
     assert.equal((await call(`${api}/${created.id}`,{method:'DELETE',headers:incognito})).status,200);
     assert.deepEqual(await(await call(api+'/managed',{headers:incognito})).json(),{room:null});
   } finally {await db.prepare('DELETE FROM blacksmith_inboxes WHERE id=?').bind(created.id).run();}
+});
+test('VM discovery follows committed changes, expiration and index order',async()=>{
+  const ip='192.0.2.89',headers={'X-Inbox-Verified-IP':ip,'X-Inbox-Client':'9'.repeat(64)};
+  const discover=async()=> (await(await call(api+'/managed',{headers})).json()).room;
+  const id=randomUUID().replaceAll('-','').slice(0,24);
+  const key=hash('create-ip:'+ip),now=Date.now();
+  const plan=await db.prepare('EXPLAIN QUERY PLAN SELECT id,name,accepting,revision,expires_at FROM blacksmith_inboxes WHERE creator_ip_hash=? AND expires_at>? ORDER BY created_at DESC,id DESC LIMIT 1').bind(key,now).all();
+  assert.match(plan.results.map(r=>r.detail).join(' '),/blacksmith_creator_ip_discovery/);
+  assert.equal(await discover(),null);
+  const insert=db.prepare('INSERT INTO blacksmith_inboxes(id,name,owner_hash,creator_ip_hash,created_at,expires_at) VALUES (?,?,?,?,?,?)')
+    .bind(id,'기간 확인',hash(id),key,now,now+60000);
+  const before=db.membershipVersion;
+  await assert.rejects(db.batch([insert,insert]));
+  assert.equal(db.membershipVersion,before);
+  await insert.run();
+  try {
+    assert.equal((await discover()).id,id);
+    const expire=db.prepare('UPDATE blacksmith_inboxes SET expires_at=? WHERE id=?');
+    await expire.bind(now-1,id).run();
+    assert.equal(await discover(),null);
+    await expire.bind(now+60000,id).run();
+    assert.equal((await discover()).id,id);
+  } finally {await db.prepare('DELETE FROM blacksmith_inboxes WHERE id=?').bind(id).run();}
+  assert.equal(await discover(),null);
 });
 test('SQLite batches rollback atomically and persist through reopen',async()=>{
   await assert.rejects(db.batch([db.prepare("INSERT INTO blacksmith_limits VALUES ('rollback',1,1)"),db.prepare("INSERT INTO missing_table VALUES (1)")]));

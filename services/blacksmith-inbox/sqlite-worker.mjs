@@ -15,6 +15,20 @@ for(const name of (await readdir(workerData.migrations)).filter(n=>/^\d+.*\.sql$
   try {db.exec(await readFile(join(workerData.migrations,name),'utf8'));db.prepare('INSERT INTO vm_inbox_migrations VALUES (?)').run(name);db.exec('COMMIT');}
   catch(error){db.exec('ROLLBACK');throw error;}
 }
+// Observe membership changes from every writer on this connection, including
+// admin actions, expiry sweeps and the successful submission trigger. Nothing
+// is added to the on-disk schema, and rolled-back changes are never announced.
+let membershipChanged = false;
+db.function('inbox_membership_changed', () => { membershipChanged = true; return 0; });
+db.exec(`
+  CREATE TEMP TRIGGER inbox_added AFTER INSERT ON main.blacksmith_inboxes
+    BEGIN SELECT inbox_membership_changed(); END;
+  CREATE TEMP TRIGGER inbox_removed AFTER DELETE ON main.blacksmith_inboxes
+    BEGIN SELECT inbox_membership_changed(); END;
+  CREATE TEMP TRIGGER inbox_changed AFTER UPDATE OF creator_ip_hash, expires_at ON main.blacksmith_inboxes
+    WHEN OLD.creator_ip_hash IS NOT NEW.creator_ip_hash OR OLD.expires_at <> NEW.expires_at
+    BEGIN SELECT inbox_membership_changed(); END;
+`);
 const cache=new Map();
 function execute({sql,args=[],mode='all'}) {
   let statement=cache.get(sql);
@@ -28,11 +42,12 @@ function execute({sql,args=[],mode='all'}) {
 parentPort.on('message',({id,op,statements})=>{
   try {
     if(op==='close'){db.close();parentPort.postMessage({id,result:true});parentPort.close();return;}
+    membershipChanged = false;
     if(op==='batch')db.exec('BEGIN IMMEDIATE');
     let result;
     try {result=statements.map(execute);if(op==='batch')db.exec('COMMIT');}
     catch(error){if(op==='batch')db.exec('ROLLBACK');throw error;}
-    parentPort.postMessage({id,result:op==='batch'?result:result[0]});
+    parentPort.postMessage({id,result:op==='batch'?result:result[0],membershipChanged});
   }catch(error){parentPort.postMessage({id,error:{message:error.message,code:error.code}});}
 });
 parentPort.postMessage({ready:true});

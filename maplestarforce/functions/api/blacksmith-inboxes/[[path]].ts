@@ -140,6 +140,14 @@ async function checkSubmissionLimit(db: D1DatabaseSession, ipHash: string, now: 
   if (usage && usage.count >= 3) throw new SubmissionLimitError(Math.max(1, Math.ceil(((usage.first ?? now) + submissionWindow - now) / 1000)));
 }
 
+const listed = "FROM blacksmith_inboxes b WHERE discord_invite IS NOT NULL AND listing_hidden=0 AND expires_at>?";
+const hasSpace = "(SELECT COUNT(*) FROM blacksmith_requests WHERE inbox_id=b.id AND status IN ('waiting','working'))<?";
+async function availableCount(db: D1DatabaseSession, env: Cloudflare.Env) {
+  const load = () => db.prepare(`SELECT COUNT(*) AS availableCount ${listed} AND accepting=1 AND ${hasSpace}`)
+    .bind(Date.now(), INBOX_ACTIVE_LIMIT).first<number>("availableCount");
+  return env.INBOX_AVAILABLE_COUNT ? env.INBOX_AVAILABLE_COUNT(load) : { availableCount: await load() };
+}
+
 export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env }) => {
   if (env.STARFORCE_INBOX_ENABLED !== "true" || !env.STARFORCE_INBOX_DB) return adminJson({ error: "Not found" }, 404);
   try {
@@ -156,12 +164,8 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
       return adminJson({ sitekey: env.TURNSTILE_SITEKEY ?? "", ipRestricted: Boolean(ipRestriction(env)), ipRestriction: ipRestriction(env) });
     }
     if (parts.length === 1 && parts[0] === "directory" && method === "GET") {
-      const listed = "FROM blacksmith_inboxes b WHERE discord_invite IS NOT NULL AND listing_hidden=0 AND expires_at>?";
-      const hasSpace = "(SELECT COUNT(*) FROM blacksmith_requests WHERE inbox_id=b.id AND status IN ('waiting','working'))<?";
       if (url.searchParams.get("countOnly") === "1") {
-        const load = () => db.prepare(`SELECT COUNT(*) AS availableCount ${listed} AND accepting=1 AND ${hasSpace}`)
-          .bind(Date.now(), INBOX_ACTIVE_LIMIT).first<number>("availableCount");
-        const count = env.INBOX_AVAILABLE_COUNT ? await env.INBOX_AVAILABLE_COUNT(load) : { availableCount: await load() };
+        const count = await availableCount(db, env);
         if (count?.availableCount == null) fail(503, "신청 가능 인원을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.");
         return adminJson(count);
       }
@@ -179,9 +183,15 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
       await creator(request);
       const ipHash = await creatorIp(request);
       if (!ipHash) fail(503, "접속 정보를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.");
-      const found = await db.prepare(`SELECT id,name,accepting,revision,expires_at FROM blacksmith_inboxes
+      const load = () => db.prepare(`SELECT id,name,accepting,revision,expires_at FROM blacksmith_inboxes
         WHERE creator_ip_hash=? AND expires_at>? ORDER BY created_at DESC,id DESC LIMIT 1`)
         .bind(ipHash, Date.now()).first<RoomInfo>();
+      const found = env.INBOX_MANAGED ? await env.INBOX_MANAGED(ipHash, load) : await load();
+      if (!found && url.searchParams.get("includeCount") === "1") {
+        // The badge is optional. Its failure must not block management discovery.
+        const count = await availableCount(db, env).catch(() => null);
+        return adminJson({ room: null, count });
+      }
       return adminJson({ room: found ? publicRoom(found) : null });
     }
     if (parts.length === 1 && parts[0] === "lookup") {

@@ -3,21 +3,24 @@ import { timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { createTrafficLimiter } from './traffic.mjs';
 import { createAvailableCountCache } from './available-count.mjs';
+import { createManagedLookup } from './managed.mjs';
+import { createInboxMetrics } from './metrics.mjs';
 
 // Workerd exposes timingSafeEqual on SubtleCrypto; use Node's native constant
 // time implementation when running the same validated handlers on the VM.
 if(!crypto.subtle.timingSafeEqual)Object.defineProperty(crypto.subtle,'timingSafeEqual',{value:(a,b)=>a.byteLength===b.byteLength&&timingSafeEqual(Buffer.from(a),Buffer.from(b))});
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
-export function createInboxServer({database,handlers,config,traffic=createTrafficLimiter(),relay={isBlocked:()=>false},country}) {
+export function createInboxServer({database,handlers,config,traffic=createTrafficLimiter(),relay={isBlocked:()=>false},country,metrics=createInboxMetrics()}) {
   const frontend=new URL(config.frontendOrigin);
   const env={STARFORCE_INBOX_DB:database,STARFORCE_INBOX_ENABLED:'true',TURNSTILE_SITEKEY:config.sitekey,INBOX_TRAFFIC:traffic,INBOX_VERIFY_URL:config.verifyUrl,INBOX_VM_TOKEN:config.bridgeToken,
-    INBOX_AVAILABLE_COUNT:createAvailableCountCache()};
-  return http.createServer({maxHeaderSize:16384},async(req,res)=>{
+    INBOX_AVAILABLE_COUNT:createAvailableCountCache(),INBOX_MANAGED:createManagedLookup(database,metrics.record)};
+  const server=http.createServer({maxHeaderSize:16384},async(req,res)=>{
     const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow, noarchive','X-Inbox-Backend':'vm-sqlite','Vary':'Origin'};
     const send=(status,message)=>{req.resume();res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(message));};
     try {
       const path=new URL(req.url,'http://localhost');
       if(path.pathname==='/healthz'&&req.method==='GET')return send(200,{ok:true});
+      metrics.track(req.method,path,res);
       const internal=path.pathname.startsWith('/internal/');
       const bridged=internal&&same(req.headers['x-inbox-bridge'],config.bridgeToken);
       if(internal&&!bridged)return send(401,{error:'인증이 필요합니다.'});
@@ -48,4 +51,8 @@ export function createInboxServer({database,handlers,config,traffic=createTraffi
       res.writeHead(response.status,headers);res.end(Buffer.from(await response.arrayBuffer()));
     }catch{send(503,{error:'대장장이 서비스를 일시적으로 사용할 수 없습니다.'});}
   });
+  const interval=setInterval(metrics.flush,60_000);
+  interval.unref();
+  server.once('close',()=>{clearInterval(interval);metrics.flush();});
+  return server;
 }
