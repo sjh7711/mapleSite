@@ -227,8 +227,8 @@
 .starforce-variance :is(button, input, select, summary, svg):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 760px) {
   .total__variance,
-  .item__strategy .strategy__actions .chip { padding: 5px 9px; font-size: 0.8125rem; }
-  .item__strategy .strategy__actions .chip--variance { padding-left: 28px; }
+  .item__strategy .strategy__actions .chip { font-size: 0.8125rem; }
+  .item__strategy .strategy__actions .chip--variance { padding: 5px 9px 5px 28px; }
   .starforce-variance { width: calc(100% - 16px); max-width: calc(100% - 16px); max-height: calc(100dvh - 16px); border-radius: 12px; }
   .variance-body { padding: 16px; }
   .variance-overview { grid-template-columns: 1fr; gap: 12px; }

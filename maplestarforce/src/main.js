@@ -1496,23 +1496,32 @@ function renderItems(
       const strategy = document.createElement("div");
       strategy.className = "item__strategy";
 
-      const optimizeOn = item.optimize !== false;
       const optimize = document.createElement("button");
       optimize.type = "button";
       optimize.className = "chip chip--optimize";
-      optimize.setAttribute("aria-pressed", String(optimizeOn));
-      optimize.innerHTML =
-        `강화 최적화 <strong>${optimizeOn ? "O" : "X"}</strong>`;
+      optimize.setAttribute("role", "switch");
+      optimize.setAttribute("aria-label", `${displayName} 최적화`);
+      const track = document.createElement("span");
+      track.className = "optimize-track";
+      track.setAttribute("aria-hidden", "true");
+      optimize.append("최적화", track);
+      function syncOptimization() {
+        const enabled = item.optimize !== false;
+        optimize.setAttribute("aria-checked", String(enabled));
+        track.textContent = enabled ? "ON" : "OFF";
+      }
+      syncOptimization();
       optimize.addEventListener("click", () => {
         toggleOptimization(item, displayedStrategies.get(item));
-        renderItems();
+        // 스위치를 다시 만들지 않아 키보드 초점과 전환 애니메이션을 유지한다.
+        syncOptimization();
         update();
       });
 
       const locked = item.optimize !== false;
-      for (const [label, kind, stars, list] of [
-        ["파괴방지", "destroyPrevention", SAFEGUARD_STARS, item.destroyPrevention],
-        ["확정복구", "restore", RESTORE_STARS, item.restore],
+      for (const [label, kind, stars] of [
+        ["파괴방지", "destroyPrevention", SAFEGUARD_STARS],
+        ["확정복구", "restore", RESTORE_STARS],
       ]) {
         const group = document.createElement("div");
         group.className = "strategy__row";
@@ -1525,9 +1534,9 @@ function renderItems(
           ...stars.map((star) =>
             chip(
               `${star}`,
-              !locked && list.includes(star),
+              !locked && item[kind].includes(star),
               () => {
-                toggleStar(list, star);
+                toggleStar(item[kind], star);
                 item.manualStrategyEdited = true;
                 renderItems();
                 update();
@@ -1940,15 +1949,13 @@ function update() {
     const applied = entry
       ? appliedStrategy(entry.strategyStages ?? entry.stages)
       : { destroyPrevention: [], restore: [] };
-    if (item?.optimize !== false) {
-      displayedStrategies.set(item, applied);
-      for (const button of row.querySelectorAll(".chip[data-kind]")) {
-        const star = Number(button.dataset.star);
-        button.setAttribute(
-          "aria-pressed",
-          String(applied[button.dataset.kind].includes(star)),
-        );
-      }
+    const optimized = item.optimize !== false;
+    if (optimized) displayedStrategies.set(item, applied);
+    const selected = optimized ? applied : item;
+    for (const button of row.querySelectorAll(".chip[data-kind]")) {
+      const { kind, star } = button.dataset;
+      button.disabled = optimized;
+      button.setAttribute("aria-pressed", String(selected[kind].includes(Number(star))));
     }
 
     // 접어 둔 채로도 이 장비가 얼마인지 보이도록 요약을 적는다.
