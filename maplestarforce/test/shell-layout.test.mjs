@@ -16,6 +16,7 @@ test("초기 HTML의 두 줄 제목은 활성 계산기 메뉴와 일치하고 �
       html = renderStarforceStartupShell(html, { textTransfer: true, inbox: true });
       assert.match(html, /class="equipment-text-actions">.*data-equipment-copy.*inbox-launch/u);
     }
+    assert.ok(html.includes(`<title>스타포스 데브 | ${name}</title>`), id);
     assert.equal(html.match(/<h1>/gu)?.length, 1, id);
     assert.match(html, /class="page__title-row">\s*<div class="page__brand">\s*<button class="toolnav-toggle"[^>]*disabled/u);
     assert.ok(html.includes(`<h1><span class="toolnav-toggle__label">스타포스 데브</span><span class="page__tool-name">${name}</span></h1>`), id);
