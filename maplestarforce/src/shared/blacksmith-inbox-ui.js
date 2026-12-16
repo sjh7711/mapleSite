@@ -307,7 +307,7 @@ async function showApplications(opener) {
 const timeLabel=ms=>new Date(ms).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Seoul"});
 function renderDirectory(content, onCount, openForm, renderLookup) {
   const bar=node("div","inbox-directory-bar");
-  const summary=node("span","inbox-help","목록을 불러오고 있습니다…");
+  const summary=node("span","inbox-help","불러오는 중…");
   summary.setAttribute("role","status");
   const reload=button("새로고침",load);
   const mine=button("내 신청",event=>showApplications(event.currentTarget));
@@ -332,8 +332,8 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
   const guide=node("a","inbox-help","예약 이용 방법");
   guide.href="./guide/starforce/#blacksmith";guide.target="_blank";guide.rel="noopener";
   bar.append(summary,mine,reload);filter.append(world,order);
+  dialog.querySelector(".inbox-head .inbox-close").before(bar);
   // Keep the name and verification widget mounted across refreshes and filter changes.
-  content.append(bar);
   const disposeLookup = renderLookup?.(content);
   content.append(results, guide);
   let pending,timer,last,rooms=[];
@@ -407,7 +407,11 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
         const paused = rooms.length - available - full;
         summary.textContent = `신청 가능 ${available}명`;
         const extra = [full && `마감 ${full}명`, paused && `일시정지 ${paused}명`].filter(Boolean);
-        if (extra.length) summary.append(node("span", "inbox-directory-extra", extra.join(" · ")));
+        if (extra.length) {
+          const counts = node("span", "inbox-directory-extra");
+          counts.append(...extra.map(text => node("span", "", text)));
+          summary.append(counts);
+        }
         draw();last=snapshot;
       }
       reload.textContent="새로고침";
@@ -425,6 +429,7 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
     clearTimeout(timer);
     pending?.abort();
     document.removeEventListener("visibilitychange", load);
+    bar.remove();
     disposeLookup?.();
   };
 }
