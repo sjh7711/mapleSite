@@ -61,7 +61,7 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
       }
       return fallback;
     }
-    const add = button("+ 구간 추가", () => {
+    const add = button("스타포스 구간별 배율 설정", () => {
       const target = nextTarget();
       if (target == null) return;
       const first = append(target,target);
