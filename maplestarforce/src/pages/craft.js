@@ -115,7 +115,6 @@ function form() {
             <div class="cf-modes" role="group" aria-label="${names[mid]} 조달 방식별 개당 비교">${Object.entries(methods).map(([key, label]) =>
               `<button data-mode="${key}" aria-pressed="${mode === key}">
                 <span>${label}</span><b></b>
-                <small class="cf-mode-plan"></small><small class="cf-mode-cost"></small>
               </button>`).join("")}</div>
             <div class="cf-alt-fields" id="cf-alt" hidden>
               ${number("altCount", "다른 캐릭터 수", "명", 1, MAX_ALTS)}
@@ -206,7 +205,9 @@ function materials(r) {
     ${r.processing ? row(p.intermediate, r.need, null, methods[r.mode]) : ""}
     ${r.rows.map(line => row(line.key, line.amount, line.total,
       line.kind === "raw" || (settings.success < 100 && line.kind !== "scissors" && !(p.duration && line.key === p.recipe)) ? "기댓값" : "")).join("")}
-    </tbody></table>
+    </tbody>
+    <tfoot><tr><th scope="row">총원가</th><td colspan="2" title="${exact(r.cost)}">${r.cost === null ? blank : mesoText(r.cost)}</td></tr></tfoot>
+    </table>
     ${r.processing ? `<p>가공 예상 ${fmt(r.processing)}회 · 보라 가루 ${fmt(r.powder)}개${settings.recover ? " 판매" : " 부산물"}</p>` : ""}
     ${p.recipe && !r.recipes ? "<p>이미 배운 레시피 사용 · 추가 구매 없음</p>" : ""}`;
 }
@@ -247,9 +248,6 @@ function renderComparison(r) {
     : parts.some(line => line.total === null) || r.credit == null ? null :
       (parts.reduce((sum, line) => sum + line.total, 0) - r.credit) / r.need;
   button.querySelector("b").textContent = unit == null ? "시세 미입력" : money(unit, true);
-  button.querySelector(".cf-mode-plan").textContent = "총 " + fmt(r.plan.days.length) + "일" +
-    (products[id].duration ? " · 레시피 " + r.recipes + "장" : "");
-  button.querySelector(".cf-mode-cost").textContent = r.cost == null ? "" : "총원가 " + mesoText(r.cost);
 }
 let latest;
 function update() {
@@ -299,7 +297,7 @@ function update() {
     if (!(error instanceof RangeError)) throw error;
     latest = null;
     find("#cf-summary").textContent = error.message;
-    for (const el of root.querySelectorAll("#cf-output,#cf-materials,#cf-plan,#cf-days,#cf-need,.cf-modes b,.cf-modes small")) el.textContent = "";
+    for (const el of root.querySelectorAll("#cf-output,#cf-materials,#cf-plan,#cf-days,#cf-need,.cf-modes b")) el.textContent = "";
   }
 }
 root.addEventListener("toggle", event => {

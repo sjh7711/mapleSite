@@ -101,9 +101,10 @@
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 2px 10px;
+  align-items: center;
+  column-gap: 10px;
   height: auto;
+  min-height: 40px;
   padding: 8px 12px;
   font-size: 14px;
   line-height: 1.4;
@@ -125,10 +126,7 @@
   border-bottom-left-radius: 8px;
 }
 .cf-modes button:not(:last-child)::after { top: calc(50% - 8px); bottom: -1px; }
-.cf-modes b, .cf-mode-cost { text-align: right; overflow-wrap: anywhere; }
-.cf-modes b { font-size: 15px; }
-.cf-modes small { color: var(--muted); font-size: 12px; font-weight: 500; }
-.cf-mode-plan { white-space: nowrap; }
+.cf-modes b { text-align: right; overflow-wrap: anywhere; font-size: 15px; }
 .cf-alt-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; margin-bottom: 14px; }
 .cf-alt-fields .cf-field { font-size: 13px; }
 #cf-alt-total { align-self: end; font-size: 13px; line-height: 39px; color: var(--muted); }
@@ -197,6 +195,8 @@
 .cf thead th { font-size: 12px; color: var(--muted); padding-top: 0; }
 .cf tbody tr { border-top: 1px solid var(--line); }
 .cf td { white-space: nowrap; }
+.cf tfoot :is(th, td) { border-top: 1px solid var(--line); font-weight: 700; }
+.cf tfoot td { color: var(--text); }
 .cf-scroll { margin-top: 12px; max-height: 240px; overflow: auto; }
 .cf-scroll table { min-width: 315px; }
 .cf .cf-scroll :is(th,td) { white-space: nowrap; }
@@ -228,7 +228,7 @@
   .cf-modes { --branch: 12px; --row-gap: 6px; }
   .cf-modes b { font-size: 13px; }
   .cf .cf-modes button { font-size: 13px; padding: 7px 8px; column-gap: 6px; }
-  .cf .cf-heading span, .cf-more summary span, .cf-modes small, #cf-need { font-size: 11px; }
+  .cf .cf-heading span, .cf-more summary span, #cf-need { font-size: 11px; }
   .cf .cf-break-even { padding: 11px; }
   .cf-phases { font-size: 12px; padding: 9px; }
   .cf .cf-alt-fields .cf-input span { font-size: 11px; right: 7px; }
