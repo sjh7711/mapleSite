@@ -113,7 +113,7 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
           slot.type = v; slot.goal = guide.targets.findIndex((t) => t.type === v);
           const options = pair.firstOptions.find((o) => o.type === v)?.values ?? [];
           slot.value = options.length === 1 ? options[0][0] : null; invalidate();
-        }, { key: "practical-current-type-0", ariaLabel: "현재 첫 줄 옵션" });
+        }, { key: "practical-current-type-0", matchInOrder: true, ariaLabel: "현재 첫 줄 옵션" });
         const value = searchableSelect([{ value: "", label: "수치 선택" }, ...(entry?.values ?? []).map(([v]) => ({ value: String(v), label: `${v}${getAbilityOption(firstType)?.unit ?? ""}` }))],
           slot.value === null ? "" : String(slot.value), (v) => { slot.value = v === "" ? null : Number(v); invalidate(); },
           { key: "practical-current-value-0", ariaLabel: "현재 첫 줄 수치", disabled: !entry });
@@ -124,7 +124,7 @@ export function abilityPracticalGuide(guide, heading, renderValueGuide) {
         slot.goal = Number(v); slot.value = slot.goal >= 0 && guide.values[slot.goal].length === 1 ? guide.values[slot.goal][0] : null;
         if (f.locked && !bits(f.locked).every((i) => f.slots.some((s, n) => n > 0 && s.goal === i && s.value !== null))) f.locked = 0;
         invalidate();
-      }, { key: `practical-current-type-${line}`, ariaLabel: `${line + 1}번째 줄 현재 옵션`, disabled: f.kind !== "lower" });
+      }, { key: `practical-current-type-${line}`, matchInOrder: true, ariaLabel: `${line + 1}번째 줄 현재 옵션`, disabled: f.kind !== "lower" });
       const values = slot.goal < 0 ? [] : guide.values[slot.goal];
       const value = searchableSelect([{ value: "", label: "미확보" }, ...[...values].sort((a, b) => b - a).map((v) => ({ value: String(v), label: `${v}${unit(slot.goal)}` }))],
         slot.value === null ? "" : String(slot.value), (v) => {

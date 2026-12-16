@@ -454,6 +454,7 @@ function targetRow(line) {
     anchorValue: "",
     ariaLabel: `${LINE_NAMES[line]} 목표 옵션`,
     className: "ability-target-type",
+    matchInOrder: true,
     wrapLabel: true,
     clearable: true,
   });
@@ -569,6 +570,7 @@ function jobPresetPanel() {
       ariaLabel: "직업 선택",
       className: "ability-job-select",
       matchInitials: true,
+      matchInOrder: true,
       placeholder: "직업명·초성 검색",
     },
   );
@@ -956,7 +958,7 @@ function flexibleAbilityGuide(guide) {
     rulesBody.replaceChildren(list);
   }
   section.append(field("현재 잠근 아랫줄", searchableSelect(states.map((s, i) => ({ value: String(i), label: s.label })), "0",
-    (value) => paintRules(Number(value)), { key: "flexible-locked", ariaLabel: "현재 잠근 아랫줄" })), rulesBody);
+    (value) => paintRules(Number(value)), { key: "flexible-locked", matchInOrder: true, ariaLabel: "현재 잠근 아랫줄" })), rulesBody);
   paintRules(0);
 
   const pairBody = element("div", "ability-strategy-branches__body");
@@ -1024,7 +1026,7 @@ function flexibleAbilityGuide(guide) {
         values[0] = Number(selected); paintAction();
       }, { key: "flexible-first-value", ariaLabel: "현재 첫 줄 수치", placeholder: "수치 선택" })));
       paintAction();
-    }, { key: "flexible-first-type", ariaLabel: "현재 첫 줄 옵션", placeholder: "옵션 선택" })), firstValue);
+    }, { key: "flexible-first-type", matchInOrder: true, ariaLabel: "현재 첫 줄 옵션", placeholder: "옵션 선택" })), firstValue);
     pair.targets.slice(1).forEach((target, index) => {
       const available = [...new Set(pair.lowerStates.map((s) => s.values[index]))].sort((a, b) => b - a);
       pairBody.append(field(`${getAbilityOption(target.type).label} 현재 수치`, searchableSelect(available.map((v) => ({ value: String(v), label: String(v) })), "", (value) => {
@@ -1034,7 +1036,7 @@ function flexibleAbilityGuide(guide) {
     pairBody.append(actionBody);
   }
   section.append(element("h4", "", "두 줄 확보 후"), field("확보한 아랫줄 두 개", searchableSelect(guide.pairs.map((p, i) => ({ value: String(i), label: p.label })), "", (value) => paintPair(guide.pairs[Number(value)]),
-    { key: "flexible-pair", ariaLabel: "확보한 아랫줄 두 개", placeholder: "두 줄 선택" })), pairBody);
+    { key: "flexible-pair", matchInOrder: true, ariaLabel: "확보한 아랫줄 두 개", placeholder: "두 줄 선택" })), pairBody);
   return section;
 }
 
@@ -1072,7 +1074,7 @@ function practicalAbilityPairGuide(pair, guide, onPhase, initialValues) {
         }
         continuation.append(element("strong", "", keep ? `${names(keep)} 잠금 유지` : "잠금 없이 진행"));
         appendStrategyInstructions(continuation, pair.continuations[mask]);
-      }, { key: "practical-completed", ariaLabel: "완성한 목표", placeholder: "완성한 조합 선택" })), continuation);
+      }, { key: "practical-completed", matchInOrder: true, ariaLabel: "완성한 목표", placeholder: "완성한 조합 선택" })), continuation);
     if (pair.count) action.append(button("← 서큘레이터 안내", "back-roll", roll));
   }
   function roll() {
@@ -1155,7 +1157,7 @@ function economicAbilityGuide(guide, heading) {
     currentDetails.open = false;
     stageField.replaceChildren(field("현재 잠근 옵션", searchableSelect(
       states.map((s, i) => ({ value: String(i), label: s.label })), String(index),
-      (value) => paintRules(Number(value)), { key: "economic-locked", ariaLabel: "현재 잠근 옵션" })));
+      (value) => paintRules(Number(value)), { key: "economic-locked", matchInOrder: true, ariaLabel: "현재 잠근 옵션" })));
     const list = element("ul", "ability-strategy-priority");
     const rejected = [];
     // Group the initial guidance by value; the shared pair picker below checks
@@ -1224,7 +1226,7 @@ function economicAbilityGuide(guide, heading) {
     phase(0);
     pairField.replaceChildren(field("먼저 나온 아랫줄 목표 두 개", searchableSelect(
       guide.pairs.map((p, i) => ({ value: String(i), label: p.label, hidden: (p.pairMask & current.mask) !== current.mask })), index === null ? "" : String(index),
-      (value) => showPair(Number(value)), { key: "economic-pair", ariaLabel: "먼저 나온 아랫줄 목표 두 개", placeholder: "두 옵션 선택" })));
+      (value) => showPair(Number(value)), { key: "economic-pair", matchInOrder: true, ariaLabel: "먼저 나온 아랫줄 목표 두 개", placeholder: "두 옵션 선택" })));
     if (index === null) pairBody.replaceChildren();
     else paintPair(guide.pairs[index], { ...knownValues, ...(current.mask ? { [current.targetIndex]: current.value } : {}) });
   }
@@ -1406,7 +1408,7 @@ function economicAbilityGuide(guide, heading) {
             firstType = value;
             paintFirstValue(otherEntries.find((entry) => entry.type === value));
             paintAction();
-          }, { key: "economic-first-type", ariaLabel: "현재 남아 있는 첫 줄 옵션", placeholder: "옵션 선택" })), firstValue);
+          }, { key: "economic-first-type", matchInOrder: true, ariaLabel: "현재 남아 있는 첫 줄 옵션", placeholder: "옵션 선택" })), firstValue);
         firstFields.append(otherDetails);
       }
       paintAction();
