@@ -1,3 +1,4 @@
+import { accountControls } from "./admin-account-controls.js";
 import { termsText } from "../shared/blacksmith-inbox-schema.js";
 import { renderInboxHistory } from "./admin-inbox-history.js";
 import { createInboxRequestDetails } from "./admin-inbox-requests.js";
@@ -15,7 +16,21 @@ const blockList = document.querySelector("#inbox-blocks"), blockCount = document
 const blockPrevious = document.querySelector("#inbox-block-prev"), blockNext = document.querySelector("#inbox-block-next"), blockPageLabel = document.querySelector("#inbox-block-page");
 let page = 0, pages = 1, loading = false, changing = false, generation = 0, controller, searchTimer;
 let blockPage = 0, blockPages = 1;
-let historyView=false;
+let historyView=false, accountView="";
+const reportView=document.querySelector("#inbox-reports-view"), accountButton=document.querySelector("#inbox-accounts-view");
+const account = accountControls({
+  node,
+  openReports(name) { search.value=name; setView(false,"","reported"); },
+  async change(path,method,body,notice) {
+    if (changing || loading) return;
+    changing=true; updateControls();
+    try {
+      await api(endpoint+"/"+path,{method,body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+      await load(notice);
+    } catch(error) { notify(error.message,true); }
+    finally { changing=false; updateControls(); }
+  },
+});
 const currentView=document.querySelector("#inbox-current-view"),historyButton=document.querySelector("#inbox-history-view");
 
 function node(tag, className = "", text = "") {
@@ -39,7 +54,8 @@ function updateControls() {
   next.disabled = loading || changing || page+1>=pages;
   blockPrevious.disabled = loading || changing || blockPage<=0; blockNext.disabled = loading || changing || blockPage+1>=blockPages;
   search.disabled = changing; filter.disabled = changing; sort.disabled = changing;
-  currentView.disabled=historyButton.disabled=changing;
+  currentView.disabled=historyButton.disabled=reportView.disabled=accountButton.disabled=changing;
+  for (const button of list.querySelectorAll(".admin-account-record button")) button.disabled = loading || changing;
   reported.disabled = loading || changing;
   for (const button of list.querySelectorAll(".admin-inbox-actions button, .admin-promotion button")) button.disabled = loading || changing;
   for (const button of list.querySelectorAll("button[data-ip-unknown]")) button.disabled = true;
@@ -188,6 +204,7 @@ function render(data) {
       times.append(line);
     }
     const actions = node("div","admin-inbox-actions");
+    if (room.accountLinked && !room.expired) actions.append(account.blockButton(room));
     const ipAction = node("button",room.creatorIpBlockId ? "" : "admin-danger",room.creatorIpBlockId ? "IP 차단 해제" : "IP 차단");
     ipAction.type = "button"; ipAction.setAttribute("aria-label",`${room.name} ${ipAction.textContent}`);
     if (!room.creatorIpKnown) { ipAction.dataset.ipUnknown = "true"; ipAction.title = "이전 대장장이에는 생성 IP 기록이 없습니다."; }
@@ -218,10 +235,19 @@ function renderBlocks(data) {
 }
 async function load(notice) {
   controller?.abort(); const epoch = ++generation; controller = new AbortController();
-  loading = true; updateControls(); notify(historyView?"종료 이력을 불러오는 중입니다.":"대장장이를 불러오는 중입니다.");
+  loading = true; updateControls(); notify(accountView ? "관리 이력을 불러오는 중입니다." : historyView?"종료 이력을 불러오는 중입니다.":"대장장이를 불러오는 중입니다.");
   const params = new URLSearchParams({ page:String(page), [historyView?"reason":"status"]:filter.value, sort:sort.value, q:search.value.trim() });
   try {
     const signal = AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
+    if (accountView) {
+      const data=await api(endpoint+"/"+accountView+"?page="+page,{signal});
+      if (epoch!==generation) return;
+      const reports=accountView==="report-history";
+      account.render(list,data,reports);
+      page=data.page;pages=data.pages;pageLabel.textContent=`${page+1} / ${pages} · ${data.total}건`;
+      notify(notice ?? (reports ? "접수 후 30일간 보관합니다. 미처리 신고가 먼저 표시됩니다." : "차단 중인 계정이 먼저 표시됩니다. 만료·해제된 이력은 30일간 보관합니다."));
+      return;
+    }
     const [data,blocks] = await Promise.all([api(`${endpoint}${historyView?"/history":""}?${params}`,{ signal }),historyView?Promise.resolve(null):api(`${endpoint}/blocked-ips?page=${blockPage}`,{ signal })]);
     if (epoch !== generation) return;
     render(data); if(blocks)renderBlocks(blocks); notify(notice ?? (historyView?"종료 이력을 불러왔습니다.":"대장장이 현황을 불러왔습니다."));
@@ -240,19 +266,28 @@ document.querySelector("#admin-logout").onclick = async () => {
   try { await api("/api/admin/session",{ method:"DELETE" }); location.replace("/admin/login/"); }
   catch (error) { notify(error.message,true); }
 };
-function setView(history) {
+function setView(history,view="",status="") {
   if(changing)return;
-  historyView=history;page=0;clearTimeout(searchTimer);
-  currentView.setAttribute("aria-pressed",String(!history));historyButton.setAttribute("aria-pressed",String(history));
+  historyView=history;accountView=view;page=0;clearTimeout(searchTimer);
+  reportView.setAttribute("aria-pressed",String(view==="report-history"));
+  accountButton.setAttribute("aria-pressed",String(view==="account-blocks"));
+  summary.hidden=Boolean(view);
+  for(const field of form.querySelectorAll("label")) field.hidden=Boolean(view);
+  list.replaceChildren();
+  pageLabel.textContent="";
+  currentView.setAttribute("aria-pressed",String(!history && !view));historyButton.setAttribute("aria-pressed",String(history));
   document.querySelector("#inbox-history-help").hidden=!history;
-  document.querySelector(".admin-inbox-blocks").hidden=history;
+  document.querySelector(".admin-inbox-blocks").hidden=history || Boolean(view);
   reported.hidden = true;
   document.querySelector("#inbox-filter-label").textContent=history?"종료 구분":"접수·홍보 상태";
   filter.replaceChildren(...(history?[["all","전체"],["owner","진행자 종료"],["admin","관리자 종료"],["expired","자동 종료"]]:[["all","전체"],["accepting","접수 중"],["paused","접수 일시 중지"],["expired","자동 종료"],["reported","미처리 신고"],["hidden","관리자 숨김"],["listed","목록 공개 중"]]).map(([value,label])=>new Option(label,value)));
   sort.replaceChildren(...(history?[["ended","최근 종료 순"],["created","최근 생성 순"],["completed","최근 완료 순"]]:[["created","최근 생성 순"],["submitted","최근 신청 순"],["completed","최근 완료 순"]]).map(([value,label])=>new Option(label,value)));
-  const url=new URL(location.href);if(history)url.searchParams.set("view","history");else url.searchParams.delete("view");window.history.replaceState(null,"",url);
+  if (status) filter.value=status;
+  const url=new URL(location.href);if(history || view)url.searchParams.set("view",view || "history");else url.searchParams.delete("view");window.history.replaceState(null,"",url);
   void load();
 }
 reported.onclick = () => { clearTimeout(searchTimer); search.value = ""; filter.value = "reported"; page = 0; void load(); };
 currentView.onclick=()=>setView(false);historyButton.onclick=()=>setView(true);
-setView(new URL(location.href).searchParams.get("view")==="history");
+reportView.onclick=()=>setView(false,"report-history");accountButton.onclick=()=>setView(false,"account-blocks");
+const viewParam=new URL(location.href).searchParams.get("view");
+setView(viewParam==="history",["report-history","account-blocks"].includes(viewParam)?viewParam:"");

@@ -225,6 +225,12 @@
 }
 /* Keep the name field anchored while verification loads and room counts change. */
 .inbox-dialog--directory { height: 760px; }
+.inbox-dialog--create[open] { overflow: hidden; }
+.inbox-dialog--create[open] > .inbox-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
+.inbox-dialog--create .inbox-empty-state { flex: none; min-height: 0; justify-content: flex-start; }
+.inbox-listing-check:has(:disabled) { cursor: default; color: var(--muted); flex-wrap: wrap; }
+.inbox-submit-verification { text-align: center; line-height: 0; }
+.inbox-submit-verification:not(:has(+ .inbox-status + [data-verification="interactive"])) { margin-top: -14px; }
 .inbox-dialog--directory[open] { display: flex; flex-direction: column; }
 .inbox-dialog--directory > .inbox-head { flex: none; }
 .inbox-dialog--directory > .inbox-body, .inbox-empty-state.inbox-directory {
@@ -356,6 +362,9 @@
 .quote-rates { display: grid; gap: 6px; min-width: 0; }
 .quote-rates .quote-facts { display: grid; grid-template-columns: minmax(0,1fr) auto; word-break: keep-all; }
 .quote-rates .is-selected { color: var(--accent); }
+.inbox-applicant-identity.inbox-applicant-identity--solo { grid-template-columns: minmax(0,1fr); }
+.quote-base-rate[hidden] { display:none; }
+.quote-base-rate > span:first-child { margin-right:auto; font-weight:600; }
 .quote-rate-heading, .quote-world-actions { display:flex; gap:6px; align-items:center; font-size:14px; }
 .quote-rate-heading strong, .quote-world-actions span { margin-right:auto; }
 .quote-rate-heading .inbox-button, .quote-world-actions .inbox-button { padding:6px 10px; font-size:13px; }

@@ -32,7 +32,7 @@ test("Discord login opens before the request and only sends the result back to i
 
   assert.equal(await finishDiscordLoginTab(), false, "a regular callback has no tab marker");
   const url = "https://discord.com/oauth2/authorize?scope=identify";
-  for (const status of ["ok", "cancel", "expired", "error"]) {
+  for (const status of ["ok", "cancel", "expired", "error", "blocked"]) {
     let result;
     await openDiscordLogin(async (path, options) => {
       assert.equal(path, "/discord/start");

@@ -53,16 +53,22 @@ test('VM 숫자 캐시는 공개 목록, 실제 정원 판정과 요청 제한�
     assert.equal((await call(api+'/managed?includeCount=1',{headers})).status,429);
   } finally {await db.prepare('DELETE FROM blacksmith_inboxes WHERE id=?').bind(id).run();}
 });
-test('VM 관리자 숨김은 신청 및 일시정지와 독립적이고 진행자가 재공개해도 유지된다',async()=>{
-  const id=randomUUID().replaceAll('-','').slice(0,24),listing={discord:'https://discord.gg/VMTest',promotion:'테스트'};
+test('VM 관리자 숨김은 신청 및 일시정지와 독립적이고 진행자가 재공개해도 유지된다',async t=>{
+  config.discord={clientId:'123456789012345678'};
+  t.after(()=>{delete config.discord;});
+  const id=randomUUID().replaceAll('-','').slice(0,24),listing={worlds:['루나'],rate:107,discord:'https://discord.gg/VMTest',promotion:'테스트'};
   const admin='/internal/admin/api/admin/blacksmith-inboxes',headers={'X-Inbox-Bridge':config.bridgeToken,'X-Inbox-Frontend':config.frontendOrigin,'X-Inbox-Visitor-IP':'192.0.2.1'};
-  const update=body=>call(api+'/'+id,{method:'PATCH',headers:{Authorization:'Bearer '+owner},body});
+  const session=hash(randomUUID());
+  const update=body=>call(api+'/'+id,{method:'PATCH',headers:{Cookie:'__Secure-sf_profile='+session},body});
   const getAdmin=async status=>(await (await call(admin+'?status='+status,{headers})).json()).inboxes.find(r=>r.id===id);
   const listed=async()=>(await (await call(api+'/directory')).json()).rooms.find(r=>r.id===id);
   const moderate=(action,listingVersion,lastReport=0)=>call(admin+'/'+id+'/moderation',{method:'PATCH',headers,body:{action,listingVersion,lastReport}});
   const expiry=Date.now()+43200000;
   await db.prepare('INSERT INTO blacksmith_inboxes(id,name,owner_hash,created_at,expires_at) VALUES (?,?,?,?,?)').bind(id,'숨김 검증',hash(id+':'+owner),Date.now(),expiry).run();
   try {
+    await db.prepare("INSERT INTO blacksmith_profiles(id,subject_hash) VALUES(?,?)").bind(id,randomUUID()).run();
+    await db.prepare("UPDATE blacksmith_inboxes SET profile_id=? WHERE id=?").bind(id,id).run();
+    await db.prepare("INSERT INTO blacksmith_profile_sessions VALUES(?,?,?,?)").bind(hash("session:"+session),id,"fixture",expiry).run();
     await update({listing});assert.equal((await listed()).listingVersion,2);
     const report=()=>call(api+'/'+id+'/report',{method:'POST',body:{listingVersion:2,reason:'privacy'}});
     assert.equal((await report()).status,201);
@@ -266,7 +272,7 @@ test('Discord PKCE, profile ownership across devices, private rooms, recovery an
     return original(input,opts);
   });
   const browser=(tag,cookie)=>({'X-Inbox-Client':hash(tag),'X-Inbox-Verified-IP':'192.0.2.'+tag,...(cookie?{Cookie:cookie}:{})});
-  const login=async tag=>{
+  const login=async (tag,blocked=false)=>{
     const start=await call(path+'/start',{method:'POST',headers:browser(tag),body:{}});
     assert.equal(start.status,200);
     const u=new URL((await start.json()).url);
@@ -281,6 +287,11 @@ test('Discord PKCE, profile ownership across devices, private rooms, recovery an
     assert.match((await exchange(cookie,'0'.repeat(64))).headers.get('location'),/expired$/);
     const result=await exchange(cookie);
     assert.equal(result.status,303);
+    if(blocked){
+      assert.equal(result.headers.get('location'),frontend+'/starforce/#smith-login-blocked');
+      assert.ok(!result.headers.getSetCookie().some(v=>v.startsWith('__Secure-sf_profile=')));
+      return;
+    }
     assert.equal(result.headers.get('location'),frontend+'/starforce/#smith-login-ok');
     const session=result.headers.getSetCookie().find(v=>v.startsWith('__Secure-sf_profile='));
     assert.match(session,/HttpOnly/);assert.match(session,/Secure; HttpOnly; SameSite=Lax/);
@@ -307,6 +318,7 @@ test('Discord PKCE, profile ownership across devices, private rooms, recovery an
   assert.deepEqual((await account(b)).profile.listing,listing);
   const create=headers=>call(api,{method:'POST',headers,body:{profileId,token:'fixture-valid',name:'고정 테스트',listing}});
   assert.equal((await create(other)).status,401);
+  assert.equal((await call(api,{method:'POST',headers:a,body:{profileId,token:'fixture-valid',name:'공개',listing:{...listing,worlds:[]}}})).status,400);
   const response=await create(a);
   assert.equal(response.status,201,await response.clone().text());
   const first=await response.json();
@@ -351,7 +363,7 @@ test('Discord PKCE, profile ownership across devices, private rooms, recovery an
   await call(api+'/'+second.id,{headers:b,method:'DELETE'});
   const guestHeaders=browser('154');
   const guest=await (await call(api,{method:'POST',headers:guestHeaders,
-    body:{name:'기존 로그인 전 대장장이',token:'fixture-valid',listing}})).json();
+    body:{name:'기존 로그인 전 대장장이',token:'fixture-valid',privateTerms:listing}})).json();
   const bindAccount=headers=>call(api+'/'+guest.id+'/profile',{method:'POST',body:{profileId},headers});
   assert.equal((await bindAccount(b)).status,401);
   const ownerHeaders={...guestHeaders,Authorization:'Bearer '+guest.browserToken};
@@ -360,12 +372,40 @@ test('Discord PKCE, profile ownership across devices, private rooms, recovery an
   assert.equal((await account(b)).room.id,guest.id);
   assert.equal((await managed(b)).id,guest.id);
   assert.equal((await call(api+'/'+guest.id,{headers:ownerHeaders})).status,401);
+  assert.equal((await get()).rooms.length,0);
+  assert.equal((await call(api+'/'+guest.id,{headers:b,method:'PATCH',body:{listing}})).status,200);
   assert.equal((await get()).rooms[0].id,guest.id);
+  const version=(await get()).rooms[0].listingVersion;
+  assert.equal((await call(api+'/'+guest.id+'/report',{method:'POST',headers:other,body:{listingVersion:version,reason:'scam'}})).status,201);
   assert.equal((await call(api+'/'+guest.id,{headers:b,method:'DELETE'})).status,200);
   assert.equal((await profile(b,'DELETE')).status,200);
   assert.equal((await account(b)).profile,null);
   assert.deepEqual((await get()).rooms,[]);
   assert.equal((await db.prepare("SELECT count(*) n FROM blacksmith_profile_sessions WHERE profile_id=?").bind(profileId).first()).n,0);
+  const admin='/internal/admin/api/admin/blacksmith-inboxes';
+  const staff={'X-Inbox-Bridge':config.bridgeToken,'X-Inbox-Frontend':frontend,'X-Inbox-Visitor-IP':'192.0.2.41'};
+  const records=async resource=>(await (await call(admin+'/'+resource,{headers:staff})).json()).items;
+  const report=(await records('report-history')).find(item=>item.name===guest.name);
+  assert.ok(report.linked && !report.live);
+  subject='111111111111111111';
+  const c=await login('155'),d=await login('156');
+  const newId=(await account(c)).profile.id;
+  assert.notEqual(newId,profileId);
+  const current=await (await call(api,{method:'POST',headers:c,body:{profileId:newId,name:'새 이름',token:'fixture-valid',listing}})).json();
+  assert.equal((await account(d)).room.id,current.id);
+  const block=()=>call(admin+'/report-history/'+report.id+'/block',{method:'POST',headers:staff,body:{reason:'운영 테스트',days:0}});
+  assert.equal((await block()).status,200);
+  assert.equal((await block()).status,409);
+  assert.equal((await account(c)).profile,null);
+  assert.equal((await account(d)).profile,null);
+  assert.ok((await account(other)).profile);
+  assert.equal(await db.prepare("SELECT id FROM blacksmith_inboxes WHERE id=?").bind(current.id).first(),null);
+  await login('157',true);
+  const blocked=(await records('account-blocks'))[0];
+  assert.equal(blocked.expiresAt,null);
+  assert.equal((await call(admin+'/account-blocks/'+blocked.id,{method:'DELETE',headers:staff,body:{}})).status,200);
+  assert.equal((await account(await login('158'))).profile.id,newId);
+  assert.equal((await account(c)).profile,null);
 });
 
 test('Production Discord session is used only behind the authenticated Pages bridge', async t=>{

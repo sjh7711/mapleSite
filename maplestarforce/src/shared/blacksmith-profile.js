@@ -2,6 +2,7 @@ import { openDiscordLogin } from "./blacksmith-login.js";
 import { inboxLabel, inboxDetails } from "./blacksmith-inbox-schema.js";
 
 export const loginErrors = {
+  blocked: "이 디스코드 계정은 대장장이 이용이 제한되어 있습니다.",
   error: "디스코드 로그인에 실패했습니다.",
   expired: "로그인 시간이 지났습니다. 다시 시도해 주세요.",
   cancel: "디스코드 로그인을 취소했습니다.",

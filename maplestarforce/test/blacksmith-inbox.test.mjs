@@ -34,7 +34,7 @@ before(async () => {
       const used = (trafficCounts.get(key) ?? 0) + 1; trafficCounts.set(key, used);
       return new Response(null, {status: used > (request.method === 'GET' ? 60 : 20) ? 429 : 204});
     } },
-    bindings: { STARFORCE_INBOX_ENABLED: "true", TURNSTILE_SITEKEY: "fixture", TURNSTILE_SECRET: "fixture" },
+    bindings: { INBOX_DISCORD:{clientId:"fixture"}, STARFORCE_INBOX_ENABLED: "true", TURNSTILE_SITEKEY: "fixture", TURNSTILE_SECRET: "fixture" },
     outboundService: async request => {
       assert.equal(request.url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
       const body = new URLSearchParams(await request.text()), token = body.get("response");
@@ -107,21 +107,39 @@ before(async () => {
   await db.batch(retired.match(/(?:DROP TRIGGER|DROP TABLE|ALTER TABLE)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const contact = await readFile(new URL('../migrations/blacksmith-inbox/0021_private_contact.sql',import.meta.url),'utf8');
   await db.prepare(contact.slice(contact.indexOf("ALTER TABLE"))).run();
+  const moderation = await readFile(new URL('../migrations/blacksmith-inbox/0022_account_moderation.sql',import.meta.url),'utf8');
+  await db.batch(moderation.match(/CREATE TRIGGER[\s\S]*?END;|(?:CREATE TABLE|CREATE INDEX|INSERT INTO|UPDATE blacksmith_inboxes)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
 });
 after(async () => { await mf?.dispose(); });
 beforeEach(async () => { trafficEnabled = false; trafficCounts.clear(); await db.batch([db.prepare("DELETE FROM blacksmith_requests"),db.prepare("DELETE FROM blacksmith_inboxes"),db.prepare("DELETE FROM blacksmith_inbox_history"),db.prepare("DELETE FROM blacksmith_limits"),db.prepare("DELETE FROM blacksmith_submissions")]); });
 const applicantFor = (ip = "192.0.2.1") => createHash("sha256").update(`test-applicant:${ip}`).digest("hex");
 async function call(suffix = "", { method = "GET", body, room, applicantToken, client = "c".repeat(64), ip = "192.0.2.1", origin = base, headers = {} } = {}) {
   return mf.dispatchFetch(base + path + suffix, { method, headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip, "X-Inbox-Client": client,
-    ...(origin ? { Origin: origin } : {}), ...(room ? { Authorization: `Bearer ${room.browserToken}` } : {}), ...(applicantToken ? { "X-Inbox-Applicant": applicantToken } : {}), ...headers },
+    ...(origin ? { Origin: origin } : {}), ...(room?.cookie ? {Cookie:room.cookie} : room ? { Authorization: `Bearer ${room.browserToken}` } : {}), ...(applicantToken ? { "X-Inbox-Applicant": applicantToken } : {}), ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+}
+async function signedOwner() {
+  const profileId=randomUUID().replaceAll("-","").slice(0,24);
+  const session=createHash("sha256").update(randomUUID()).digest("hex");
+  await db.prepare("INSERT INTO blacksmith_profiles(id,subject_hash) VALUES(?,?)").bind(profileId,randomUUID()).run();
+  await db.prepare("INSERT INTO blacksmith_profile_sessions VALUES(?,?,?,?)")
+    .bind(createHash("sha256").update("session:"+session).digest("hex"),profileId,"fixture",Date.now()+60000).run();
+  return {profileId,cookie:"__Secure-sf_profile="+session};
+}
+async function linkOwner(room) {
+  const identity=await signedOwner();
+  const res=await call("/"+room.id+"/profile",{room,method:"POST",headers:{Cookie:identity.cookie},body:{profileId:identity.profileId}});
+  assert.equal(res.status,200);
+  Object.assign(room,identity);
 }
 let roomIpSequence = 0;
 async function createRoom(options = {}) {
+  const identity=options.body?.listing ? await signedOwner() : null;
+  if (identity) options={...options,headers:{...options.headers,Cookie:identity.cookie},body:{...options.body,profileId:identity.profileId}};
   const n = roomIpSequence++;
   const ip = `198.18.${Math.floor(n / 254)}.${n % 254 + 1}`;
   const response = await call("", { method: "POST", ip, client: createHash("sha256").update(randomUUID()).digest("hex"), body: { name: `대장장이-${randomUUID().slice(0,20)}`, token: `create-${randomUUID()}` }, ...options });
-  assert.equal(response.status, 201, await response.clone().text()); return response.json();
+  assert.equal(response.status, 201, await response.clone().text()); return {...await response.json(),...identity};
 }
 async function submit(room, extra = {}, options = {}) {
   return call(`/${room.id}/requests`, { method: "POST", applicantToken: applicantFor(options.ip), body: { id: randomUUID(), nickname: "신청자", items: equipment, token: `submit-${randomUUID()}`, ...extra }, ...options });
@@ -138,8 +156,8 @@ test("열린 대장장이는 공개에 동의한 예약만 보여주고 일시�
   };
   const privateRoom = await createRoom();
   assert.deepEqual(await list(), []);
-  const room = await createRoom({body:{name:"공개장이",listing:{discord:"https://discord.com/invite/Ab-C_1"},token:`create-${randomUUID()}`}});
-  const expected = {id:room.id, name:room.name, accepting:true, discord:"https://discord.gg/Ab-C_1", promotion:"", waiting:0, working:0, listingVersion:1};
+  const room = await createRoom({body:{name:"공개장이",listing:{discord:"https://discord.com/invite/Ab-C_1",worlds:["루나"],rate:107},token:`create-${randomUUID()}`}});
+  const expected = {id:room.id, profileId:room.profileId, name:room.name, accepting:true, worlds:["루나"], rate:107, discord:"https://discord.gg/Ab-C_1", promotion:"", waiting:0, working:0, listingVersion:1};
   const patch = body => call(`/${room.id}`, {method:"PATCH",room,body});
   const owner = async () => (await (await call(`/${room.id}`, {room})).json()).room;
   const before = await owner();
@@ -147,7 +165,8 @@ test("열린 대장장이는 공개에 동의한 예약만 보여주고 일시�
   assert.equal((await call(`/${room.id}`, {method:"PATCH",body:{listing:null}})).status, 401);
   assert.equal((await patch({accepting:false})).status, 200);
   assert.deepEqual(await list(), [{...expected, accepting:false}]);
-  const listing = {discord:"https://discord.gg/Edit123", promotion:"평일 저녁에 진행합니다."};
+  const listing = {worlds:["루나"],rate:107,discord:"https://discord.gg/Edit123", promotion:"평일 저녁에 진행합니다."};
+  assert.equal((await patch({listing:{...listing,worlds:[]}})).status,400);
   assert.equal((await patch({listing})).status, 200);
   assert.deepEqual(await list(), [{...expected, ...listing, accepting:false, listingVersion:2}]);
   const after = await owner();
@@ -163,7 +182,10 @@ test("열린 대장장이는 공개에 동의한 예약만 보여주고 일시�
   assert.deepEqual(await list(), [{...expected, ...listing, listingVersion:4}]);
   await db.prepare("UPDATE blacksmith_inboxes SET expires_at=? WHERE id=?").bind(Date.now()-1,room.id).run();
   assert.deepEqual(await list(), []);
-  await call(`/${privateRoom.id}`, {method:"PATCH",room:privateRoom,body:{listing}});
+  assert.equal((await call("",{method:"POST",body:{listing,name:"비연동",token:"create-"+randomUUID()}})).status,401);
+  assert.equal((await call("/"+privateRoom.id,{method:"PATCH",room:privateRoom,body:{listing}})).status,403);
+  await linkOwner(privateRoom);
+  assert.equal((await call("/"+privateRoom.id,{method:"PATCH",room:privateRoom,body:{listing}})).status,200);
   assert.equal((await list()).length, 1);
   await call(`/${privateRoom.id}`, {method:"DELETE",room:privateRoom});
   assert.deepEqual(await list(), []);
@@ -178,7 +200,7 @@ test("예약 버튼은 공개된 대장장이 중 접수 중이고 대기열에 
   };
   await createRoom();
   await count(0);
-  const open = name => createRoom({body:{name,listing:{discord:"https://discord.gg/TestOnly"},token:`create-${randomUUID()}`}});
+  const open = name => createRoom({body:{name,listing:{discord:"https://discord.gg/TestOnly",worlds:["루나"],rate:107},token:`create-${randomUUID()}`}});
   const a = await open("첫째"), b = await open("둘째");
   await count(2);
   await call(`/${a.id}`, {method:"PATCH",room:a,body:{accepting:false}});
@@ -1015,6 +1037,7 @@ test("비공개 연락처는 개별 신청서와 진행자 설정에만 표시�
   const saved=await owner();
   assert.equal(saved.listing,null);
   assert.deepEqual(saved.privateTerms,{...terms,...contact});
+  await linkOwner(room);
   assert.equal((await change({listing:saved.privateTerms})).status,200);
   assert.equal((await list())[0].discord,contact.discord);
   assert.deepEqual((await applicant()).contact,contact);

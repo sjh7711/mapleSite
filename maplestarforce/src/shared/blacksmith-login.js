@@ -1,6 +1,6 @@
 // Only the login tab keeps this random channel name. The server session stays in its cookie.
 const TAB_KEY = "maplestarforce:discord-login-tab";
-const results = new Set(["ok", "cancel", "expired", "error"]);
+const results = new Set(["ok", "cancel", "expired", "error", "blocked"]);
 let pending;
 
 export async function openDiscordLogin(request, onResult) {

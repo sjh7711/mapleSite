@@ -5,6 +5,8 @@ import { readInboxHistory } from "../../../_lib/blacksmith-inbox-history";
 import { readInboxRequests } from "../../../_lib/blacksmith-inbox-requests";
 import { blockInboxApplicant, unblockInboxApplicant } from "../../../_lib/blacksmith-applicant-block";
 
+import { accountModeration } from "../../../_lib/blacksmith-account-moderation";
+
 const PAGE_SIZE = 20;
 const pendingReports = "EXISTS (SELECT 1 FROM blacksmith_listing_reports r WHERE r.inbox_id=b.id AND r.id>b.listing_reviewed)";
 type Counts = { total: number; active: number; accepting: number; paused: number; expired: number };
@@ -28,6 +30,8 @@ export async function handleInboxAdmin(request: Request, db: D1DatabaseSession):
     const parts = url.pathname.replace(/^\/api\/admin\/blacksmith-inboxes\/?/u, "").split("/").filter(Boolean);
     if (method !== "GET") requireSameOrigin(request);
     const now = Date.now();
+    if (parts[0] === "report-history" || parts[0] === "account-blocks")
+      return await accountModeration(request,db,parts,now);
     if (parts.length === 2 && /^[a-f0-9]{24}$/u.test(parts[0]) && parts[1] === "moderation" && method === "PATCH") {
       const body = await readAdminJson(request, 1024);
       if (!isRecord(body) || Object.keys(body).length !== 3 ||
@@ -145,7 +149,7 @@ export async function handleInboxAdmin(request: Request, db: D1DatabaseSession):
       const rows = await db.prepare(`SELECT id,name,accepting,revision,created_at AS createdAt,expires_at AS expiresAt,
         listing_version AS listingVersion,listing_hidden AS listingHidden,discord_invite AS discord,promotion,terms,
         last_submitted_at AS lastSubmittedAt,last_completed_at AS lastCompletedAt,
-        creator_ip_hash IS NOT NULL AS creatorIpKnown,
+        profile_id IS NOT NULL AS accountLinked, creator_ip_hash IS NOT NULL AS creatorIpKnown,
         (SELECT id FROM blacksmith_creator_ip_blocks WHERE ip_hash=b.creator_ip_hash) AS creatorIpBlockId,
         (SELECT COUNT(*) FROM blacksmith_requests r WHERE r.inbox_id=b.id AND status='waiting') AS waiting,
         (SELECT COUNT(*) FROM blacksmith_requests r WHERE r.inbox_id=b.id AND status='working') AS working,

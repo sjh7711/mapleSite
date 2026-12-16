@@ -9,7 +9,11 @@ export async function purgeExpiredInboxes(database: Pick<D1Database, "prepare">,
   )`).bind(now).run();
 }
 
+export const MODERATION_RETENTION_MS = 30 * 86400000;
 export async function purgeInboxHistory(database: Pick<D1Database,"prepare">, now: number) {
+  const cutoff = now - MODERATION_RETENTION_MS;
+  await database.prepare("DELETE FROM blacksmith_report_history WHERE reported_at<=?").bind(cutoff).run();
+  await database.prepare("DELETE FROM blacksmith_account_blocks WHERE COALESCE(released_at,expires_at)<=?").bind(cutoff).run();
   return database.prepare(`DELETE FROM blacksmith_inbox_history WHERE id IN (
     SELECT id FROM blacksmith_inbox_history WHERE retain_until<=? ORDER BY retain_until LIMIT 100
   )`).bind(now).run();
