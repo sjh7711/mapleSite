@@ -116,10 +116,14 @@ function form() {
               `<button data-mode="${key}" aria-pressed="${mode === key}">
                 <span>${label}</span><b></b>
               </button>`).join("")}</div>
-            <div class="cf-alt-fields" id="cf-alt" hidden>
-              ${number("altCount", "다른 캐릭터 수", "명", 1, MAX_ALTS)}
-              <span id="cf-alt-total"></span>
-            </div>
+            <label class="cf-price cf-alt-fields" id="cf-alt" hidden>
+              <span>다른 캐릭터 수<small id="cf-alt-total"></small></span>
+              <span class="cf-input">
+                <input type="number" data-setting="altCount" aria-label="다른 캐릭터 수" aria-describedby="cf-alt-total"
+                  min="1" max="${MAX_ALTS}" required value="${settings.altCount}" inputmode="numeric">
+                <span>명</span>
+              </span>
+            </label>
             <div class="cf-price-list">
               ${raw.map(key => price(key)).join("")}
               <div class="cf-powder">${check("recover", "보라 가루 판매 반영")}</div>
