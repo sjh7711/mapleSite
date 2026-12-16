@@ -1,3 +1,4 @@
+import { termsText } from "../shared/blacksmith-inbox-schema.js";
 import { renderInboxHistory } from "./admin-inbox-history.js";
 import { createInboxRequestDetails } from "./admin-inbox-requests.js";
 import { INBOX_REPORT_REASONS } from "../shared/blacksmith-inbox-schema.js";
@@ -132,6 +133,7 @@ function renderPromotion(room) {
     if (label) row.append(node("strong","",label));
     row.append(node("span","","홍보 문구"),node("p","",entry.promotion || "미등록"),
       node("span","","디스코드 주소"),node("p","admin-discord-address",entry.discord));
+    if (entry.terms) row.append(node("span","","공개 조건"),node("p","",termsText(entry.terms)));
     details.append(row);
   };
   if (room.discord) snapshot(room);

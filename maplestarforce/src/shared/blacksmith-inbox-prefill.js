@@ -1,4 +1,4 @@
-import { inboxListing } from "./blacksmith-inbox-schema.js";
+import { inboxListing, inboxTerms } from "./blacksmith-inbox-schema.js";
 
 const KEY = "maplestarforce:inbox-listing:v1";
 
@@ -8,7 +8,7 @@ export function listingPrefill(current, getStorage = () => globalThis.localStora
     const saved = JSON.parse(getStorage().getItem(KEY));
     const checked = inboxListing(saved);
     if (checked && (!current || checked.discord === current.discord)) {
-      return { discord: saved.discord.trim(), promotion: current?.promotion ?? checked.promotion };
+      return { ...inboxTerms(current ?? checked), discord: saved.discord.trim(), promotion: current?.promotion ?? checked.promotion };
     }
   } catch { /* Ignore invalid or inaccessible browser data. */ }
   return current ?? null;
@@ -19,6 +19,6 @@ export function rememberListing(values, getStorage = () => globalThis.localStora
   if (!values) return;
   try {
     const { promotion } = inboxListing(values);
-    getStorage().setItem(KEY, JSON.stringify({ discord: values.discord.trim(), promotion }));
+    getStorage().setItem(KEY, JSON.stringify({ ...inboxTerms(values), discord: values.discord.trim(), promotion }));
   } catch { /* Browser storage is optional for this convenience. */ }
 }

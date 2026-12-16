@@ -48,6 +48,7 @@ export function installEquipmentTextTransfer(adapter) {
     const validate = () => {
       try {
         const items = parseEquipmentText(input.value);
+        adapter.validateItems(items);
         preview.textContent = `슬롯 ${adapter.getSlot()}에 장비 ${items.length}개를 불러옵니다.`;
         preview.dataset.invalid = "false";
         replace.disabled = append.disabled = false;
@@ -69,6 +70,7 @@ export function installEquipmentTextTransfer(adapter) {
     replace.addEventListener("click", () => apply(true));
     append.addEventListener("click", () => apply(false));
     input.addEventListener("input", validate);
+    adapter.selectionEvents.addEventListener("change", validate);
     actions.append(cancel, replace, append);
     dialog.append(title, help, input, preview, actions);
     const outside = (event) => {
@@ -83,6 +85,7 @@ export function installEquipmentTextTransfer(adapter) {
       pressedOutside = false;
     });
     dialog.addEventListener("close", () => {
+      adapter.selectionEvents.removeEventListener("change", validate);
       dialog.remove();
       (opener?.isConnected ? opener : paste).focus({ preventScroll: true });
     }, { once: true });

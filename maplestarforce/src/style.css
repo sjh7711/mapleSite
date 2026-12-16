@@ -2793,22 +2793,36 @@ input,
   }
 }
 
-/* 선택 칩과 달리 최적화는 스위치 안에서만 상태를 표시한다. */
+/* 독립 설정은 스위치 안에서만 상태를 표시한다. */
+.setting-switch,
 .item__strategy .chip.chip--optimize {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 30px;
+  min-height: 35px;
   padding: 3px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
   font-weight: 600;
+  word-break: keep-all;
+  cursor: pointer;
 }
 
-.optimize-track {
+.item__strategy .chip.chip--optimize { min-height: 30px; }
+.setting-switch:disabled { color: var(--text-disabled); cursor: not-allowed; }
+.setting-switch:disabled .switch-track { opacity: 0.48; filter: grayscale(1); }
+.setting-switch:enabled:hover .switch-track { box-shadow: 0 0 0 2px var(--line); }
+
+@media (max-width: 620px), (pointer: coarse) {
+  .page--calculator .setting-switch { min-height: 44px; }
+}
+
+.switch-track {
   position: relative;
   flex: none;
   width: 50px;
@@ -2821,7 +2835,7 @@ input,
   letter-spacing: 0;
 }
 
-.optimize-track::after {
+.switch-track::after {
   content: "";
   position: absolute;
   left: 3px;
@@ -2833,19 +2847,24 @@ input,
   box-shadow: 0 1px 2px #0003;
 }
 
-.chip--optimize[aria-checked="true"] .optimize-track {
+.setting-switch[aria-checked="true"] .switch-track {
   padding: 0 19px 0 0;
   background: #ffc107;
   color: #171a21;
 }
 
-.chip--optimize[aria-checked="true"] .optimize-track::after {
+.setting-switch[aria-checked="true"] .switch-track::after {
   transform: translateX(27px);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .optimize-track::after {
+  .switch-track::after {
     transition: transform 150ms ease;
+  }
+
+  @starting-style {
+    .setting-switch--changed[aria-checked="false"] .switch-track::after { transform: translateX(27px); }
+    .setting-switch--changed[aria-checked="true"] .switch-track::after { transform: translateX(0); }
   }
 }
 

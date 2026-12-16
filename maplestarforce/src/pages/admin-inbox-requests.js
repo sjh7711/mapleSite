@@ -1,3 +1,4 @@
+import { termsText, conditionText } from "../shared/blacksmith-inbox-schema.js";
 import { formatEquipmentText } from "../shared/starforce-equipment-text.js";
 
 const statuses = {waiting:"대기중",working:"진행중",done:"완료",blocked:"차단됨"};
@@ -42,6 +43,8 @@ export function createInboxRequestDetails(room,{node,date,api,live=false,onBlock
         }
         const time=node("time","",date(application.createdAt));time.dateTime=new Date(application.createdAt).toISOString();
         const meta=node("p","admin-inbox-counts");meta.append(time,document.createTextNode(` · 장비 ${application.itemCount}개 · 수정 ${application.editCount}회`));
+        if (application.conditions) meta.append(node("div","",conditionText(application.conditions)));
+        if (application.quote) meta.append(node("div","","접수 당시 · "+termsText(application.quote)));
         let equipment;
         try {equipment=formatEquipmentText(application.items);}
         catch {equipment="이전 장비 정보를 표시할 수 없습니다.";}

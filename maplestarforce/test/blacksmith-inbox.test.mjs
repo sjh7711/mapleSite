@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { before, after, beforeEach, test } from "node:test";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { inboxItems } from "../src/shared/blacksmith-inbox-schema.js";
+import { WORLDS, applicationWorlds, inboxItems, inboxTerms, selectedWorlds, termsText, worldRate } from "../src/shared/blacksmith-inbox-schema.js";
 import { createBlacksmithWorkspace } from "../src/shared/blacksmith-workspace.js";
 
 const base = "https://preview.starforce.test", path = "/api/blacksmith-inboxes";
@@ -99,6 +99,14 @@ before(async () => {
   await db.batch(reports.match(/(?:ALTER TABLE|CREATE TABLE|CREATE INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const historyListing=await readFile(new URL('../migrations/blacksmith-inbox/0015_history_listing.sql',import.meta.url),'utf8');
   await db.batch(historyListing.match(/CREATE TRIGGER[\s\S]*?END;|ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const quote=await readFile(new URL('../migrations/blacksmith-inbox/0017_quote.sql',import.meta.url),'utf8');
+  await db.batch(quote.match(/CREATE TRIGGER[\s\S]*?END;|(?:ALTER TABLE|CREATE TABLE|CREATE VIEW|DROP VIEW|DROP TRIGGER)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const profiles=await readFile(new URL('../migrations/blacksmith-inbox/0018_discord_profiles.sql',import.meta.url),'utf8');
+  await db.batch(profiles.match(/CREATE TRIGGER[\s\S]*?END;|(?:ALTER TABLE|CREATE TABLE|CREATE (?:UNIQUE )?INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const retired=await readFile(new URL('../migrations/blacksmith-inbox/0019_retire_pairing_and_openings.sql',import.meta.url),'utf8');
+  await db.batch(retired.match(/(?:DROP TRIGGER|DROP TABLE|ALTER TABLE)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const contact = await readFile(new URL('../migrations/blacksmith-inbox/0021_private_contact.sql',import.meta.url),'utf8');
+  await db.prepare(contact.slice(contact.indexOf("ALTER TABLE"))).run();
 });
 after(async () => { await mf?.dispose(); });
 beforeEach(async () => { trafficEnabled = false; trafficCounts.clear(); await db.batch([db.prepare("DELETE FROM blacksmith_requests"),db.prepare("DELETE FROM blacksmith_inboxes"),db.prepare("DELETE FROM blacksmith_inbox_history"),db.prepare("DELETE FROM blacksmith_limits"),db.prepare("DELETE FROM blacksmith_submissions")]); });
@@ -131,7 +139,7 @@ test("열린 대장장이는 공개에 동의한 예약만 보여주고 일시�
   const privateRoom = await createRoom();
   assert.deepEqual(await list(), []);
   const room = await createRoom({body:{name:"공개장이",listing:{discord:"https://discord.com/invite/Ab-C_1"},token:`create-${randomUUID()}`}});
-  const expected = {id:room.id, name:room.name, accepting:true, discord:"https://discord.gg/Ab-C_1", promotion:"", listingVersion:1};
+  const expected = {id:room.id, name:room.name, accepting:true, discord:"https://discord.gg/Ab-C_1", promotion:"", waiting:0, working:0, listingVersion:1};
   const patch = body => call(`/${room.id}`, {method:"PATCH",room,body});
   const owner = async () => (await (await call(`/${room.id}`, {room})).json()).room;
   const before = await owner();
@@ -664,8 +672,9 @@ test("같은 IP라도 종료·만료 후 새 브라우저에서 대장장이를 
   const final=await createRoom({ip});assert.notEqual(final.id,next.id);
   assert.ok((await db.prepare('SELECT COUNT(*) AS n FROM blacksmith_inbox_history').first()).n>0);
 });
-test("같은 생성 IP의 새 브라우저는 관리 키 없이 발견·조회·처리·종료하고 다른 IP에는 권한을 넘기지 않는다", async () => {
+test("기존 방에서는 같은 생성 IP의 새 브라우저는 관리 키 없이 발견·조회·처리·종료하고 다른 IP에는 권한을 넘기지 않는다", async () => {
   const ip = "192.0.2.60", client = "a".repeat(64), room = await createRoom({ ip });
+  await db.prepare("UPDATE blacksmith_inboxes SET device_only=0 WHERE id=?").bind(room.id).run(); // 개편 이전에 생성된 방
   const application = await (await submit(room)).json();
   const discovered = await call("/managed", { ip, client });
   assert.equal(discovered.status, 200);
@@ -828,4 +837,209 @@ test('기존 차단 기록은 식별값을 공개하지 않고 표시하며 다�
   assert.ok(!text.includes('hidden-'));
   assert.equal((await call(`/${other.id}/requests/${id}/block`,{method:'DELETE',room:other,body:{blockedAt:now}})).status,409);
   assert.equal((await call(`/${room.id}/requests/${id}/block`,{method:'DELETE',room,body:{blockedAt:now}})).status,200);
+});
+
+test("신청 조건과 공개 배율은 구분해 저장하고 바뀐 조건은 재확인한다",async()=>{
+  const listing={discord:"discord.gg/test",worlds:["루나"],rate:107};
+  const conditions={event:"none",mvp:"silver",pc:true};
+  const room=await createRoom({body:{name:"견적",listing,token:"create-"+randomUUID()}});
+  const current=async()=>(await(await mine(room)).json()).room;
+  const initial=await current();
+  assert.equal(initial.terms.rate,107);
+  const update=patch=>call("/"+room.id,{room,method:"PATCH",body:{listing:{...listing,...patch}}});
+  assert.equal((await update({promotion:"변경"})).status,200);
+  assert.equal((await current()).termsVersion,initial.termsVersion);
+  assert.equal((await update({rate:109})).status,200);
+  assert.equal((await submit(room,{conditions,termsVersion:initial.termsVersion})).status,409);
+  const termsVersion=(await current()).termsVersion;
+  assert.equal((await submit(room,{termsVersion,conditions:{...conditions,pc:1}})).status,400);
+  const id=randomUUID();
+  const sent=await submit(room,{id,termsVersion,conditions:{...conditions,price:900}});
+  assert.equal(sent.status,201,await sent.clone().text());
+  await update({rate:110});
+  assert.equal((await submit(room,{id,termsVersion,conditions})).status,200);
+  const record=await(await mine(room)).json();
+  assert.deepEqual(JSON.parse(record.application.conditions),conditions);
+  assert.equal(JSON.parse(record.application.quote).rate,109);
+  const editConditions={event:"discount30",mvp:"gold",pc:false};
+  assert.equal((await edit(room,id,{conditions:editConditions})).status,200);
+  const queue=await(await call("/"+room.id+"?includeItems=1",{room})).json();
+  assert.deepEqual(JSON.parse(queue.requests[0].conditions),editConditions);
+  assert.equal(JSON.parse(queue.requests[0].quote).rate,109);
+  const directory=await(await call("/directory")).json();
+  assert.equal(directory.rooms[0].waiting,1); assert.equal(directory.rooms[0].working,0);
+  assert.equal(directory.rooms[0].rate,110);assert.ok(!JSON.stringify(directory).includes("conditions"));
+  const recent=async token=>(await(await call("/my-requests",{method:"POST",applicantToken:token,body:{ids:[room.id]}})).json()).applications;
+  assert.equal((await recent(applicantFor())).length,1);
+  assert.equal((await recent(applicantFor("another"))).length,0);
+  await call("/"+room.id,{room,method:"DELETE"});
+  const archived=await db.prepare("SELECT requests FROM blacksmith_inbox_history_pages WHERE inbox_id=?").bind(room.id).first();
+  assert.equal(JSON.parse(JSON.parse(archived.requests)[0].quote).rate,109);
+  assert.equal((await recent(applicantFor())).length,0);
+});
+
+test("관리 코드를 통한 권한 부여와 오픈 예고 API는 제공하지 않는다",async()=>{
+  const ip="192.0.2.9",room=await createRoom({ip});
+  assert.equal((await call("/"+room.id,{ip})).status,401);
+  assert.equal((await(await call("/managed",{ip})).json()).room,null);
+  for (const method of ["POST","DELETE"]) {
+    assert.equal((await call("/"+room.id+"/pair",{room,method,body:{}})).status,405);
+  }
+  for (const path of ["/pair","/openings","/openings/"+room.id]) {
+    assert.equal((await call(path,{method:"POST",body:{}})).status,404);
+    assert.equal((await call(path)).status,404);
+  }
+  assert.equal(Object.hasOwn((await(await call("/directory")).json()),"upcoming"),false);
+  assert.equal(Object.hasOwn((await(await call("/"+room.id,{room})).json()).room,"linked"),false);
+});
+
+test("전체 선택, 기존 챌린저스와 이전 배율 설정을 지원한다",()=>{
+  assert.deepEqual(selectedWorlds(["챌린저스"]),["챌린저스1","챌린저스2","챌린저스3","챌린저스4"]);
+  assert.deepEqual(selectedWorlds(["전체"]),WORLDS);
+  assert.deepEqual(inboxTerms({worlds:WORLDS,rate:107}),{worlds:["전체"],rate:107});
+  const two={worlds:["루나","챌린저스2"],rate:107,otherRate:109};
+  assert.equal(worldRate(two,"챌린저스2"),107);
+  assert.equal(worldRate(two,"챌린저스1"),109);
+  assert.equal(termsText(two),"루나 · 챌린저스2 · ×1.07 / 그 외 · ×1.09");
+  for (const patch of [{worlds:[]},{worlds:["전체"]},{worlds:WORLDS},{worlds:["챌린저스5"]},
+      {rate:null},{otherRate:121},{otherRate:"109"},{otherRate:78}]) {
+    assert.throws(()=>inboxTerms({...two,...patch}));
+  }
+});
+
+test("월드별 배율은 중복과 빈 항목을 허용하지 않는다",()=>{
+  const first = {worlds:["스카니아","챌린저스2"],rate:107};
+  const second = {worlds:["루나"],rate:109};
+  assert.deepEqual(inboxTerms({rateGroups:[first]}),{rateGroups:[first]});
+  assert.deepEqual(inboxTerms({rateGroups:[first,second]}),{rateGroups:[first,second]});
+  for (const bad of [[],{},[null],[first,{...second,worlds:[]}],[first,{...second,worlds:["챌린저스2"]}],
+      [first,{...second,worlds:["전체"]}],[first,{...second,rate:107}],[{...second,rate:121}],[{...second,rate:null}]]) {
+    assert.throws(()=>inboxTerms({rateGroups:bad}));
+  }
+  const groups=WORLDS.map((w,i)=>({worlds:[w],rate:90+i}));
+  assert.deepEqual(inboxTerms({rateGroups:groups}).rateGroups,groups);
+});
+
+test("지원하는 월드만 선택하고 신청자가 보낸 개인 배율은 무시한다",async()=>{
+  const listing={discord:"discord.gg/test",worlds:["루나","챌린저스"],rate:107};
+  const room=await createRoom({body:{name:"서버선택",listing,token:"create-"+randomUUID()}});
+  const {termsVersion,terms}=(await(await mine(room)).json()).room;
+  assert.deepEqual(applicationWorlds(terms),["루나","챌린저스1","챌린저스2","챌린저스3","챌린저스4"]);
+  assert.deepEqual(applicationWorlds({worlds:["전체"]}),WORLDS);
+  assert.deepEqual(applicationWorlds(null),[]);
+  const body={termsVersion,rate:115,appliedRate:115,multiplier:1.15,quote:{rate:115}};
+  for (const world of [undefined,"베라","전체","챌린저스"]) {
+    assert.equal((await submit(room,{...body,world})).status,400);
+  }
+  assert.equal((await submit(room,{...body,world:"루나"})).status,201);
+  const record=(await(await mine(room)).json()).application;
+  assert.equal(termsText(record.quote),"루나 · ×1.07");
+  assert.equal(JSON.parse(record.quote).appliedRate,107);
+  assert.doesNotMatch(record.quote,/115|1\.15/);
+});
+
+test("월드별 접수 배율은 서버에서 선택하고 설정 변경과 신청 수정 후에도 유지한다",async()=>{
+  const rateGroups=[{worlds:["루나","챌린저스2"],rate:107},{worlds:["챌린저스3"],rate:109},{worlds:["베라"],rate:108}];
+  const listing={discord:"discord.gg/test",rateGroups};
+  const room=await createRoom({body:{name:"월드견적",listing,token:"create-"+randomUUID()}});
+  const {termsVersion}= (await (await mine(room)).json()).room;
+  const entry=(await(await call("/directory")).json()).rooms[0];
+  assert.deepEqual(entry.rateGroups,rateGroups);
+  assert.equal(worldRate(entry,"베라"),108);
+  assert.equal(worldRate(entry,"스카니아"),null);
+  for (const world of [undefined,"전체","챌린저스","챌린저스5","스카니아"]) {
+    assert.equal((await submit(room,{termsVersion,world})).status,400);
+  }
+  const id=randomUUID(), body={id,termsVersion,world:"챌린저스2",appliedRate:80};
+  assert.equal((await submit(room,body)).status,201);
+  assert.equal((await submit(room,{...body,world:"베라"})).status,409);
+  const other={ip:"192.0.2.12"};
+  assert.equal((await submit(room,{termsVersion,world:"챌린저스3",nickname:"두번째"},other)).status,201);
+  const saved=async opts=>JSON.parse((await(await mine(room,opts)).json()).application.quote);
+  assert.equal(termsText(await saved(other)),"챌린저스3 · ×1.09");
+  const changed = { ...listing, rateGroups:[rateGroups[0],{...rateGroups[1],rate:111}] };
+  assert.equal((await call("/"+room.id,{room,method:"PATCH",body:{listing:changed}})).status,200);
+  assert.equal((await submit(room,body)).status,200);
+  assert.equal((await submit(room,{termsVersion,world:"루나"},{ip:"192.0.2.15"})).status,409);
+  assert.equal((await edit(room,id,{nickname:"변경신청",world:"베라"})).status,200);
+  assert.equal(termsText(await saved()),"챌린저스2 · ×1.07");
+  assert.equal((await saved(other)).appliedRate,109);
+});
+
+test("최대 성수와 진행 불가 장비를 신규·수정 시 서버가 검사하고 최초 구간을 보존한다",async()=>{
+  const rules={maxTarget:22,excluded:["commanding-force"],rateGroups:[{worlds:["루나"],rate:107,bands:[{from:21,to:22,rate:110}]}]};
+  const listing={discord:"discord.gg/test",...rules};
+  const room=await createRoom({body:{name:"제한공방",listing,token:"create-"+randomUUID()}});
+  const {termsVersion}=(await(await mine(room)).json()).room;
+  const apply=items=>submit(room,{items,termsVersion,world:"루나",maxTarget:30,excluded:[]});
+  const tooHigh=[{...equipment[0],targetStar:23}],blocked=[{...equipment[0],presetId:"commanding-force"}];
+  assert.equal((await apply(tooHigh)).status,400);
+  assert.equal((await apply(blocked)).status,400);
+  assert.equal((await apply(equipment)).status,201);
+  const record=(await(await mine(room)).json()).application;
+  assert.deepEqual(JSON.parse(record.quote).rateGroups,rules.rateGroups);
+  assert.equal((await call("/"+room.id,{method:"PATCH",room,body:{listing:null}})).status,200);
+  for (const items of [tooHigh,blocked]) assert.equal((await edit(room,record.id,{items})).status,400);
+  assert.equal((await edit(room,record.id,{items:[{...equipment[0],targetStar:20}]})).status,200);
+  assert.equal((await(await mine(room)).json()).application.quote,record.quote);
+});
+test("비공개 신청 조건은 직접 접수 주소에서만 쓰고 공개 목록에 노출하지 않는다",async()=>{
+  const room=await createRoom({body:{name:"개인설정",privateTerms:{maxTarget:21},token:"create-"+randomUUID()}});
+  const {termsVersion,terms}=(await(await mine(room)).json()).room;
+  assert.deepEqual(terms,{maxTarget:21});
+  assert.deepEqual((await(await call("/directory")).json()).rooms,[]);
+  assert.equal((await submit(room,{termsVersion})).status,400);
+  assert.equal((await call("/"+room.id,{method:"PATCH",room,body:{privateTerms:{excluded:["giant-fear"]}}})).status,200);
+  assert.equal((await submit(room,{termsVersion})).status,409);
+});
+
+test("비공개 연락처는 개별 신청서와 진행자 설정에만 표시하고 공개 전환 시 재사용한다",async()=>{
+  const terms={maxTarget:22, excluded:["meister-ring"], rateGroups:[{worlds:["루나"],rate:107,bands:[{from:21,to:22,rate:110}]}]};
+  const contact={discord:"https://discord.gg/PrivateOnly",promotion:"개별 안내"};
+  const room=await createRoom({body:{name:"개인공방",privateTerms:{...terms,...contact},token:"create-"+randomUUID()}});
+  const owner=async()=> (await (await call("/"+room.id,{room})).json()).room;
+  const change=body=>call("/"+room.id,{method:"PATCH",room,body});
+  const applicant=async()=> (await (await mine(room)).json()).room;
+  const list=async()=> (await (await call("/directory")).json()).rooms;
+  const profileId="b".repeat(24);
+  await db.prepare("INSERT INTO blacksmith_profiles(id,subject_hash) VALUES(?,?)").bind(profileId,randomUUID()).run();
+  await db.prepare("UPDATE blacksmith_inboxes SET profile_id=? WHERE id=?").bind(profileId,room.id).run();
+  const profile=async()=> (await (await call("/profiles/"+profileId)).json()).rooms;
+  assert.deepEqual(await profile(),[]);
+  assert.deepEqual(await list(),[]);
+  assert.equal((await (await call("/directory?countOnly=1")).json()).availableCount,0);
+  assert.doesNotMatch(await (await call("/"+room.id+"/public")).text(),/PrivateOnly|개별 안내/);
+  assert.deepEqual((await applicant()).contact,contact);
+  assert.deepEqual((await applicant()).terms,terms);
+  await db.prepare("UPDATE blacksmith_inboxes SET profile_id=NULL WHERE id=?").bind(room.id).run();
+  const saved=await owner();
+  assert.equal(saved.listing,null);
+  assert.deepEqual(saved.privateTerms,{...terms,...contact});
+  assert.equal((await change({listing:saved.privateTerms})).status,200);
+  assert.equal((await list())[0].discord,contact.discord);
+  assert.deepEqual((await applicant()).contact,contact);
+  assert.equal((await change({privateTerms:(await owner()).listing})).status,200);
+  assert.deepEqual(await list(),[]);
+  assert.deepEqual((await applicant()).contact,contact);
+  assert.equal((await change({accepting:false})).status,200);
+  assert.deepEqual((await applicant()).contact,contact);
+  await db.prepare("UPDATE blacksmith_inboxes SET listing_hidden=1 WHERE id=?").bind(room.id).run();
+  assert.equal((await applicant()).contact,null);
+});
+
+test("비공개 링크는 생략할 수 있고 잘못된 입력은 저장하지 않는다",async()=>{
+  const room=await createRoom({body:{name:"링크 생략",privateTerms:{discord:"",promotion:"안내만"},token:"create-"+randomUUID()}});
+  const contact=async()=> (await (await mine(room)).json()).room.contact;
+  const change=body=>call("/"+room.id,{method:"PATCH",room,body});
+  assert.deepEqual(await contact(),{discord:"",promotion:"안내만"});
+  assert.equal((await change({listing:{discord:"",promotion:"안내만"}})).status,400);
+  for(const privateTerms of [{discord:"https://invalid.example/invite"},{discord:1},{promotion:"가".repeat(121)}]){
+    assert.equal((await change({privateTerms})).status,400);
+  }
+  assert.deepEqual(await contact(),{discord:"",promotion:"안내만"});
+  assert.equal((await change({privateTerms:{discord:"discord.gg/JustLink"}})).status,200);
+  assert.deepEqual(await contact(),{discord:"https://discord.gg/JustLink",promotion:""});
+  assert.equal((await change({privateTerms:{discord:"",promotion:""}})).status,200);
+  assert.equal(await contact(),null);
+  assert.equal((await (await mine(room)).json()).room.terms,null);
 });

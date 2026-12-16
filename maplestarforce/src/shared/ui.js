@@ -377,3 +377,35 @@ export function chip(label, pressed, onClick, disabled = false, dataset = {}) {
 export function toggleChip(label, pressed, onClick, disabled = false, dataset = {}) {
   return chip(label, pressed, onClick, disabled, { ...dataset, kind: "toggle" });
 }
+
+/** 화면을 다시 그리는 계산기는 key로 포커스를 복원한다. */
+export function switchButton(label, checked, onClick, { key, disabled = false } = {}) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "setting-switch";
+  button.setAttribute("role", "switch");
+  button.disabled = disabled;
+  if (key) {
+    button.dataset.key = key;
+    // 다시 그릴 때는 방금 조작한 스위치의 상태가 바뀐 경우에만 애니메이션을 시작한다.
+    const previous = document.activeElement;
+    if (previous?.dataset?.key === key && previous.getAttribute("aria-checked") === String(!checked)) {
+      button.classList.add("setting-switch--changed");
+    }
+  }
+  const caption = document.createElement("span");
+  caption.className = "setting-switch__label";
+  caption.textContent = label;
+  const track = document.createElement("span");
+  track.className = "switch-track";
+  track.setAttribute("aria-hidden", "true");
+  button.append(caption, track);
+  setSwitchState(button, checked);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+export function setSwitchState(button, checked) {
+  button.setAttribute("aria-checked", String(checked));
+  button.querySelector(".switch-track").textContent = checked ? "ON" : "OFF";
+}

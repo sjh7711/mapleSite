@@ -16,7 +16,7 @@ export async function readInboxRequests(db: D1DatabaseSession, url: URL, id: str
   // applications follow in reverse receipt order, as in the owner's queue.
   // Explicit columns exclude all applicant/owner credentials and IP hashes.
   const rows = await db.prepare(`SELECT id,nickname,items,item_count AS itemCount,status,
-    can_block AS canBlock,blocked_at AS blockedAt,
+    conditions,quote,can_block AS canBlock,blocked_at AS blockedAt,
     created_at AS createdAt,version AS editCount,completed_at AS completedAt
     FROM blacksmith_request_records WHERE inbox_id=? ORDER BY CASE status WHEN 'blocked' THEN 2 WHEN 'done' THEN 1 ELSE 0 END ASC,
     CASE WHEN status IN ('waiting','working') THEN created_at END ASC,

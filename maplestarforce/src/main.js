@@ -37,12 +37,15 @@ import {
   field,
   numberInput,
   range,
+  setSwitchState,
+  switchButton,
 } from "./shared/ui.js";
 import { createDeleteTargetAnchor } from "./shared/delete-target-anchor.js";
 import { applyPersonalStarforcePrices, readPersonalStarforcePrices, savePersonalStarforcePrice, updateMatchingEquipmentPrices } from "./shared/starforce-equipment-prices.js";
 import { applyPublishedStarforcePrices, fetchPublishedStarforcePrices, isPublishedPriceDocument } from "./shared/starforce-price-defaults.js";
 import { starforceStatGainRows, starforceStageStatGains, starforceStatGrowthMode, starforceStatGrowthModes, starforceTotalStatGains } from "./shared/starforce-stat-gains.js";
 import { minimumStarforceStartStar } from "./shared/starforce-equipment-presets.js";
+import { quoteCost, stageRate } from "./shared/blacksmith-pricing.js";
 import { createBlacksmithWorkspace } from "./shared/blacksmith-workspace.js";
 
 // 기본 스페어값이 바뀌면 값을 올린다. 예전에 저장된 가격이 새 기본값을
@@ -52,7 +55,36 @@ import { createBlacksmithWorkspace } from "./shared/blacksmith-workspace.js";
 const STORAGE_KEY = "maplestarforce:v5";
 const PREVIOUS_STORAGE_KEY = "maplestarforce:v4";
 let inboxWorkspace = null;
+// Only override the three quote inputs while an application is being viewed.
+let hostConditions = null;
+// A world-specific quote is temporary. Never persist it as the host's own multiplier.
+let hostMultiplier = null;
+let requestPlan = null;
+function setRequestMultiplier(plan) {
+  requestPlan = plan;
+  const multiplier = plan ? plan.rate/100 : null;
+  if (hostMultiplier !== null) state.multiplier = hostMultiplier;
+  hostMultiplier = multiplier == null ? null : state.multiplier;
+  if (multiplier != null) state.multiplier = multiplier;
+}
+const readConditions = () => ({ event:state.event, mvp:state.mvp, pc:state.pc });
+function setQuoteConditions(value, lock = true) {
+  if (value) {
+    hostConditions ??= readConditions();
+    Object.assign(state, value);
+  } else if (hostConditions) {
+    Object.assign(state, hostConditions);
+    hostConditions = null;
+  } else return;
+  renderEvents(); renderMvp(); renderPc();
+  for (const group of [elements.event, elements.mvp, elements.pc]) {
+    for (const option of group.children) option.disabled = Boolean(value && lock);
+  }
+}
 const inboxCostListeners = new Set();
+const checkingEquipment = () => "진행 가능한 장비를 확인하고 있습니다.";
+let equipmentRestriction = document.querySelector("[data-startup-application]") ? checkingEquipment : null;
+const selectionEvents = new EventTarget();
 
 const elements = {
   event: document.querySelector("#event"),
@@ -467,6 +499,8 @@ function save() {
       STORAGE_KEY,
       JSON.stringify({
         ...state,
+        ...hostConditions,
+        multiplier: hostMultiplier ?? state.multiplier,
         items: undefined,
         slots: undefined,
         characterSources: undefined,
@@ -532,7 +566,7 @@ function addItem(presetId, equipped = null, presetOverride = null, keepBoard = f
     presetOverride ??
     EQUIPMENT_PRESETS.find((candidate) => candidate.id === presetId) ??
     fallbackPresetForEquipment(equipped);
-  if (!preset) return false;
+  if (!preset || equipmentRestriction?.(preset.id, preset.name)) return false;
   const itemLevel = Number.isInteger(equipped?.level)
     ? equipped.level
     : preset.level;
@@ -1001,7 +1035,9 @@ function openEquipmentGroup(groupId, opener) {
 function pickerRow(preset, { inOverlay = false } = {}) {
   const row = document.createElement("div");
   row.className = "picker__row";
-  const isGroup = !inOverlay && equipmentGroupMembers(preset.id).length > 0;
+  const parts = inOverlay ? [] : equipmentGroupMembers(preset.id);
+  const restriction = equipmentRestriction?.(preset.id, preset.name);
+  const choosePart = restriction && parts.some(part => !equipmentRestriction(part.id, part.name));
 
   const pick = document.createElement("button");
   pick.type = "button";
@@ -1025,8 +1061,18 @@ function pickerRow(preset, { inOverlay = false } = {}) {
   plus.className = "picker__plus";
   plus.setAttribute("aria-hidden", "true");
   pick.append(plus, iconOf(preset), name);
+  if (restriction && !choosePart) {
+    pick.disabled = true;
+    pick.title = restriction;
+    pick.setAttribute("aria-label", preset.name + " · " + restriction);
+    const status = document.createElement("span");
+    status.className = "picker__restriction";
+    status.textContent = equipmentRestriction === checkingEquipment ? "확인 중" : "진행 불가";
+    row.append(pick, status);
+    return row;
+  }
   let pickControl = pick;
-  if (isGroup) {
+  if (parts.length) {
     // 두 버튼은 같은 장비 영역 안에 배치하되 HTML 버튼을 중첩하지 않는다.
     pickControl = document.createElement("span");
     pickControl.className = "picker__part-control";
@@ -1040,8 +1086,14 @@ function pickerRow(preset, { inOverlay = false } = {}) {
     menu.innerHTML = '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
     menu.addEventListener("click", () => openEquipmentGroup(preset.id, menu));
     pickControl.append(pick, menu);
+    if (choosePart) {
+      pick.title = preset.name + " · 진행 가능한 부위를 선택해 주세요.";
+      pick.setAttribute("aria-label", pick.title);
+      pick.setAttribute("aria-haspopup", "dialog");
+      pick.addEventListener("click", () => openEquipmentGroup(preset.id, pick));
+    }
   }
-  pick.addEventListener("click", () => {
+  if (!choosePart) pick.addEventListener("click", () => {
     if (addItem(preset.id) && inOverlay) equipmentGroupDialog?.close();
   });
 
@@ -1197,8 +1249,9 @@ function characterEquipmentSlot(item, row, column) {
   } catch {
     maxStar = null;
   }
+  const restriction = preset && equipmentRestriction?.(preset.id, preset.name);
   const canAdd =
-    Boolean(item && preset) &&
+    Boolean(item && preset) && !restriction &&
     Number.isInteger(item.starforce) &&
     Number.isInteger(maxStar) &&
     item.starforce < maxStar;
@@ -1220,11 +1273,12 @@ function characterEquipmentSlot(item, row, column) {
   star.className = "character-equipment__star";
   star.textContent = `${item.starforce}성`;
   slot.append(image, star);
-  slot.title = canAdd
+  slot.title = restriction || (canAdd
     ? `${item.name} · ${item.starforce}성부터 강화 목록에 추가`
     : preset
       ? `${item.name} · 현재 성급에서 더 강화할 수 없는 장비`
-      : `${item.name} · 현재 장비 목록과 연결되지 않는 장비`;
+      : `${item.name} · 현재 장비 목록과 연결되지 않는 장비`);
+  if (restriction) slot.classList.add("is-excluded");
 
   if (canAdd) {
     slot.type = "button";
@@ -1496,27 +1550,13 @@ function renderItems(
       const strategy = document.createElement("div");
       strategy.className = "item__strategy";
 
-      const optimize = document.createElement("button");
-      optimize.type = "button";
-      optimize.className = "chip chip--optimize";
-      optimize.setAttribute("role", "switch");
-      optimize.setAttribute("aria-label", `${displayName} 최적화`);
-      const track = document.createElement("span");
-      track.className = "optimize-track";
-      track.setAttribute("aria-hidden", "true");
-      optimize.append("최적화", track);
-      function syncOptimization() {
-        const enabled = item.optimize !== false;
-        optimize.setAttribute("aria-checked", String(enabled));
-        track.textContent = enabled ? "ON" : "OFF";
-      }
-      syncOptimization();
-      optimize.addEventListener("click", () => {
+      const optimize = switchButton("최적화", item.optimize !== false, () => {
         toggleOptimization(item, displayedStrategies.get(item));
-        // 스위치를 다시 만들지 않아 키보드 초점과 전환 애니메이션을 유지한다.
-        syncOptimization();
+        setSwitchState(optimize, item.optimize !== false);
         update();
       });
+      optimize.classList.add("chip", "chip--optimize");
+      optimize.setAttribute("aria-label", `${displayName} 최적화`);
 
       const locked = item.optimize !== false;
       for (const [label, kind, stars] of [
@@ -1620,10 +1660,10 @@ function renderItems(
 // 대장장이에게 얹어 주는 배율. 직접 넣을 수 있는 범위를 벗어나면 무시한다.
 const MIN_MULTIPLIER = 0.8;
 const MAX_MULTIPLIER = 1.2;
-let lastTotals = { cost: 0, saved: 0 };
+let lastResults = [];
 
 function allMultipliers() {
-  return [...new Set([...SAFETY_MULTIPLIERS, ...state.customMultipliers])].sort(
+  return [...new Set([...SAFETY_MULTIPLIERS, ...state.customMultipliers, ...(hostMultiplier === null ? [] : [state.multiplier])])].sort(
     (left, right) => left - right,
   );
 }
@@ -1708,6 +1748,15 @@ function multiplierAdder(cost) {
 }
 
 function renderMultipliers(cost) {
+  if (requestPlan?.bands?.length) {
+    const label = document.createElement("strong");
+    label.textContent = "구간별 배율 적용";
+    elements.multipliers.replaceChildren(label);
+    const price = quoteCost(lastResults,requestPlan);
+    elements.totalCost.textContent = price == null ? "계산 불가" : formatMeso(price);
+    elements.totalScaled.textContent = "";
+    return;
+  }
   elements.multipliers.replaceChildren(
     ...allMultipliers().map((multiplier) =>
       state.customMultipliers.includes(multiplier)
@@ -1721,6 +1770,9 @@ function renderMultipliers(cost) {
     multiplierAdder(cost),
   );
 
+  if (requestPlan) {
+    for (const button of elements.multipliers.querySelectorAll("button")) button.disabled = true;
+  }
   // 배율을 쓰면 "기댓값 × 배율 =" 을 앞에 두어 큰 숫자가 답이 되게 한다.
   elements.totalCost.textContent = formatMeso(
     applyMultiplier(cost, state.multiplier),
@@ -1813,10 +1865,14 @@ function varianceOptions(index) {
       stages: entry.stages, strategyStages: entry.strategyStages,
     };
   });
+  const sample = index === null ? results : results.filter(entry=>entry.index === index);
+  const baseline = sample.reduce((sum,entry)=>sum+entry.totalCost,0);
+  const blacksmithRate = requestPlan?.bands?.length && baseline > 0
+    ? quoteCost(sample,requestPlan) / baseline : state.multiplier;
   return {
     // 편차는 실제 강화비·스페어값의 분포다. 기댓값에 붙는 대장장이 배율은
     // 각 강화 결과에 곱하는 비용이 아니므로 이 계산에는 넣지 않는다.
-    plans, selectedIndex: index, hasErrors: errors.length > 0, multiplier: 1, blacksmithMultiplier: state.multiplier,
+    plans, selectedIndex: index, hasErrors: errors.length > 0, multiplier: 1, blacksmithMultiplier: blacksmithRate,
     title: "장비 편차",
     context: `슬롯 ${state.slot + 1} · 이벤트 ${EVENT_LABELS[state.event]} · MVP ${STARFORCE_MVP[state.mvp].label.replace(/^MVP\s*/u, "")} · PC방 ${state.pc ? "적용" : "미적용"}`,
     applyStrategy(recommendedPlans) {
@@ -1964,8 +2020,8 @@ function update() {
       if (!entry) {
         stats.textContent = "";
       } else {
-        const scaled = entry.totalCost * state.multiplier;
-        const price =
+        const scaled = requestPlan ? quoteCost([entry],requestPlan) : entry.totalCost * state.multiplier;
+        const price = requestPlan?.bands?.length ? formatMeso(scaled) :
           state.multiplier === 1
             ? formatMeso(entry.totalCost)
             : `${formatMeso(entry.totalCost)} × ${state.multiplier.toFixed(2)} = ${formatMeso(scaled)}`;
@@ -1987,12 +2043,14 @@ function update() {
       renderTable(
         stageBody,
         (entry?.stages ?? []).map((stage) => {
-          running += stage.expectedCost;
+          const rate = requestPlan?.bands?.length ? stageRate(requestPlan, stage.star) : null;
+          const stepCost = rate == null ? stage.expectedCost : stage.expectedCost * rate / 100;
+          running += stepCost;
           const growth = gains.get(stage.star);
           const gainRows = starforceStatGainRows(growth?.gain, growth?.cumulative);
           return [
             `${stage.star} → ${stage.star + 1}성`,
-            formatMeso(stage.expectedCost),
+            rate == null ? formatMeso(stepCost) : formatMeso(stepCost) + " (×" + (rate / 100).toFixed(2) + ")",
             formatMeso(running),
             statGainCell(gainRows, "label"),
             statGainCell(gainRows, "step"),
@@ -2024,7 +2082,7 @@ function update() {
     : "-";
   elements.totalStorage.textContent =
     SHOW_SPARE && total.saved > 0 ? `창고에 넣을 돈 ${formatMeso(total.saved)}` : "";
-  lastTotals = { cost: total.cost, saved: total.saved };
+  lastResults = results;
   renderMultipliers(total.cost);
 
   save();
@@ -2323,6 +2381,14 @@ window.addEventListener("storage", (event) => {
 export const equipmentTextTransfer = import.meta.env.VITE_STARFORCE_TEXT_TRANSFER_ENABLED === "true" ? {
   getItems: () => state.items,
   getSlot: () => state.slot + 1,
+  selectionEvents,
+  validateItems(items) {
+    if (!equipmentRestriction) return;
+    for (const item of items) {
+      const reason = equipmentRestriction(item.presetId, item.displayName);
+      if (reason) throw new Error(reason);
+    }
+  },
   applyItems(items, replace) {
     const personalPrices = isSharedResult() ? readPersonalStarforcePrices() ?? {} : state.priceOverrides;
     const nextItems = items.map((item) => ({
@@ -2346,14 +2412,39 @@ export const equipmentTextTransfer = import.meta.env.VITE_STARFORCE_TEXT_TRANSFE
 export const blacksmithInbox = import.meta.env.VITE_STARFORCE_INBOX_ENABLED === "true" ? {
   getItems: () => state.items,
   getCharacterName: () => currentCharacterName(),
-  getExpectedCost(items, draft) {
+  setEquipmentRestriction(check = checkingEquipment) {
+    if (equipmentRestriction === check) return;
+    equipmentRestriction = check;
+    renderPicker();
+    renderCharacterEquipment();
+    selectionEvents.dispatchEvent(new Event("change"));
+  },
+  conditions: readConditions,
+  multiplier: () => hostMultiplier ?? state.multiplier,
+  quote(plan) {
+    if (!state.items.length || elements.totalVariance.disabled) return null;
+    return quoteCost(lastResults,plan);
+  },
+  currentQuote() {
+    return this.quote(requestPlan ?? {rate:state.multiplier*100});
+  },
+  setConditions(value) {
+    setQuoteConditions(value);
+    renderItems(true, true); update();
+  },
+  getExpectedCost(items, draft, conditions, plan) {
     const prepared = (draft ?? prepareInboxItems(items)).map((item) => ({ ...item, replacementEok: priceOfItem(item) }));
-    const { total, errors } = calculateAll(prepared, state);
-    return errors.length ? null : applyMultiplier(total.cost, state.multiplier);
+    const { results, errors } = calculateAll(prepared, { ...state, ...hostConditions, ...conditions });
+    return errors.length ? null : quoteCost(results, plan ?? {rate:(hostMultiplier ?? state.multiplier)*100});
   },
   onCalculationChange(listener) { inboxCostListeners.add(listener); },
-  openRequest(...args) { inboxWorkspace.open(...args); },
-  leaveRequest() { inboxWorkspace.leave(); },
+  openRequest(id, items, draft, saveDraft, conditions = null, lock = true, plan = null) {
+    setRequestMultiplier(plan);
+    setQuoteConditions(null);
+    setQuoteConditions(conditions, lock);
+    inboxWorkspace.open(id, items, draft, saveDraft);
+  },
+  leaveRequest() { setRequestMultiplier(null); setQuoteConditions(null); inboxWorkspace.leave(); },
 } : null;
 
 // The list estimate and the opened request use the same prices and initial strategy.
