@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxRequestsForView } from "../src/shared/blacksmith-inbox-list.js";
+import { directoryRoomsForView, inboxRequestsForView } from "../src/shared/blacksmith-inbox-list.js";
 
 const queue = [
   { id: "older-done", status: "done", createdAt: 10 },
@@ -69,4 +69,35 @@ test("겹받침으로 합쳐진 초성도 닉네임 검색에서 두 초성으�
   for (const query of ["ㄹㅌ", "ㄾ", "\u11b4", "ㄾ장ㅇ"]) {
     assert.deepEqual(ids(inboxRequestsForView(rows, "done", query)), ["match"]);
   }
+});
+
+test("월드와 장비 조건을 함께 적용하고 모든 장비를 받을 수 있는 접수처만 남긴다", () => {
+  const items = [
+    {presetId:"meister-ring",targetStar:20},
+    {presetId:"giant-fear",targetStar:22},
+  ];
+  const base = {accepting:true,rateGroups:[{worlds:["스카니아"],rate:107},{worlds:["루나"],rate:109}]};
+  const rooms = [
+    {...base,id:"ok",maxTarget:22},
+    {...base,id:"blocked",excluded:["meister-ring"]},
+    {...base,id:"cap",maxTarget:21},
+    {...base,id:"paused",accepting:false},
+    {...base,id:"full",full:true},
+    {id:"legacy",accepting:true,worlds:["전체"]},
+    {id:"unset",accepting:true},
+  ];
+  const view = (world,slot) => ids(directoryRoomsForView(rooms,world,slot));
+  assert.deepEqual(view(""),ids(rooms));
+  assert.deepEqual(view("?"),["unset"]);
+  assert.deepEqual(view("",items),["ok","legacy","unset"]);
+  assert.deepEqual(view("루나",items),["ok","legacy"]);
+  assert.deepEqual(view("챌린저스4",items),["legacy"]);
+  assert.deepEqual(view("스카니아",items.slice(0,1)),["ok","cap","legacy"]);
+  assert.deepEqual(view("",[]),[]);
+});
+
+test("장비 필터도 세부 부위와 목록 외 장비의 신청 제한을 적용한다", () => {
+  const rooms = [{id:"A",accepting:true,excluded:["eternal-hat"]},{id:"B",accepting:true,excluded:["unlisted"]}];
+  assert.deepEqual(ids(directoryRoomsForView(rooms,"",[{presetId:"eternal-part-top",targetStar:21}])),["B"]);
+  assert.deepEqual(ids(directoryRoomsForView(rooms,"",[{presetId:"equipped-level-200",targetStar:21}])),["A"]);
 });

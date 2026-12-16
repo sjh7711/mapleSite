@@ -277,7 +277,26 @@
   padding-block: 8px; margin-bottom: 2px;
   background: var(--card);
 }
-.quote-tools > * { flex: 1 1 110px; }
+.quote-tools > .inbox-world-trigger, .quote-tools > select {
+  flex: 0 1 150px;
+  box-sizing: border-box;
+}
+.quote-tools > .setting-switch { margin-left: auto; white-space: nowrap; }
+@media (max-width: 540px) {
+  .quote-tools { gap: 6px; }
+  .quote-tools > .inbox-world-trigger, .quote-tools > select {
+    flex: 1 1 0; padding-inline: 6px; font-size: 13px;
+  }
+  .quote-tools > .setting-switch { gap: 4px; padding-inline: 0; font-size: 13px; }
+}
+@media (max-width: 440px) {
+  .quote-tools > .setting-switch { flex-direction: column; gap: 2px; font-size: 12px; }
+}
+@media (max-width: 364px) {
+  .quote-tools { gap: 4px; }
+  .quote-tools > .inbox-world-trigger, .quote-tools > select { padding-inline: 3px; font-size: 12px; }
+  .quote-tools > .setting-switch { white-space: normal; max-width: 62px; line-height: 1.2; }
+}
 .inbox-directory-cards { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 10px; }
 .inbox-directory-empty {
   display: grid; place-items: center;
