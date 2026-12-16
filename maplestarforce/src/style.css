@@ -3024,13 +3024,11 @@ input,
   color: var(--text);
 }
 
-/* 지금 보고 있는 곳은 눌러도 갈 데가 없으므로 링크가 아니다. */
 .toolnav__item[aria-current="page"] {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 600;
-  cursor: default;
 }
 
 .toolnav__close {
@@ -3084,6 +3082,12 @@ input,
   max-width: 100%;
 }
 
+.page__brand h1 > a {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
 .toolnav-toggle:hover,
 .toolnav-toggle[aria-expanded="true"] {
   color: var(--accent);
@@ -3091,6 +3095,7 @@ input,
   background: var(--accent-soft);
 }
 
+.page__brand h1 > a:focus-visible,
 .toolnav-toggle:focus-visible,
 .toolnav__close:focus-visible,
 .toolnav__item:focus-visible {
