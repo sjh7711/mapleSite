@@ -6,6 +6,7 @@ import { WORLDS, groupLabel, rateGroups, applicationWorlds, worldRate, serviceTe
 import { inboxRequestsForView } from "./blacksmith-inbox-list.js";
 import { listingPrefill, rememberListing } from "./blacksmith-inbox-prefill.js";
 import { countSnapshot, nextCountDelay } from "./blacksmith-inbox-badge.js";
+import { verificationButton } from "./blacksmith-verification.js";
 import { MESO_PER_EOK } from "../calc.js";
 import { formatEquipmentText } from "./starforce-equipment-text.js";
 import { enableCalculatorStoragePersistence } from "./result-share-state.js";
@@ -429,24 +430,56 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
 }
 
 let turnstilePromise;
-async function botWidget(host, action) {
+async function botWidget(host, action, onState) {
   const { sitekey } = await request("/config");
   if (!sitekey) throw new Error("봇 확인 서비스가 준비되지 않았습니다.");
   turnstilePromise ??= new Promise((resolve, reject) => {
     if (window.turnstile) return resolve();
     const script = document.createElement("script");
     script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    script.async = true; script.onload = resolve;
-    script.onerror = () => { turnstilePromise = null; reject(new Error("봇 확인을 불러오지 못했습니다.")); };
+    const timeout = setTimeout(fail, 20000);
+    function fail() {
+      clearTimeout(timeout);
+      script.onload = script.onerror = null;
+      script.remove();
+      turnstilePromise = null;
+      reject(new Error("봇 확인을 불러오지 못했습니다."));
+    }
+    script.async = true;
+    script.onload = () => { clearTimeout(timeout); if (window.turnstile) resolve(); else fail(); };
+    script.onerror = fail;
     document.head.append(script);
   });
   await turnstilePromise;
   if (!host.isConnected) return null;
-  let token = "";
+  let token = "", interactive = false;
+  function update(state, value = "") {
+    token = value;
+    interactive = state === "interactive";
+    onState?.(state);
+  }
   const id = window.turnstile.render(host, { sitekey, action, theme: "auto", language: "ko", size: host.clientWidth < 300 ? "compact" : "flexible",
-    callback: value => { token = value; }, "expired-callback": () => { token = ""; }, "error-callback": () => { token = ""; },
+    ...(onState && {
+      appearance: "interaction-only", retry: "never",
+      "before-interactive-callback": () => update("interactive"),
+      "after-interactive-callback": () => { if (interactive) update("checking"); },
+      "timeout-callback": () => update("checking"),
+      "unsupported-callback": () => update("failed"),
+    }),
+    callback: value => update("ready", value),
+    "expired-callback": () => update("checking"),
+    "error-callback": () => { update("failed"); return Boolean(onState); },
   });
   return { token: () => token, reset() { token = ""; window.turnstile.reset(id); }, remove() { window.turnstile.remove(id); } };
+}
+
+function verifyAction(submit, host, action) {
+  return verificationButton(submit, onState => {
+    // Give each retry its own target so a late script cannot mount over the new widget.
+    const target = node("div");
+    host.replaceChildren(target);
+    return botWidget(target, action, onState);
+  });
 }
 
 export function installBlacksmithInbox(adapter) {
@@ -1062,52 +1095,32 @@ export function installBlacksmithInbox(adapter) {
     form.setAttribute("aria-labelledby", title.id);
     const name = input("신청할 대장장이 이름", "정확한 대장장이 이름"), bot = node("div", "inbox-bot");
     name.required = true; name.autocomplete = "off";
-    bot.hidden = true;
     const error = node("p", "inbox-status is-error"); error.hidden = true; error.setAttribute("role", "status");
     const submit = node("button", "inbox-button is-primary", "신청서 열기"); submit.type = "submit";
     const controller = new AbortController();
     const { signal } = controller;
-    let widget, pendingWidget;
-    function prepareLookup() {
-      // Turnstile chooses its layout from the actual width before inserting any children.
-      bot.hidden = false;
-      pendingWidget ??= botWidget(bot, "inbox_lookup").then(value => {
-        if (signal.aborted) value?.remove();
-        else widget = value;
-      }).catch(e => {
-        pendingWidget = null;
-        bot.hidden = true;
-        if (!signal.aborted) { error.textContent = e.message; error.hidden = false; }
-      });
-      return pendingWidget;
-    }
-    name.addEventListener("focus", prepareLookup);
-    name.addEventListener("input", () => { error.hidden = true; void prepareLookup(); });
+    const verification = verifyAction(submit, bot, "inbox_lookup");
+    name.addEventListener("focus", verification.start);
+    name.addEventListener("input", () => { error.hidden = true; void verification.start(); });
     form.addEventListener("submit", async event => {
       event.preventDefault();
-      if (submit.disabled || signal.aborted) return;
-      submit.disabled = true; error.hidden = true;
+      if (signal.aborted || !dialog.open || !verification.begin()) return;
+      error.hidden = true;
       let token;
       try {
         const label = inboxLabel(name.value);
-        await prepareLookup();
-        if (signal.aborted || !dialog.open || !widget) return;
-        token = widget.token();
-        if (!token) throw new Error("봇 확인을 완료해 주세요.");
+        token = verification.token();
         const result = await request("/lookup", { method: "POST", body: { name: label, token }, signal });
         if (!signal.aborted && dialog.open) openForm(result.room.id);
       } catch (e) {
         if (!signal.aborted) { error.textContent = e.message; error.hidden = false; }
       } finally {
-        if (!signal.aborted && dialog.open) {
-          submit.disabled = false;
-          if (token) widget.reset();
-        }
+        if (dialog.open) verification.finish(Boolean(token));
       }
     });
     form.append(title, name, submit, bot, error);
     content.append(form);
-    return () => { controller.abort(); widget?.remove(); };
+    return () => { controller.abort(); verification.remove(); };
   }
   async function prepareCreateForm(content) {
     content.append(node("p","inbox-help","진행자 설정 확인 중…"));
@@ -1139,10 +1152,11 @@ export function installBlacksmithInbox(adapter) {
     const clearError = () => { error.textContent = ""; };
     name.addEventListener("input", clearError);
     fields.root.addEventListener("input", clearError);
-    error.setAttribute("role", "status"); let widget, disposed = false;
-    panelCleanup = () => { disposed = true; widget?.remove(); widget = null; };
+    error.setAttribute("role", "status"); let disposed = false;
     const submit = button("대장장이 열기", async () => {
-      submit.disabled = true;
+      if (!verification.begin()) return;
+      clearError();
+      let token;
       try {
         const label = inboxLabel(name.value), values = fields.read(), listing = inboxListing(values), privateTerms = fields.readPrivate();
         const create = async () => {
@@ -1151,13 +1165,15 @@ export function installBlacksmithInbox(adapter) {
           if (existing.length) { rooms = existing; changeRoom(rooms[0]); return; }
           await restoreManagedRoom();
           if (room || !dialog.open || disposed) return;
-          if (!widget?.token()) throw new Error("봇 확인을 완료해 주세요.");
           // Do not create an inbox this browser cannot remember.
           const storageProbe = `${ROOMS_KEY}:probe`;
           try { localStorage.setItem(storageProbe, "0".repeat(512)); localStorage.removeItem(storageProbe); }
           catch { throw new Error("브라우저에 대장장이 정보를 저장할 수 없습니다. 사이트 저장 공간을 확인해 주세요."); }
+          // The challenge can expire while another tab holds the creation lock.
+          token = verification.token();
+          if (!token) return;
           // A 200 recovers an existing room without applying the submitted listing.
-          const next = await request("", { method: "POST", body: { name: label, listing, ...(privateTerms && {privateTerms}), token: widget.token(), ...(profile && {profileId:profile.id}) },
+          const next = await request("", { method: "POST", body: { name: label, listing, ...(privateTerms && {privateTerms}), token, ...(profile && {profileId:profile.id}) },
             onCreated: () => {if (!profile) rememberListing(values);} });
           const previous = rooms; rooms = [next, ...rooms];
           try { persistRooms(); } catch (e) {
@@ -1172,10 +1188,12 @@ export function installBlacksmithInbox(adapter) {
         if (navigator.locks) await navigator.locks.request(ROOMS_KEY, create);
         else await create();
       } catch (e) { error.textContent = e.message; }
-      finally { submit.disabled = false; if (!disposed) widget?.reset(); }
+      finally { verification.finish(Boolean(token)); }
     }, "inbox-button is-primary");
     content.append(node("p", "inbox-help inbox-create-help", "12시간 동안 새 신청이 없으면 자동 종료됩니다."), nameLabel, fields.root, bot, error, submit);
-    void botWidget(bot, "inbox_create").then(value => { if (disposed) value?.remove(); else widget = value; }).catch(e => { if (!disposed) error.textContent = e.message; });
+    const verification = verifyAction(submit, bot, "inbox_create");
+    panelCleanup = () => { disposed = true; verification.remove(); };
+    void verification.start();
   }
   if (room) void poll();
 

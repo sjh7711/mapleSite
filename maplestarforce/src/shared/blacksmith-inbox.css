@@ -45,7 +45,11 @@
 .inbox-find-form .inbox-bot {
   justify-self: center; width: min(100%, var(--inbox-form-width)); min-width: 0; text-align: center;
 }
-.inbox-find-form .inbox-bot[hidden], .inbox-directory-cards:empty { display: none; }
+.inbox-directory-cards:empty { display: none; }
+/* Leave the host measurable for Turnstile, without a blank row during automatic checks. */
+.inbox-empty-state > .inbox-bot, .inbox-find-form .inbox-bot { text-align: center; line-height: 0; }
+.inbox-empty-state:not(:has([data-verification="interactive"])) > .inbox-bot { margin-top: -14px; }
+.inbox-find-form:not(:has([data-verification="interactive"])) .inbox-bot { margin-top: -8px; }
 .inbox-body[hidden], .inbox-status[hidden], .inbox-list[hidden] { display: none; }
 .inbox-close { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; padding: 0; font: 26px/1 sans-serif; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .inbox-button, .inbox-input { font: inherit; font-size: 14px; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; background: var(--bg); min-width: 0; }
@@ -53,6 +57,19 @@
 .inbox-button.is-primary { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .inbox-button.is-danger { color: var(--text-red, #db5a5a); }
 .inbox-button:disabled { opacity: .5; cursor: default; }
+.inbox-button[data-verification] { display: inline-flex; justify-content: center; align-items: center; gap: 6px; }
+.inbox-find-form .inbox-button[data-verification] { min-width: 7.4em; box-sizing: border-box; }
+.inbox-button[data-verification="checking"] { opacity: 1; cursor: progress; }
+.inbox-button[data-verification="checking"]::before {
+  content: ""; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor; border-right-color: currentColor;
+  animation: inbox-verifying .85s linear infinite;
+}
+@keyframes inbox-verifying { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .inbox-button[data-verification="checking"]::before { animation: none; }
+}
 .inbox-copy { position: relative; }
 .inbox-copy-feedback { position: absolute; bottom: calc(100% + 8px); left: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--card); box-shadow: 0 3px 10px #0003; font-size: 12px; font-weight: 400; pointer-events: none; z-index: 1; }
 .inbox-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
