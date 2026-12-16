@@ -27,7 +27,8 @@ export function profileTools({ node, input, button, request, modal, copy, listin
     const text=node("div","smith-auth-copy");
     text.append(node("strong","","고유 대장장이 프로필"),
       node("span","inbox-help",enabled ? "다른 기기에서도 같은 디스코드 계정으로 로그인하면 진행 중인 대기열을 다시 열 수 있습니다." : "디스코드 로그인에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."));
-    const action=button(enabled?"디스코드 로그인":"연동 준비 중",e=>login(e.currentTarget,error),"inbox-button smith-signin");
+    const action=button(enabled?"로그인":"연동 준비 중",e=>login(e.currentTarget,error),"inbox-button smith-signin");
+    if (enabled) action.setAttribute("aria-label", "디스코드 로그인");
     action.disabled=!enabled;
     box.append(text,action);
     return box;

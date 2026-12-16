@@ -1057,17 +1057,21 @@ export function installBlacksmithInbox(adapter) {
     form.setAttribute("aria-labelledby", title.id);
     const name = input("신청할 대장장이 이름", "정확한 대장장이 이름"), bot = node("div", "inbox-bot");
     name.required = true; name.autocomplete = "off";
+    bot.hidden = true;
     const error = node("p", "inbox-status is-error"); error.hidden = true; error.setAttribute("role", "status");
     const submit = node("button", "inbox-button is-primary", "신청서 열기"); submit.type = "submit";
     const controller = new AbortController();
     const { signal } = controller;
     let widget, pendingWidget;
     function prepareLookup() {
+      // Turnstile chooses its layout from the actual width before inserting any children.
+      bot.hidden = false;
       pendingWidget ??= botWidget(bot, "inbox_lookup").then(value => {
         if (signal.aborted) value?.remove();
         else widget = value;
       }).catch(e => {
         pendingWidget = null;
+        bot.hidden = true;
         if (!signal.aborted) { error.textContent = e.message; error.hidden = false; }
       });
       return pendingWidget;
@@ -1165,7 +1169,7 @@ export function installBlacksmithInbox(adapter) {
       } catch (e) { error.textContent = e.message; }
       finally { submit.disabled = false; if (!disposed) widget?.reset(); }
     }, "inbox-button is-primary");
-    content.append(node("p", "inbox-help inbox-create-help", "대장장이 진행자만 생성하세요.\n12시간 동안 새 신청이 없으면 자동 종료됩니다."), nameLabel, fields.root, bot, error, submit);
+    content.append(node("p", "inbox-help inbox-create-help", "12시간 동안 새 신청이 없으면 자동 종료됩니다."), nameLabel, fields.root, bot, error, submit);
     void botWidget(bot, "inbox_create").then(value => { if (disposed) value?.remove(); else widget = value; }).catch(e => { if (!disposed) error.textContent = e.message; });
   }
   if (room) void poll();
