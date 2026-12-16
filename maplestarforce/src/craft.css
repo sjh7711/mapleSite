@@ -1,0 +1,199 @@
+.cf {
+  --well: color-mix(in srgb, var(--bg) 88%, var(--card));
+  --up: #56dfae;
+  --down: #ff8885;
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
+:root[data-theme="light"] .cf { --up: #047052; --down: #be302d; }
+.cf [hidden] { display: none; }
+.cf h2, .cf p { margin: 0; }
+.cf h2 { font-size: 18px; letter-spacing: -.025em; }
+.cf button:not(:where(.search-select button)), .cf input:not([type="checkbox"], [type="search"]) {
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 0 11px;
+  font-size: 15px;
+  font-weight: 550;
+  height: 39px;
+  background: var(--well);
+  min-width: 0;
+  max-width: 100%;
+}
+.cf button, .cf summary, .cf-check { cursor: pointer; }
+.cf .search-select__input {
+  height: 39px;
+  font-size: 15px;
+  font-weight: 550;
+  padding-left: 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--well);
+  color: var(--text);
+  cursor: text;
+}
+.cf .search-select__option { font-weight: 500; }
+.cf .cf-heading .cf-actions button { height: 31px; font-size: 13px; padding-inline: 9px; }
+.cf .cf-heading .cf-actions span { margin-right: 4px; }
+.cf input:not([type="checkbox"], [type="search"]) { text-align: right; width: 100%; font-variant-numeric: tabular-nums; }
+.cf button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 750; }
+.cf button:not(:disabled):hover, .cf input:not(:disabled):hover { border-color: var(--muted); }
+.cf button:disabled { opacity: .45; cursor: default; }
+.cf :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cf input:invalid { border-color: var(--down); }
+.cf input::placeholder { color: var(--muted); opacity: .7; font-size: 13px; font-weight: 450; }
+.cf input[type="number"] { appearance: textfield; }
+.cf input::-webkit-inner-spin-button, .cf input::-webkit-outer-spin-button { appearance: none; }
+.cf-card {
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 13px;
+}
+.cf-columns, .cf-left, .cf-results { display: grid; min-width: 0; gap: 14px; align-content: start; }
+.cf-columns { grid-template-columns: minmax(0,1.04fr) minmax(0,1fr); }
+.cf-order {
+  display: grid;
+  grid-template-columns: minmax(218px,1.55fr) minmax(120px,.9fr) minmax(135px,.9fr) minmax(175px,1.25fr);
+  gap: 12px 18px;
+}
+.cf-field, .cf-order .cf-price { display: grid; grid-template-columns: 1fr; gap: 6px; min-width: 0; font-size: 14px; font-weight: 680; }
+.cf-fees, .cf-slots, .cf-actions, .cf-check, .cf-presets { display: flex; gap: 6px; align-items: center; }
+.cf-fees button { flex: 1; }
+.cf-input { display: flex; align-items: center; position: relative; min-width: 0; }
+.cf .cf-input input { padding-right: 44px; }
+.cf-input span { position: absolute; right: 11px; pointer-events: none; font-size: 13px; color: var(--muted); }
+.cf-heading, .cf-stat, .cf-preset-info, .cf-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cf-heading { margin-bottom: 14px; }
+.cf-heading span, .cf-subhead span, .cf-more summary span, .cf-preset-info, .cf p { color: var(--muted); font-size: 13px; }
+.cf-heading span, .cf-subhead span { text-align: right; }
+.cf-comparison { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.cf-modes, .cf-settings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 12px; }
+.cf .cf-modes button { height: auto; min-height: 81px; padding: 9px 5px; font-size: 14px; }
+.cf-modes b, .cf-modes small { display: block; overflow-wrap: anywhere; }
+.cf-modes b { margin: 4px 0 3px; font-size: 15px; }
+.cf-modes small { color: var(--muted); font-size: 12px; line-height: 1.5; font-weight: 500; text-wrap: balance; }
+.cf-alt-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; margin-bottom: 14px; }
+.cf-alt-fields .cf-field { font-size: 13px; }
+#cf-alt-total { align-self: end; font-size: 13px; line-height: 39px; color: var(--muted); }
+.cf-price-list { display: grid; gap: 7px; }
+.cf-price { display: grid; grid-template-columns: minmax(0,1fr) minmax(158px,38%); align-items: center; gap: 8px; }
+.cf-price-list .cf-price input { height: 35px; }
+.cf-price-list .cf-price > span { font-weight: 550; }
+.cf-compare-only > span { color: var(--muted); }
+.cf-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.cf-check { font-size: 13px; color: var(--muted); width: fit-content; }
+.cf-check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 3px 0; }
+.cf-powder { margin-top: 3px; }
+.cf-presets { flex-wrap: wrap; gap: 10px; }
+.cf .cf-presets button { font-size: 13px; height: 34px; }
+.cf-slots button { width: 34px; position: relative; }
+.cf-used::after { content: ""; position: absolute; right: 4px; top: 4px; background: var(--accent); border-radius: 50%; width: 4px; height: 4px; }
+.cf-actions { margin-left: auto; }
+.cf-preset-info { margin-top: 8px; }
+.cf-money { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+
+.cf-stat { display: grid; gap: 3px; min-width: 0; }
+.cf-stat span { font-size: 13px; font-weight: 550; color: var(--muted); }
+.cf-stat strong { font-size: 16px; overflow-wrap: anywhere; line-height: 1.35; }
+.cf .cf-break-even { display: flex; flex-wrap: wrap; border-radius: 10px; padding: 15px; background: var(--well); color: var(--accent); }
+.cf-break-even strong, .cf-profit strong { font-size: clamp(18px,1.6vw,23px); font-weight: 780; letter-spacing: -.025em; }
+.cf-hint { color: var(--muted); margin: 10px 0; font-size: 13px; }
+.cf-money { margin-top: 14px; gap: 12px 20px; }
+.cf-profit { display: flex; align-items: center; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.cf-profit span { font-size: 15px; color: var(--text); font-weight: 700; }
+.cf-positive { color: var(--up); }
+.cf-negative { color: var(--down); }
+.cf-more { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
+.cf-more summary, .cf-notes summary { font-size: 14px; font-weight: 650; }
+.cf-more summary span { float: right; font-weight: 500; }
+.cf-phases {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 11px 12px;
+  margin-top: 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--well);
+}
+.cf-phases b { color: var(--text); white-space: nowrap; margin-left: 2px; }
+.cf-settings-grid .cf-input input { padding-right: 49px; }
+.cf-settings-grid .cf-field { font-size: 13px; }
+.cf p { margin-top: 8px; }
+.cf table { width: 100%; font-size: 14px; border-collapse: collapse; }
+.cf td, .cf th { text-align: right; padding: 7px 0 7px 8px; font-weight: 500; border: none; }
+.cf th:first-child { text-align: left; padding-left: 0; }
+.cf thead th { font-size: 12px; color: var(--muted); padding-top: 0; }
+.cf tbody tr { border-top: 1px solid var(--line); }
+.cf td { white-space: nowrap; }
+.cf-scroll { margin-top: 12px; max-height: 240px; overflow: auto; }
+.cf-scroll table { min-width: 315px; }
+.cf .cf-scroll :is(th,td) { white-space: nowrap; }
+.cf-notes { color: var(--muted); }
+.cf-notes div { margin: 10px 0; display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: 13px; }
+.cf-notes a { color: inherit; }
+@media(max-width:1050px) {
+  .cf-card { padding: 15px; }
+  .cf-order { gap: 10px; }
+  .cf-presets { gap: 7px; }
+  .cf .cf-presets button { padding: 0 7px; }
+  .cf-slots button { width: 30px; }
+  .cf .cf-settings-grid { grid-template-columns: 1fr 1fr; }
+}
+@media(max-width:900px) {
+  .cf-columns { grid-template-columns: minmax(0,1fr); }
+  .cf-order { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .cf-order #cf-picker, .cf-order .cf-price { grid-column: 1 / -1; }
+  .cf-left, .cf-results { display: contents; }
+  #cf-presets { order: 1; }
+  .cf { font-size: 14px; gap: 10px; }
+}
+@media(max-width:540px) {
+  .cf-card { padding: 13px 12px; }
+  .cf .cf-price-list .cf-price { grid-template-columns: minmax(0,1fr) 43%; }
+  .cf .cf-price input, .cf .cf-input input, .cf .search-select__input { font-size: 14px; padding-left: 6px; }
+  .cf-heading h2 { font-size: 16px; }
+  .cf-modes, .cf-columns { gap: 6px; }
+  .cf-modes b { font-size: 13px; }
+  .cf .cf-modes button { font-size: 13px; padding: 8px 3px; }
+  .cf .cf-heading span, .cf-more summary span, .cf-modes small, .cf-subhead span { font-size: 11px; }
+  .cf .cf-break-even { padding: 11px; }
+  .cf-phases { font-size: 12px; padding: 9px; }
+  .cf .cf-alt-fields .cf-input span { font-size: 11px; right: 7px; }
+
+  .cf-stat strong { font-size: 14px; }
+  .cf-break-even strong, .cf-profit strong { font-size: 17px; }
+  .cf-money { gap: 10px; }
+  .cf table { font-size: 12px; }
+  .cf td, .cf th { padding-left: 4px; }
+  .cf td { white-space: normal; overflow-wrap: anywhere; max-width: 112px; }
+  .cf .cf-more summary { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 3px 6px; }
+  .cf .cf-more summary span { float: none; grid-row: 2; grid-column: 1 / -1; }
+  .cf .cf-more summary::after { grid-area: 1 / 2; }
+}

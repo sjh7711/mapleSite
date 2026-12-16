@@ -15,6 +15,7 @@ const entries = {
   scroll: () => import("../pages/scroll.js"),
   pet: () => import("../pages/pet.js"),
   soul: () => import("../pages/soul.js"),
+  craft: () => import("../pages/craft.js"),
   "hexa-stat": () => import("../pages/hexa-stat.js"),
 };
 
@@ -65,11 +66,19 @@ async function start() {
     install: (module, calculator) => module.installBlacksmithInbox(calculator.blacksmithInbox),
   });
   await startCalculator({
-    initialize: () => initializeResultShare(tool),
+    initialize: () => tool === "craft" ? { shared: false } : initializeResultShare(tool),
     loadCalculator: entries[tool],
     features,
     onReady: (calculator, status) => {
       window.calculatorStartup?.finish();
+      const production = import.meta.env.PROD && import.meta.env.MODE === "production" && location.origin === "https://starforce.pages.dev";
+      const localPreview = import.meta.env.MODE === "preview" && location.pathname.startsWith("/starforce/");
+      if ((production || localPreview) &&
+          (tool === "starforce" || tool === "craft") && !status.shared) {
+        import("./price-collection.js").then(module => module.collectPrices(tool))
+          .catch(() => console.warn("시세 통계를 초기화할 수 없습니다."));
+      }
+      if (tool === "craft") return;
       if (!textTransfer) installResultShare(tool, status);
       const hash = location.hash;
       window.addEventListener("hashchange", () => {

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <title>스타포스 데브 | 시세 통계</title>
+    <meta name="application-name" content="스타포스 데브" />
+    <link rel="stylesheet" href="../../src/admin-prices.css" />
+    <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 96x96 256x256" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/tool-icons/starforce-star.svg" />
+    <link rel="stylesheet" href="../../src/admin-price-reports.css" />
+  </head>
+  <body>
+    <main class="admin-page">
+      <header class="admin-header">
+        <div><a class="admin-back" href="/">← 계산기로 돌아가기</a><h1>시세 통계</h1></div>
+        <button id="admin-logout" type="button">로그아웃</button>
+      </header>
+      <nav class="admin-nav" aria-label="관리 메뉴">
+        <a href="/admin/starforce-prices/">스페어값 관리</a>
+        <a href="/admin/soul-ether-prices/">소울 에테르 가격</a>
+        <a href="/admin/blacksmith-inboxes/">대장장이 관리</a>
+        <a href="/admin/price-reports/" aria-current="page">시세 통계</a>
+      </nav>
+    <section class="heading">
+      <div><p id="time">집계 중</p></div>
+      <div class="tools"><select id="period" aria-label="집계 기간"><option value="live">최근 72시간 · 실시간</option><option value="-1">최근 72시간 · 시간별 저장본</option></select><button id="refresh">새로고침</button></div>
+    </section>
+    <nav aria-label="계산기"><button data-tool="" aria-pressed="true">전체</button><button data-tool="starforce">스타포스</button><button data-tool="craft">제작</button></nav>
+    <div id="stats"></div>
+    <section class="panel">
+      <div class="bar"><h2>품목별 통계 <span id="count"></span></h2>
+      <div class="tools">
+        <input type="search" aria-label="품목 검색" placeholder="품목 검색">
+        <select id="world" aria-label="월드"><option value="">모든 월드</option></select>
+        <select id="level" aria-label="상태"><option value="">모든 상태</option><option>후보</option><option>참고</option><option>검토</option><option>부족</option></select>
+      </div></div>
+      <div class="scroll"><table>
+        <thead><tr><th>품목</th><th>월드</th><th>추정가 (메소)</th><th>유효 표본</th><th id="recent">24시간</th><th>중복</th><th>이상치</th><th>상태</th><th>마지막 입력</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div id="empty" hidden><strong></strong><p></p></div>
+    </section>
+    <p role="status"></p>
+    <details><summary>집계 기준과 상태</summary>
+      <p>직접 입력한 가격을 계산기와 품목별로 구분합니다. 중복은 같은 브라우저의 마지막 값만 남긴 횟수입니다. 유효 표본은 중복과 이상치를 제외한 건수입니다.</p>
+      <p>최근 72시간의 가중 중앙값을 표시합니다. 최근 24시간부터 하루 단위로 가중치 100%, 70%, 40%를 적용합니다. 일별 기록은 한국 시각 기준 하루 동안의 중앙값입니다.</p>
+      <p>표본 5건부터 사분위 범위로 이상치를 걸러냅니다. 전날까지와 최근 24시간에 각각 5건 이상이고 중앙값 차이가 20% 이상이면 두 기간을 분리해 검사합니다.</p>
+      <p>유효 표본 10건 미만은 부족, 10건 이상은 참고, 30건 이상이며 최근 하루 5건 이상은 후보입니다. 급변하거나 분산이 큰 품목은 검토 대상으로 표시합니다. 계산기 기본값에는 자동 반영되지 않습니다.</p>
+    </details>
+    </main>
+    <script type="module" src="../../src/pages/admin-price-reports.js"></script>
+  </body>
+</html>

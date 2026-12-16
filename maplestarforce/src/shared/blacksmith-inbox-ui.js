@@ -527,9 +527,8 @@ export function installBlacksmithInbox(adapter) {
   launch.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9"/><path d="m9 6 3-3 9 9-3 3z"/></svg>';
   const launchLabel = node("span"); launch.append(launchLabel); updateBadge();
   const actions = head.querySelector(".equipment-text-actions");
-  if (actions) actions.append(launch);
-  else head.querySelector(".theme-toggle")?.before(launch);
-  if (!launch.isConnected) head.append(launch);
+  if (actions) actions.before(launch);
+  else (head.querySelector(".page__title-row") ?? head).append(launch);
   const workspace = node("div", "inbox-workspace"); workspace.hidden = true;
   document.querySelector(".enhance-toolbar").before(workspace);
   const persistRooms = () => { try { localStorage.setItem(ROOMS_KEY, JSON.stringify(rooms)); } catch { throw new Error("브라우저에 대장장이 정보를 저장하지 못했습니다. 사이트 저장 공간을 확인해 주세요."); } };

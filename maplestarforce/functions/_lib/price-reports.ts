@@ -1,0 +1,135 @@
+import { AdminError, requireDatabase } from "./starforce-admin";
+import { priceItems } from "../../src/shared/price-reports.js";
+import { DAY, HOUR, dayOf, summarize } from "./price-statistics";
+
+type Tool = "craft" | "starforce";
+export type Report = { tool: Tool; values: { item: string; price: number }[] };
+type Sample = { tool: Tool; item: string; actor: string; time: number; price: number; hits: number };
+type State = { secret: string; updated: number; lease: number };
+const production = "https://starforce.pages.dev";
+const cookieName = "__Secure-sf_prices";
+
+export function productionDb(request: Request, env: Env) {
+  if (new URL(request.url).origin !== production) throw new AdminError(404,"지원하지 않는 주소입니다.");
+  return requireDatabase(env);
+}
+
+// The database is also used by the price editor. Only the reporting tables are
+// created on first use. A concurrent first request cannot replace the signing key.
+async function state(db: D1Database): Promise<State> {
+  const query = db.prepare("SELECT secret,updated,lease FROM price_report_state WHERE id=1");
+  try {
+    const found = await query.first<State>();
+    if (found) return found;
+  } catch (err) {
+    if (!String(err).includes("no such table: price_report_state")) throw err;
+  }
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS price_report_state (id INTEGER PRIMARY KEY,secret TEXT NOT NULL,updated INTEGER NOT NULL,lease INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS price_report_samples (day INTEGER,tool TEXT,item TEXT,actor TEXT,time INTEGER,price INTEGER,hits INTEGER,PRIMARY KEY(day,tool,item,actor))"),
+    db.prepare("CREATE INDEX IF NOT EXISTS price_report_time ON price_report_samples(time)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS price_report_snapshots (day INTEGER PRIMARY KEY,time INTEGER,data TEXT)"),
+    db.prepare("INSERT OR IGNORE INTO price_report_state VALUES(1,lower(hex(randomblob(32))),0,0)"),
+  ]);
+  return (await query.first<State>())!;
+}
+
+// Per-isolate limits have no persistent network identifiers.
+const counts = new Map<string, number>();
+let bucket = 0;
+export function limit(request: Request, scope: string, limit: number) {
+  const next = Math.floor(Date.now()/60000);
+  if (next !== bucket) { counts.clear(); bucket = next; }
+  const key = scope + "/" + (request.headers.get("CF-Connecting-IP") ?? "unknown");
+  const n = (counts.get(key) ?? 0) + 1;
+  if (n > limit || (n === 1 && counts.size >= 20000)) throw new AdminError(429,"잠시 뒤 다시 시도해 주세요.");
+  counts.set(key,n);
+}
+
+export async function record(request: Request, db: D1Database, data: Report) {
+  const now = Date.now();
+  const { secret } = await state(db);
+  const utf8 = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw",utf8.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const sign = async (s:string) => Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,utf8.encode(s))),
+    b=>b.toString(16).padStart(2,"0")).join("");
+  const cookie = (request.headers.get("Cookie") ?? "").split(/;\s*/).find(c=>c.startsWith(cookieName+"="))?.slice(cookieName.length+1);
+  const parts = /^(\d{13})\.([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(cookie ?? "");
+  let id: string, setCookie = "";
+  if (parts && Number(parts[1]) > now && await sign(parts[1]+"."+parts[2]) === parts[3]) {
+    id = parts[2];
+  } else {
+    limit(request,"new",12);
+    id = crypto.randomUUID().replaceAll("-","");
+    const token = (now+7*DAY)+"."+id;
+    setCookie = cookieName+"="+token+"."+await sign(token)+"; Path=/api/price-reports/; Max-Age=604800; Secure; HttpOnly; SameSite=Strict";
+  }
+  const insert = db.prepare(`INSERT INTO price_report_samples VALUES(?,?,?,?,?,?,1)
+    ON CONFLICT(day,tool,item,actor) DO UPDATE SET
+      price=CASE WHEN excluded.time>=time THEN excluded.price ELSE price END,
+      time=max(time,excluded.time),hits=hits+1`);
+  await db.batch(await Promise.all(data.values.map(async ({item,price}) => insert.bind(
+    dayOf(now),data.tool,item,await sign([id,data.tool,item].join("/")),now,price))));
+  return setCookie;
+}
+
+async function aggregate(db:D1Database, now:number, since:number) {
+  const groups = new Map<string,Sample[]>();
+  let cursor = 0;
+  for (;;) {
+    const { results } = await db.prepare(`SELECT rowid AS seq,tool,item,actor,time,price,hits
+      FROM price_report_samples WHERE time>? AND time<=? AND rowid>? ORDER BY rowid LIMIT 2000`)
+      .bind(since,now,cursor).all<Sample & {seq:number}>();
+    for (const row of results) {
+      const key = row.tool+"/"+row.item;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key)!.push(row);
+      cursor = row.seq;
+    }
+    if (results.length < 2000) break;
+  }
+  return Array.from(groups.values(), rows => {
+    const { tool,item } = rows[0];
+    return { tool,item,world:"미지정",...priceItems[tool].get(item),...summarize(rows,now) };
+  });
+}
+
+// Only one edge request rolls the hourly snapshot forward. Expired leases are
+// reclaimable after an interrupted run. Finish daily summaries before pruning.
+export async function refresh(db:D1Database, now=Date.now()) {
+  const {updated,lease} = await state(db);
+  const hour = Math.floor(now/HOUR)*HOUR;
+  if (updated >= hour || lease > now) return;
+  const lock = await db.prepare("UPDATE price_report_state SET lease=? WHERE id=1 AND updated<? AND lease<=?")
+    .bind(now+60000,hour,now).run();
+  if (!lock.meta.changes) return;
+  try {
+    const pending = await db.prepare(`SELECT DISTINCT day FROM price_report_samples WHERE day<?
+      AND day NOT IN (SELECT day FROM price_report_snapshots WHERE day>=0)`).bind(dayOf(now)).all<{day:number}>();
+    const save = db.prepare("INSERT OR REPLACE INTO price_report_snapshots VALUES (?,?,?)");
+    for (const {day} of pending.results) {
+      const start = day*DAY-9*HOUR;
+      await save.bind(day,now,JSON.stringify(await aggregate(db,start+DAY-1,start-1))).run();
+    }
+    const rows = await aggregate(db,now,now-3*DAY);
+    await db.batch([
+      save.bind(-1,now,JSON.stringify(rows)),
+      db.prepare("DELETE FROM price_report_samples WHERE time<=?").bind(now-4*DAY),
+      db.prepare("UPDATE price_report_state SET updated=?,lease=0 WHERE id=1 AND lease=?").bind(now,now+60000),
+    ]);
+  } catch (err) {
+    await db.prepare("UPDATE price_report_state SET lease=0 WHERE id=1 AND lease=?").bind(now+60000).run();
+    throw err;
+  }
+}
+
+export async function dashboard(db:D1Database, date:string) {
+  if (!/^(?:live|-1|\d{1,6})$/.test(date)) throw new AdminError(400,"날짜를 확인해 주세요.");
+  const now = Date.now();
+  await refresh(db,now);
+  const {results} = await db.prepare("SELECT day FROM price_report_snapshots WHERE day>=0 ORDER BY day DESC LIMIT 366").all<{day:number}>();
+  const dates = results.map(x=>x.day);
+  if (date === "live") return {time:now,rows:await aggregate(db,now,now-3*DAY),dates};
+  const row = await db.prepare("SELECT time,data FROM price_report_snapshots WHERE day=?").bind(Number(date)).first<{time:number;data:string}>();
+  return {time:row?.time ?? null, rows:row ? JSON.parse(row.data) : [], dates};
+}
