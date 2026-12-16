@@ -10,6 +10,7 @@ renderToolNav(document.querySelector("#toolnav"), "craft");
 const root = document.getElementById("tool");
 const find = selector => root.querySelector(selector);
 const KEY = "maplestarforce:craft:v1";
+const FEE_KEY = KEY + ":fee";
 function read(key) {
   try { return JSON.parse(calculatorStorage.getItem(key)); } catch { return null; }
 }
@@ -34,7 +35,7 @@ let slot = 1;
 let id = "small";
 let mode = "buy";
 const settings = {
-  count: 60, fee: 5, main: 500, altCount: 1, active: 0, time: kst(),
+  count: 60, fee: read(FEE_KEY) === 3 ? 3 : 5, main: 500, altCount: 1, active: 0, time: kst(),
   success: 100, fatigue: products[id].fatigue, scissors: true, recover: false,
 };
 
@@ -351,6 +352,7 @@ root.addEventListener("click", event => {
   if (data.mode) { mode = data.mode; update(); }
   if (data.fee) {
     settings.fee = Number(data.fee);
+    if (!save(FEE_KEY, settings.fee)) message("브라우저 저장이 차단되었습니다.");
     for (const b of root.querySelectorAll("[data-fee]")) b.setAttribute("aria-pressed", String(b === button));
     update();
   }
