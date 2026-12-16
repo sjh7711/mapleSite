@@ -1362,11 +1362,6 @@ export function installBlacksmithInbox(adapter) {
       submit.disabled = !canSubmit || Boolean(invalid);
     }
     adapter.onCalculationChange(syncSelection);
-    function showRate(terms) {
-      const groups = rateGroups(terms);
-      const plan = mine ? planForQuote(terms) : groups.find(g=>g.worlds.includes(preferredWorld)) ?? groups[0];
-      adapter.setApplicationPlan(plan?.rate != null ? plan : null);
-    }
     function renderApplication() {
       clearTimeout(completionTimer);
       const completionRemaining = !mine && Number.isFinite(completed?.completedAt) ? (completed.localExpiresAt ?? completed.completedAt + 300000) - Date.now() : 0;
@@ -1374,7 +1369,6 @@ export function installBlacksmithInbox(adapter) {
       const remainingEdits = Math.max(0, INBOX_EDIT_LIMIT - (mine?.version ?? 0));
       help.hidden = unavailable || (targetRoom?.accepting === false && !mine && completionRemaining <= 0); actions.hidden = unavailable;
       const terms = mine ? JSON.parse(mine.quote ?? "null") : targetRoom?.terms;
-      showRate(terms);
       const key = JSON.stringify(terms?.excluded ?? []);
       if (key !== exclusionKey) {
         exclusionKey = key;
@@ -1481,7 +1475,6 @@ export function installBlacksmithInbox(adapter) {
       const world = button("", () => {
         openWorldPicker(world, choices, selectedWorld, choice => {
           selectedWorld = preferredWorld = choice;
-          showRate(terms);
           error.textContent = "";
           updateRate();
         });

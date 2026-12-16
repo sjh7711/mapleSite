@@ -1,12 +1,15 @@
-import { MAX_TARGET, SERVICE_ITEMS, WORLDS, inboxTerms, rateGroups, worldText } from "./blacksmith-inbox-schema.js";
+import { MAX_TARGET, SERVICE_ITEMS, WORLDS, firstTarget, inboxTerms, rateGroups, worldText } from "./blacksmith-inbox-schema.js";
 
-const stars = Array.from({length:MAX_TARGET+1},(_,i)=>[String(i),i+"성"]);
+const targetCaps = Array.from({length:MAX_TARGET-1},(_,i)=>{
+  const star = MAX_TARGET - 1 - i;
+  return [String(star), star+"성"];
+});
 
 export function buildTerms(initial, multiplier, {node,button,input,selectBox,worldGrid}) {
   const root = node("div","quote-terms");
   const limits = node("div","quote-limits");
-  const cap = selectBox("최대 목표",[["","제한 없음"],...stars.slice(1).reverse()]);
-  cap.value = initial?.maxTarget ? String(initial.maxTarget) : "";
+  const cap = selectBox("최대 목표",[["","제한 없음"],...targetCaps]);
+  cap.value = initial?.maxTarget && initial.maxTarget !== MAX_TARGET ? String(initial.maxTarget) : "";
   limits.append(node("strong","","최대 목표"),cap);
   const blocked = new Set(initial?.excluded);
   const exclude = node("details","quote-worlds quote-exclude");
@@ -45,60 +48,73 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
   function stageFields(saved) {
     const root = node("div","quote-bands");
     const entries = [];
-    const hint = node("p","inbox-help");
-    const targets = stars.slice(1).map(([value,name]) => [value, name+" 도달"]);
+    const hint = node("p","inbox-help","두 목표를 모두 포함합니다. 구간 밖은 기본 배율이 적용됩니다.");
     const limit = () => Number(cap.value) || MAX_TARGET;
+    const star = field => /^\d{1,2}$/u.test(field.value) ? Number(field.value) : NaN;
+    function nextTarget() {
+      const next = entries.length ? star(entries.at(-1).to) + 1 : 22;
+      let fallback;
+      for (let target = 1; target <= limit(); target++) {
+        if (entries.some(row => star(row.first) <= target && target <= star(row.to))) continue;
+        if (target >= next) return target;
+        fallback = target;
+      }
+      return fallback;
+    }
     const add = button("+ 구간 추가", () => {
-      const used = new Set(entries.map(e => Number(e.to.value)));
-      const available = targets.map(([v]) => Number(v)).filter(n => n <= limit() && !used.has(n));
-      const next = entries.length ? Number(entries.at(-1).to.value) + 1 : 22;
-      const target = available.find(n => n >= next) ?? available.at(-1);
+      const target = nextTarget();
       if (target == null) return;
-      const to = append(target);
+      const first = append(target,target);
       refreshBands();
-      to.focus();
+      first.focus();
+      first.select();
     });
     function refreshBands() {
-      const used = new Set(entries.map(e => e.to.value));
       const top = limit();
       hint.hidden = !entries.length;
-      const example = Number(entries[0]?.to.value);
-      if (example) hint.textContent = example+"성 선택 시 "+(example-1)+"→"+example+"성에만 적용됩니다. 지정하지 않은 단계에는 기본 배율이 적용됩니다.";
-      add.disabled = targets.every(([v]) => Number(v) > top || used.has(v));
-      entries.forEach(({to,rate,remove},i) => {
-        for (const option of to.options) {
-          option.disabled = Number(option.value) > top || (!option.selected && used.has(option.value));
-        }
-        to.setAttribute("aria-invalid",String(Number(to.value) > top));
-        for (const [field,label] of [[to,"도달 성수"],[rate,"배율"],[remove,"삭제"]])
+      add.disabled = entries.length >= top || nextTarget() == null;
+      entries.forEach(({first,to,rate,remove},i) => {
+        const low = star(first), high = star(to);
+        const overlaps = entries.some((row,j) => i !== j && low <= star(row.to) && star(row.first) <= high);
+        const invalid = low > high || overlaps;
+        first.setAttribute("aria-invalid",String(invalid || !(low >= 1 && low <= top)));
+        to.setAttribute("aria-invalid",String(invalid || !(high >= 1 && high <= top)));
+        for (const [field,label] of [[first,"최소 목표"],[to,"최대 목표"],[rate,"배율"],[remove,"삭제"]])
           field.setAttribute("aria-label","구간 "+(i+1)+" "+label);
       });
     }
-    function append(target, savedRate) {
+    function append(low,high,savedRate) {
       const line = node("div","quote-band");
-      const to = selectBox("도달 성수",targets);
+      const first = input("최소 목표","",2), to = input("최대 목표","",2);
+      first.value = String(low);
+      to.value = String(high);
+      for (const field of [first,to]) {
+        field.inputMode = "numeric";
+        field.addEventListener("input",refreshBands);
+      }
       const rate = input("구간 배율","1.09",4);
       rate.inputMode = "decimal";
-      to.value = String(target);
-      to.addEventListener("change",refreshBands);
       if (savedRate != null) rate.value = (savedRate/100).toFixed(2);
       const remove = button("×",()=>{
         entries.splice(entries.indexOf(entry),1);
         line.remove();refreshBands();add.focus();
       });
-      const entry = {to,rate,remove};
+      const entry = {first,to,rate,remove};
       entries.push(entry);
-      line.append(to,node("span","","×"),rate,remove);
+      line.append(node("span","","목표"),first,node("span","","~"),to,node("span","","×"),rate,remove);
       root.insertBefore(line,add);
-      return to;
+      return first;
     }
     root.append(hint,add);
-    // Keep all previously priced steps when an older multi-star rule is edited.
-    for (const band of saved?.bands ?? []) {
-      for (let target = band.from + 1; target <= band.to; target++) append(target, band.rate);
-    }
+    // Stored intervals use the star before the attempt. Both target inputs are inclusive.
+    for (const band of saved?.bands ?? []) append(firstTarget(band),band.to,band.rate);
     refreshBands();
-    return {root,refreshBands,read:()=>entries.map(e=>({to:Number(e.to.value),rate:readRate(e.rate)}))};
+    return {root,refreshBands,read:()=>entries.map(({first,to,rate})=>{
+      const low = star(first), high = star(to);
+      if (!(low >= 1 && low <= high && high <= limit()))
+        throw new Error("목표 구간을 1~"+limit()+"성 안에서 낮은 순서로 입력해 주세요.");
+      return {from:low-1,to:high,rate:readRate(rate)};
+    })};
   }
   const heading = node("div","quote-rate-heading");
   const rows = [];
@@ -111,9 +127,9 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
   baseRow.append(node("span","","기본 배율"),node("span","","×"),base);
   cap.addEventListener("change",()=>rows.forEach(row=>row.bands.refreshBands()));
   const add = button("+ 배율 추가", () => {
-    for (const row of rows) row.chooser.open = false;
+    for (const row of rows) row.setOpen(false);
     const row = appendGroup();
-    row.chooser.open = true;
+    row.setOpen(true);
     row.field.focus();
   });
   heading.append(headingLabel,add);
@@ -127,13 +143,18 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
     for (const row of rows) for (const world of row.worlds) owners.set(world,row);
     add.disabled = rows.length >= WORLDS.length;
     rows.forEach((row,index) => {
-      const {field,worlds,summary,count,bulk,grid,remove} = row;
+      const {field,worlds,toggle,count,bulk,grid,remove} = row;
       field.setAttribute("aria-label","배율 "+(index+1));
       remove.setAttribute("aria-label","배율 "+(index+1)+" 삭제");
       const chosen = WORLDS.filter(w=>worlds.has(w));
       const names = chosen.length > 3 && chosen.length < WORLDS.length
         ? chosen.slice(0,2).join(" · ")+" 외 "+(chosen.length-2)+"개" : worldText(chosen);
-      summary.textContent = chosen.length ? names : "월드 선택";
+      const label = chosen.length ? names : "월드 선택";
+      toggle.replaceChildren(node("span","",label));
+      if (chosen.length > 1 && chosen.length < WORLDS.length) {
+        toggle.append(node("span","quote-world-short",chosen[0]+" +"+(chosen.length-1)));
+      }
+      toggle.title = chosen.length ? worldText(chosen) : label;
       count.textContent = chosen.length+" / "+WORLDS.length+"개 선택";
       bulk.textContent = owners.size === WORLDS.length && chosen.length ? "선택 해제" :
         owners.size > chosen.length ? "남은 월드 선택" : "전체 선택";
@@ -154,8 +175,6 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
     const field = input("배율","1.07",4);
     field.inputMode = "decimal";
     field.value = saved?.rate ? (saved.rate/100).toFixed(2) : rows.length ? "" : base.value;
-    const useCurrent = button("현재 배율",()=>{field.value=multiplier().toFixed(2); refresh();});
-    useCurrent.title = "현재 배율 가져오기";
     const remove = button("삭제",()=>{
       if (rows.length === 1 && field.value) base.value = field.value;
       rows.splice(rows.indexOf(row),1);
@@ -163,8 +182,16 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
       refresh();
       add.focus();
     });
-    line.append(node("span","","×"),field,useCurrent,remove);
-    const chooser = node("details","quote-worlds"), summary = node("summary");
+    const chooser = node("div","quote-worlds");
+    chooser.id = "quote-worlds-" + crypto.randomUUID();
+    const toggle = button("", () => setOpen(chooser.hidden), "inbox-button inbox-world-trigger");
+    toggle.setAttribute("aria-controls", chooser.id);
+    function setOpen(open) {
+      chooser.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+    }
+    setOpen(false);
+    line.append(toggle,node("span","","×"),field,remove);
     const actions = node("div","quote-world-actions"), count = node("span","inbox-help");
     const worlds = new Set(saved?.worlds);
     const bulk = button("전체 선택",()=>{
@@ -182,10 +209,10 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
       refresh();
     });
     const bands = stageFields(saved);
-    const row = {field,chooser,summary,count,bulk,grid,worlds,remove,bands};
+    const row = {field,toggle,setOpen,count,bulk,grid,worlds,remove,bands};
     field.addEventListener("change",refresh);
     actions.append(count,bulk);
-    chooser.append(summary,actions,grid);
+    chooser.append(actions,grid);
     card.append(line,chooser,bands.root);
     root.append(card);
     rows.push(row);
@@ -199,7 +226,7 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
   refresh();
   function setPublic(value) {
     isPublic = value;
-    if (value && !rows.length) appendGroup().chooser.open = true;
+    if (value && !rows.length) appendGroup().setOpen(true);
     refresh();
   }
   return {root, setPublic, read() {
@@ -207,13 +234,13 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
     if (isPublic && !rows.length) setPublic(true);
     if (isPublic && rows.some(row=>!row.worlds.size)) {
       const row = rows.find(row=>!row.worlds.size);
-      row.chooser.open = true;
-      row.summary.focus();
+      row.setOpen(true);
+      row.toggle.focus();
       throw new Error("공개하려면 각 배율에 진행 월드를 한 곳 이상 선택해 주세요.");
     }
     if (!rows.length) return inboxTerms({...limits,rate:readRate(base)});
-    const groups = rows.map(({field,worlds,chooser,bands})=>{
-      if (!worlds.size) chooser.open = true;
+    const groups = rows.map(({field,worlds,setOpen,bands})=>{
+      if (!worlds.size) setOpen(true);
       return {worlds:[...worlds],rate:field.value.trim() ? readRate(field) : null,bands:bands.read()};
     });
     const only = groups[0];

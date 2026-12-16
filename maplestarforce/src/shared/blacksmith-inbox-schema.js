@@ -158,10 +158,10 @@ function validateBands(bands = [], max = MAX_TARGET) {
   if (!Array.isArray(bands) || bands.length > max) throw new Error("강화 구간을 확인해 주세요.");
   const sorted = bands.map(b => {
     const to = b?.to;
-    // A target is one attempt from the preceding star. Older quotes may span multiple stars.
+    // Older single-target rules may omit the starting star.
     const from = b?.from === undefined && Number.isInteger(to) ? to - 1 : b?.from;
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to > max || from >= to)
-      throw new Error("도달 성수와 최대 목표 성수를 확인해 주세요.");
+      throw new Error("강화 구간과 최대 목표를 확인해 주세요.");
     return {from, to, rate:validRate(b.rate)};
   }).sort((a,b)=>a.from-b.from);
   if (sorted.some((b,i)=>i && b.from < sorted[i-1].to)) throw new Error("강화 구간이 겹칩니다.");
@@ -250,11 +250,18 @@ export function groupLabel(groups, group) {
 }
 
 export function serviceText(terms) {
-  return [terms?.maxTarget && "최대 " + terms.maxTarget + "성",
+  return [terms?.maxTarget && terms.maxTarget !== MAX_TARGET && "최대 " + terms.maxTarget + "성",
     terms?.excluded?.length && "진행 불가 · " + terms.excluded.map(itemName).join(", ")].filter(Boolean).join(" / ");
 }
+export function firstTarget(band) {
+  return band.from == null ? band.to : band.from + 1;
+}
 export function bandText(group) {
-  return (group?.bands ?? []).map(b => b.from+"→"+b.to+"성 "+rateText(b.rate)).join(" · ");
+  return (group?.bands ?? []).map(b => {
+    const first = firstTarget(b);
+    const range = first === b.to ? b.to : first+" ~ "+b.to;
+    return "목표 "+range+"성 "+rateText(b.rate);
+  }).join(" · ");
 }
 
 export function termsText(value) {
