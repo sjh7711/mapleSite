@@ -2412,11 +2412,6 @@ export const equipmentTextTransfer = import.meta.env.VITE_STARFORCE_TEXT_TRANSFE
 export const blacksmithInbox = import.meta.env.VITE_STARFORCE_INBOX_ENABLED === "true" ? {
   getItems: () => state.items,
   getCharacterName: () => currentCharacterName(),
-  setApplicationPlan(plan) {
-    if (JSON.stringify(requestPlan) === JSON.stringify(plan)) return;
-    setRequestMultiplier(plan);
-    update();
-  },
   setEquipmentRestriction(check = checkingEquipment) {
     if (equipmentRestriction === check) return;
     equipmentRestriction = check;

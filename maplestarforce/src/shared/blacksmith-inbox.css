@@ -371,7 +371,25 @@
 .quote-rate-heading .inbox-button { color:var(--accent); }
 .quote-world-actions { margin:6px 0; }
 .quote-rate-card { display:grid; gap:6px; min-width:0; border:1px solid var(--line); border-radius:9px; padding:10px; background:var(--bg); }
-.quote-rate-card .quote-rate { gap:6px; }
+.quote-rate-card .quote-rate {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto clamp(56px,18vw,72px) auto;
+  gap:6px;
+}
+.quote-rate-card .quote-rate .inbox-input { width:100%; box-sizing:border-box; }
+.quote-rate .inbox-world-trigger { container: rate-world / inline-size; }
+.quote-rate .inbox-world-trigger span { overflow:hidden; text-overflow:ellipsis; }
+.quote-rate .quote-world-short { display:none; }
+@container rate-world (max-width: 160px) {
+  .quote-rate .inbox-world-trigger span:not(:only-child):first-child { display:none; }
+  .quote-rate .quote-world-short { display:block; }
+}
+@media (max-width: 360px) {
+  .quote-rate .inbox-world-trigger { padding-inline:4px; }
+  .quote-rate .inbox-world-trigger span { font-size:12px; }
+}
+.quote-rate .inbox-world-trigger::after { flex:none; }
+.quote-rate .inbox-world-trigger[aria-expanded=true]::after { transform:rotate(180deg); margin-top:-4px; }
 .quote-rate .inbox-input { width: 78px; flex: 0 1 72px; padding:7px 9px; font-weight:600; }
 .quote-rate .inbox-button { padding:7px 8px; font-size: 12px; }
 .quote-rate .inbox-button:last-child { margin-left:auto; color:var(--muted); }
@@ -413,16 +431,21 @@
 }
 .quote-limits { grid-template-columns:1fr minmax(106px,auto); font-size:14px; }
 .quote-exclude .inbox-button[aria-pressed=true] { border-color:var(--text-red,#dc5959); color:var(--text-red,#dc5959); background:color-mix(in srgb,currentColor 9%,transparent); }
-.quote-bands { display:grid; gap:6px; min-width:0; }
+.quote-bands { container:quote-bands / inline-size; display:grid; gap:6px; min-width:0; }
 .quote-bands > .inbox-button { font-size:13px; padding:7px; }
 .quote-bands .inbox-help[hidden] { display:none; }
 .quote-bands .inbox-help, .quote-exclude .inbox-help { word-break:keep-all; }
-.quote-band { grid-template-columns:minmax(0,1fr) auto clamp(56px,18vw,106px) auto; gap:6px; color:var(--muted); }
-.quote-band .inbox-input { padding:7px 8px; font-size:14px; width:100%; box-sizing:border-box; }
-.quote-band .inbox-button { padding:7px 10px; }
+.quote-band {
+  grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr) auto clamp(56px,18vw,72px) 40px;
+  gap:6px; color:var(--muted); font-size:14px;
+}
+.quote-band .inbox-input { padding:7px 4px; font-size:14px; width:100%; box-sizing:border-box; text-align:center; }
+.quote-band .inbox-button { padding:7px 0; }
+@container quote-bands (max-width: 270px) {
+  .quote-band { gap:3px; font-size:12px; }
+  .quote-band .inbox-input { padding-inline:2px; font-size:13px; }
+}
 @media (max-width:360px) {
-  .quote-band select.inbox-input { padding-inline:4px; font-size:13px; }
-  .quote-band .inbox-button { padding-inline:7px; }
   .inbox-application__actions .inbox-button { padding-inline:8px; }
 }
 .quote-band .inbox-input[aria-invalid=true] { border-color:var(--text-red,#dc5959); }
