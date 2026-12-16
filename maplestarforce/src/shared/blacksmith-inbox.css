@@ -1,4 +1,4 @@
-.inbox-dialog { width: min(760px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 16px; color: var(--text); background: var(--card); overflow: auto; }
+.inbox-dialog { --inbox-form-width: 420px; width: min(760px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 16px; color: var(--text); background: var(--card); overflow: auto; }
 .inbox-dialog--compact { width: min(440px, calc(100vw - 32px)); }
 .inbox-dialog::backdrop { background: #0009; }
 .inbox-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 22px; border-bottom: 1px solid var(--line); }
@@ -6,7 +6,7 @@
 .inbox-heading-group { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; min-width: 0; flex: 1; }
 .inbox-header-expiry { color: var(--muted); font-size: 13px; line-height: 1.6; }
 .inbox-body { display: flex; flex-direction: column; gap: 14px; padding: 22px; }
-.inbox-empty-state { width: 100%; max-width: 420px; margin-inline: auto; min-height: min(448px, calc(100dvh - 160px)); display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+.inbox-empty-state { width: 100%; max-width: var(--inbox-form-width); margin-inline: auto; min-height: min(448px, calc(100dvh - 160px)); display: flex; flex-direction: column; justify-content: center; gap: 14px; }
 .inbox-entry-tabs { display: flex; align-items: center; gap: 8px; }
 .inbox-entry-tabs .inbox-button { white-space: normal; word-break: keep-all; overflow-wrap: normal; }
 .inbox-open-directory { margin-left: auto; }
@@ -21,7 +21,7 @@
 .inbox-listing-label textarea { resize: vertical; min-height: 68px; }
 .inbox-listing-caption, .inbox-directory-head, .inbox-directory-actions, .inbox-directory-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .inbox-listing-caption .inbox-help { font-weight: 400; }
-.inbox-empty-state.inbox-directory { max-width: none; justify-content: flex-start; }
+.inbox-empty-state.inbox-directory { max-width: none; min-height: 0; justify-content: flex-start; }
 .inbox-directory-bar .inbox-button, .inbox-open-directory { padding: 6px 10px; font-size: 13px; }
 .inbox-directory-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); min-width: 0; }
 .inbox-directory-head h3 { margin: 0 auto 0 0; font-size: 17px; overflow-wrap: anywhere; }
@@ -41,6 +41,9 @@
 .inbox-find-form h3 { grid-column: 1 / -1; margin: 0; font-size: 14px; text-align: left; }
 .inbox-find-form .inbox-input { width: 100%; box-sizing: border-box; }
 .inbox-find-form .inbox-bot, .inbox-find-form .inbox-status { grid-column: 1 / -1; text-align: left; }
+.inbox-find-form .inbox-bot {
+  justify-self: center; width: min(100%, var(--inbox-form-width)); min-width: 0; text-align: center;
+}
 .inbox-find-form .inbox-bot[hidden], .inbox-directory-cards:empty { display: none; }
 .inbox-body[hidden], .inbox-status[hidden], .inbox-list[hidden] { display: none; }
 .inbox-close { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; padding: 0; font: 26px/1 sans-serif; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
@@ -202,7 +205,26 @@
   opacity: 1;
   -webkit-text-fill-color: currentColor;
 }
-.inbox-empty-state.inbox-directory { min-height: 0; }
+/* Keep the name field anchored while verification loads and room counts change. */
+.inbox-dialog--directory { height: 760px; }
+.inbox-dialog--directory[open] { display: flex; flex-direction: column; }
+.inbox-dialog--directory > .inbox-head { flex: none; }
+.inbox-dialog--directory > .inbox-body, .inbox-empty-state.inbox-directory {
+  flex: 1 0 auto;
+}
+@media (min-height: 620px) {
+  .inbox-dialog--directory > .inbox-body, .inbox-empty-state.inbox-directory {
+    flex: 1 1 0; min-height: 0;
+  }
+  .inbox-directory-results {
+    flex: 1 1 0; min-height: 150px; overflow-y: auto; overscroll-behavior: contain;
+  }
+}
+@media (max-height: 619px) {
+  /* Allow the whole dialog to scroll when little height remains for cards. */
+  .inbox-dialog--directory, .inbox-dialog:has(.inbox-empty-state) { scrollbar-gutter: stable; }
+  .inbox-directory-results { flex: 1 0 auto; }
+}
 .inbox-directory-bar, .quote-tools, .quote-facts, .quote-rate, .quote-counts, .quote-alert {
   display: flex; gap: 8px; min-width: 0; align-items: center; flex-wrap: wrap;
 }
@@ -210,10 +232,15 @@
 .inbox-directory-bar { justify-content: flex-start; }
 .inbox-directory-extra::before { content: " · "; }
 @media (max-width: 460px) {
+  .inbox-directory-bar .inbox-help { min-height: 3.2em; align-content: center; }
   .inbox-directory-extra { display: block; }
   .inbox-directory-extra::before { content: none; }
 }
-.inbox-directory-results { min-width: 0; margin-top: -8px; }
+.inbox-directory-results {
+  display: flex; flex-direction: column; min-width: 0; margin-top: -8px;
+}
+.inbox-directory-results > * { flex-shrink: 0; }
+.inbox-directory-cards:has(> .inbox-directory-empty) { flex-grow: 1; }
 .inbox-directory-results .quote-tools {
   position: sticky; top: 0; z-index: 1;
   padding-block: 8px; margin-bottom: 2px;
@@ -222,6 +249,7 @@
 .quote-tools > * { flex: 1 1 110px; }
 .inbox-directory-cards { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 10px; }
 .inbox-directory-empty {
+  display: grid; place-items: center;
   margin: 0; padding: 20px 12px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--bg); color: var(--text); font-size: 16px; font-weight: 600;
   line-height: 1.5; text-align: center; word-break: keep-all;
@@ -246,13 +274,15 @@
 .inbox-directory-unavailable summary::marker { color: var(--accent); }
 .inbox-directory-unavailable[open] summary { margin-bottom: 10px; }
 @media (min-width: 761px) {
-  .inbox-dialog:has(.inbox-directory-results) { width: min(940px, calc(100vw - 32px)); }
+  .inbox-dialog--directory { width: min(940px, calc(100vw - 32px)); }
   .inbox-directory-cards:has(> .inbox-directory-card:nth-child(2)) { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 @media (max-width: 580px) {
   .inbox-directory-cards > .inbox-directory-card { padding: 10px; }
 }
 @media (max-width: 380px) {
+  .inbox-directory-bar { gap: 5px; }
+  .inbox-directory-bar .inbox-help { flex-basis: 120px; font-size: 12px; }
   .inbox-find-form .inbox-button, .inbox-find-form .inbox-input { font-size: 13px; padding-inline: 8px; }
 }
 .quote-facts { justify-content: space-between; font-size: 14px; overflow-wrap: anywhere; }

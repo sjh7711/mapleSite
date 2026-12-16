@@ -321,7 +321,8 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
   const unavailableCards = node("div", "inbox-directory-cards");
   unavailable.append(unavailableTitle, unavailableCards);
   unavailable.addEventListener("toggle", () => {
-    if (unavailable.open && unavailableCards.getBoundingClientRect().bottom > dialog.getBoundingClientRect().bottom) {
+    if (unavailable.open && unavailableCards.getBoundingClientRect().bottom >
+        Math.min(results.getBoundingClientRect().bottom, dialog.getBoundingClientRect().bottom)) {
       unavailableTitle.scrollIntoView({ block: "start" });
     }
   });
@@ -382,6 +383,7 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
     }
   }
   function scrollToResults() {
+    results.scrollTop = 0;
     const offset = results.getBoundingClientRect().top - dialog.getBoundingClientRect().top - dialog.clientTop;
     if (offset < 0) dialog.scrollTop += offset;
   }
@@ -879,6 +881,7 @@ export function installBlacksmithInbox(adapter) {
   function publicAddress() { return applicationAddress(room.id); }
   function showDirectory(opener) {
     const {dialog, content} = modal("열린 대장장이", opener);
+    dialog.classList.add("inbox-dialog--directory");
     const dispose = renderDirectory(content, setAvailableCount);
     dialog.addEventListener("close", dispose, {once:true});
   }
@@ -996,6 +999,7 @@ export function installBlacksmithInbox(adapter) {
   function renderPanel() {
     if (!panel?.open) return;
     panel.classList.toggle("inbox-dialog--queue", Boolean(room));
+    panel.classList.toggle("inbox-dialog--directory", !room && entryMode === "directory");
     panelCleanup?.(); panelCleanup = null;
     const body = panel.querySelector(".inbox-body"); body.replaceChildren();
     renderHeader();
