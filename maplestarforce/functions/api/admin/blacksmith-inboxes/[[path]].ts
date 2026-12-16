@@ -143,7 +143,7 @@ export async function handleInboxAdmin(request: Request, db: D1DatabaseSession):
       const total = Number(matched.results[0]?.total ?? 0), pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
       const page = Math.min(Number(pageText), pages - 1);
       const rows = await db.prepare(`SELECT id,name,accepting,revision,created_at AS createdAt,expires_at AS expiresAt,
-        listing_version AS listingVersion,listing_hidden AS listingHidden,discord_invite AS discord,promotion,
+        listing_version AS listingVersion,listing_hidden AS listingHidden,discord_invite AS discord,promotion,terms,
         last_submitted_at AS lastSubmittedAt,last_completed_at AS lastCompletedAt,
         creator_ip_hash IS NOT NULL AS creatorIpKnown,
         (SELECT id FROM blacksmith_creator_ip_blocks WHERE ip_hash=b.creator_ip_hash) AS creatorIpBlockId,
@@ -154,7 +154,7 @@ export async function handleInboxAdmin(request: Request, db: D1DatabaseSession):
         .bind(...parameters,PAGE_SIZE,page * PAGE_SIZE).all();
       const ids = rows.results.map(row => row.id);
       const reports = ids.length ? (await db.prepare(`SELECT r.inbox_id AS inboxId,r.listing_version AS listingVersion,
-        r.reason,r.discord_invite AS discord,r.promotion,MAX(r.reported_at) AS reportedAt,MAX(r.id) AS lastReport,COUNT(*) AS count
+        r.reason,r.discord_invite AS discord,r.promotion,r.terms,MAX(r.reported_at) AS reportedAt,MAX(r.id) AS lastReport,COUNT(*) AS count
         FROM blacksmith_listing_reports r JOIN blacksmith_inboxes b ON r.inbox_id=b.id
         WHERE r.inbox_id IN (${ids.map(() => "?").join(",")}) AND r.id>b.listing_reviewed
         GROUP BY r.inbox_id,r.listing_version,r.reason ORDER BY lastReport DESC`).bind(...ids).all()).results : [];

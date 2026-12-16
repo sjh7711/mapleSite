@@ -4,6 +4,8 @@ The production frontend calls `https://maple.hoegifarm.duckdns.org/starforce-api
 
 ## Build and run
 
+For Discord accounts, configure `discord.clientId` (string) and a stable, private, environment-specific `discord.salt` (32 random bytes in lowercase hex). Back up this salt with the configuration. Register `<frontendOrigin>/api/blacksmith-inboxes/discord/callback` as the OAuth2 redirect for the public PKCE client. Login and account management use the authenticated Pages bridge so the Secure, HttpOnly cookies remain first-party. Public polling and non-account requests continue to use the direct API.
+
 Use Node 22.23.4. Run `node services/blacksmith-inbox/build.mjs`, then set `INBOX_API_CONFIG` to a private JSON file and run `node services/blacksmith-inbox/service.mjs`. The installed systemd units are `starforce-inbox-production.service` (loopback 4281) and `starforce-inbox-preview.service` (4280). Nginx provides HTTPS through isolated locations; other VM applications keep their routes.
 
 Configuration fields: `port`, `database`, `frontendOrigin` (exact production or preview origin), `sitekey`, `verifyUrl` (the same frontend's `/api/internal/blacksmith-verify`), and independently generated 64-hex `proxyKey` / `bridgeToken`. Configs live in private `~/.config/starforce-inbox-{production,preview}/config.json`; databases and geo caches are under `~/.local/share/starforce-inbox-{production,preview}/`. Store configs with mode 0600. Nginx overwrites the proxy key and verified remote IP header. Never trust visitor-supplied forwarding headers. Only the authenticated Pages bridge may supply the original visitor IP for legacy requests.

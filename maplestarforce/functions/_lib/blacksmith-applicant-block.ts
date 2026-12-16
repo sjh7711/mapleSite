@@ -12,8 +12,8 @@ export async function blockInboxApplicant(db: D1DatabaseSession, roomId: string,
   if (!record.applicant_hash && !record.submitter_ip_hash) throw new AdminError(409,"이전 신청의 식별 정보가 없어 차단할 수 없습니다.");
   if (expectedVersion !== undefined && record.version !== expectedVersion) throw new AdminError(409,"신청 내용이 변경되었습니다. 새로고침 후 다시 확인해 주세요.");
   const results = await db.batch([
-    db.prepare(`INSERT INTO blacksmith_applicant_blocks(inbox_id,request_id,applicant_hash,ip_hash,blocked_at,nickname,items,item_count,created_at,version)
-      SELECT inbox_id,id,applicant_hash,submitter_ip_hash,?,nickname,items,item_count,created_at,version FROM blacksmith_requests
+    db.prepare(`INSERT INTO blacksmith_applicant_blocks(inbox_id,request_id,applicant_hash,ip_hash,blocked_at,nickname,items,item_count,created_at,version,conditions,quote)
+      SELECT inbox_id,id,applicant_hash,submitter_ip_hash,?,nickname,items,item_count,created_at,version,conditions,quote FROM blacksmith_requests
       WHERE inbox_id=? AND id=? AND version=?
       AND EXISTS (SELECT 1 FROM blacksmith_inboxes WHERE id=? AND expires_at>?)
       ON CONFLICT(inbox_id,request_id) DO NOTHING`).bind(now,roomId,requestId,record.version,roomId,now),

@@ -26,7 +26,11 @@ export function createInboxServer({database,handlers,config,traffic=createTraffi
       if(internal&&!bridged)return send(401,{error:'인증이 필요합니다.'});
       if(!same(req.headers['x-inbox-proxy-key'],config.proxyKey))return send(403,{error:'허용되지 않은 연결입니다.'});
       const origin=bridged?req.headers['x-inbox-frontend']:req.headers.origin;
-      if(origin!==frontend.origin)return send(403,{error:'허용된 사이트에서 다시 요청해 주세요.'});
+      const target=bridged?path.pathname.replace(/^\/internal\/(public|admin)/u,''):path.pathname;
+      const accountRoute = config.discord?.bridgeOnly ? bridged && path.pathname.startsWith('/internal/public/') : !internal;
+      const discord = accountRoute && config.discord?.clientId ? config.discord : null;
+      const callback = discord && req.method === 'GET' && target === '/api/blacksmith-inboxes/discord/callback';
+      if((bridged || !callback) && origin!==frontend.origin)return send(403,{error:'허용된 사이트에서 다시 요청해 주세요.'});
       if(!internal)headers['Access-Control-Allow-Origin']=frontend.origin;
       if(req.method==='OPTIONS') {
         const requested=(req.headers['access-control-request-headers']??'').toLowerCase().split(',').map(h=>h.trim()).filter(Boolean);
@@ -39,15 +43,27 @@ export function createInboxServer({database,handlers,config,traffic=createTraffi
       if(Number(req.headers['content-length'])>48000)return send(413,{error:'요청이 너무 큽니다.'});
       const chunks=[];let size=0;
       for await(const chunk of req){size+=chunk.length;if(size>48000)return send(413,{error:'요청이 너무 큽니다.'});chunks.push(chunk);}
-      const target=bridged?path.pathname.replace(/^\/internal\/(public|admin)/u,''):path.pathname;
       const isAdmin=bridged&&path.pathname.startsWith('/internal/admin/api/admin/blacksmith-inboxes');
       if(!isAdmin&&!/^\/api\/blacksmith-inboxes(?:\/|$)/u.test(target))return send(404,{error:'Not found'});
       const passed=new Headers();
       for(const name of ['content-type','authorization','x-inbox-client','x-inbox-applicant'])if(typeof req.headers[name]==='string')passed.set(name,req.headers[name]);
+      // Pages authenticates the bridge. The local development site runs on a single origin.
+      if (discord && req.headers.cookie) {
+        const authCookies = req.headers.cookie.split(';').map(v=>v.trim()).filter(v=>/^__Secure-sf_(?:profile|pkce)=/.test(v));
+        if(authCookies.length)passed.set('Cookie',authCookies.join('; '));
+      }
       passed.set('Origin',frontend.origin);passed.set('CF-Connecting-IP',ip);
       const request=new Request(frontend.origin+target+path.search,{method:req.method,headers:passed,...(size?{body:Buffer.concat(chunks)}:{})});
-      const response=isAdmin?await handlers.adminApi(request,database.withSession()):await handlers.publicApi({request,env:{...env,INBOX_RELAY_BLOCKED:relay.isBlocked(ip)?'true':'false',...(country?{INBOX_FOREIGN_BLOCKED:country.isAllowed(ip)?'false':'true'}:{})}});
+      const response=isAdmin?await handlers.adminApi(request,database.withSession()):await handlers.publicApi({request,env:{...env,...(discord ? {INBOX_DISCORD:discord} : {}),INBOX_RELAY_BLOCKED:relay.isBlocked(ip)?'true':'false',...(country?{INBOX_FOREIGN_BLOCKED:country.isAllowed(ip)?'false':'true'}:{})}});
       for(const name of ['content-type','retry-after'])if(response.headers.has(name))headers[name]=response.headers.get(name);
+      if(discord && target.startsWith('/api/blacksmith-inboxes/discord/')) {
+        const cookies=response.headers.getSetCookie();
+        if(cookies.length)headers['Set-Cookie']=cookies;
+        if(callback && response.status===303){
+          headers.Location=response.headers.get('location');
+          headers['Referrer-Policy']='no-referrer';
+        }
+      }
       res.writeHead(response.status,headers);res.end(Buffer.from(await response.arrayBuffer()));
     }catch{send(503,{error:'대장장이 서비스를 일시적으로 사용할 수 없습니다.'});}
   });

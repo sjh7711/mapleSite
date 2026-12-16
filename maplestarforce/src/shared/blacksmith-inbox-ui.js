@@ -1,4 +1,8 @@
-import { inboxItems, inboxLabel, inboxListing, INBOX_PROMOTION_LIMIT, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
+import { buildTerms } from "./blacksmith-terms-ui.js";
+import { planForQuote } from "./blacksmith-pricing.js";
+import { profileAddress, profileTools } from "./blacksmith-profile.js";
+import { switchButton, setSwitchState } from './ui.js';
+import { WORLDS, groupLabel, rateGroups, applicationWorlds, worldRate, serviceText, bandText, createServiceItemCheck, checkServiceItems, inboxDetails, quoteConditions, conditionText, rateText, termsText, inboxItems, inboxLabel, inboxListing, INBOX_PROMOTION_LIMIT, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
 import { inboxRequestsForView } from "./blacksmith-inbox-list.js";
 import { listingPrefill, rememberListing } from "./blacksmith-inbox-prefill.js";
 import { countSnapshot, nextCountDelay } from "./blacksmith-inbox-badge.js";
@@ -7,12 +11,22 @@ import { formatEquipmentText } from "./starforce-equipment-text.js";
 import { enableCalculatorStoragePersistence } from "./result-share-state.js";
 import "./blacksmith-inbox.css";
 
-const API = `${import.meta.env.VITE_INBOX_API_BASE ?? ""}/api/blacksmith-inboxes`;
+const ACCOUNT_API = "/api/blacksmith-inboxes";
+const API = (import.meta.env.VITE_INBOX_API_BASE ?? "") + ACCOUNT_API;
+// This hint only selects a route. The HttpOnly session on Pages authorizes each request.
+const PROFILE_HINT = "maplestarforce:smith-login:v1";
+function rememberLogin(active) {
+  try {
+    if (active) localStorage.setItem(PROFILE_HINT, "true");
+    else localStorage.removeItem(PROFILE_HINT);
+  } catch { /* Storage is optional for the routing hint. */ }
+}
+if (location.hash === "#smith-login-ok") rememberLogin(true);
 const ROOMS_KEY = "maplestarforce:blacksmith-inboxes:v1";
 const APPLICANT_KEY = "maplestarforce:inbox-applicant:v1";
 const OWNER_POLL_INTERVAL = 5000;
 const OWNER_IDLE_INTERVAL = 30000;
-const entryTabs = [["directory", "열린 대장장이"], ["find", "대장장이 찾기"], ["create", "대장장이 열기"]];
+const entryTabs = [["directory", "대장장이 찾기"], ["create", "대장장이 열기"]];
 function applicationAddress(id) {
   const url = new URL("./", location.href);
   url.searchParams.set("inbox", id);
@@ -45,13 +59,15 @@ function readRooms() {
   const stored = readStored(ROOMS_KEY, []);
   // Retain access to previously created inboxes while allowing only one new inbox.
   return Array.isArray(stored) ? stored.filter(r => /^[a-f0-9]{24}$/u.test(r?.id) &&
-    (/^[a-f0-9]{64}$/u.test(r?.browserToken ?? r?.ownerKey) || r.managedByIp === true))
+    (/^[a-f0-9]{64}$/u.test(r?.browserToken ?? r?.ownerKey) || r.managedByIp === true || r.managedByProfile === true))
     .slice(0, 10).map(r => ({ id: r.id, name: r.name,
-      ...(/^[a-f0-9]{64}$/u.test(r.browserToken ?? r.ownerKey) ? { browserToken: r.browserToken ?? r.ownerKey } : { managedByIp: true }) })) : [];
+      ...(/^[a-f0-9]{64}$/u.test(r.browserToken ?? r.ownerKey) ? { browserToken: r.browserToken ?? r.ownerKey } : r.managedByProfile ? { managedByProfile: true } : { managedByIp: true }) })) : [];
 }
 async function request(path, { method = "GET", body, room, applicantToken, signal, onCreated } = {}) {
   const timeout = AbortSignal.timeout(20000);
-  const response = await fetch(`${API}${path}`, { method, cache: "no-store", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  const account = path.startsWith("/discord/") || room?.managedByProfile || body?.profileId ||
+    (path.startsWith("/managed") && readStored(PROFILE_HINT, false));
+  const response = await fetch(`${account ? ACCOUNT_API : API}${path}`, { method, cache: "no-store", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: { Accept: "application/json", "X-Inbox-Client": await clientToken(), ...(body ? { "Content-Type": "application/json" } : {}),
       ...(room?.browserToken ? { Authorization: `Bearer ${room.browserToken}` } : {}),
       ...(applicantToken ? { "X-Inbox-Applicant": applicantToken } : {}) },
@@ -63,6 +79,8 @@ async function request(path, { method = "GET", body, room, applicantToken, signa
     const error = new Error(typeof detail === "string" ? detail : "대장장이 서비스에 연결하지 못했습니다.");
     error.status = response.status; throw error;
   }
+  if (path === "/discord/logout" || (path === "/discord/profile" && method === "DELETE")) rememberLogin(false);
+  if (path === "/discord/profile" && method === "GET") rememberLogin(Boolean(data.profile));
   if (response.status === 201) onCreated?.();
   return data;
 }
@@ -84,17 +102,36 @@ function modal(title, opener, compact = false) {
   document.body.append(dialog); dialog.addEventListener("close", () => { dialog.remove(); opener?.focus(); }, { once: true });
   dialog.showModal(); return { dialog, content };
 }
-function listingFields(current) {
-  const initial = listingPrefill(current);
+function selectBox(label, options) {
+  const select = node("select", "inbox-input");
+  select.setAttribute("aria-label",label);
+  for (const [value,text] of options) select.append(new Option(text,value));
+  return select;
+}
+function worldGrid(choices, choose) {
+  const grid = node("div","quote-world-grid");
+  for (const world of choices) {
+    const option = button(world, () => choose(world));
+    option.dataset.world = world;
+    grid.append(option);
+  }
+  return grid;
+}
+function listingFields(current, multiplier, mode = "local", privateTerms = null) {
+  const profile = mode === "profile";
+  // Existing private rooms use their own saved fields, never a different room's browser defaults.
+  const initial = mode === "local" || (mode === "local-edit" && current)
+    ? listingPrefill(current) : current ?? privateTerms;
   const root = node("div", "inbox-listing-fields");
   const check = node("label", "inbox-listing-check"), enabled = node("input");
-  enabled.type = "checkbox"; enabled.checked = Boolean(current);
-  check.append(enabled, "대장장이 목록 노출");
+  enabled.type = "checkbox"; enabled.checked = mode !== "create" && Boolean(current);
+  check.append(enabled, profile ? "개설 정보 기본값 저장" : "대장장이 목록 노출");
   const details = node("div", "inbox-listing-details");
   const discord = input("디스코드 초대 링크", "https://discord.gg/abc123", 120);
   discord.value = initial?.discord ?? ""; discord.autocomplete = "off"; discord.inputMode = "url"; discord.spellcheck = false;
-  const discordLabel = node("label", "inbox-listing-label", "디스코드 초대 링크 (필수)");
-  discordLabel.append(discord);
+  const discordLabel = node("label", "inbox-listing-label");
+  const discordCaption = node("span");
+  discordLabel.append(discordCaption, discord);
   const promotion = node("textarea", "inbox-input");
   promotion.maxLength = INBOX_PROMOTION_LIMIT; promotion.rows = 3;
   promotion.placeholder = "진행 시간이나 대장장이 배율을 소개해 주세요.";
@@ -105,22 +142,32 @@ function listingFields(current) {
   const update = () => { count.textContent = `${promotion.value.length}/${INBOX_PROMOTION_LIMIT}`; };
   promotion.addEventListener("input", update); update();
   line.append(count); promoLabel.append(line, promotion);
-  details.append(discordLabel, promoLabel);
-  const sync = () => { details.hidden = !enabled.checked; discord.required = enabled.checked; };
+  const kit = {node,button,input,selectBox,worldGrid};
+  const terms = buildTerms(initial, multiplier,kit);
+  details.append(discordLabel,terms.root,promoLabel);
+  root.append(check,details);
+  const sync = () => {
+    details.hidden = profile && !enabled.checked;
+    discord.required = !profile && enabled.checked;
+    discordCaption.replaceChildren("디스코드 초대 링크 ",
+      discord.required ? node("strong", "inbox-required", "(필수)") : "(선택)");
+  };
   enabled.addEventListener("change", sync); sync();
-  root.append(check, details);
-  if (current) {
-    const warning = node("p", "inbox-help", "비공개로 저장하면 목록에서 내려가고 입력값은 이 브라우저에 남습니다.");
+  if (current && mode !== "profile" && mode !== "create") {
+    const warning = node("p", "inbox-help", mode==="edit" ? "목록과 고유 주소에서 내려갑니다. 프로필에 저장한 설정은 유지됩니다." : "비공개로 저장하면 목록에서 내려갑니다.");
     warning.hidden = true; root.append(warning);
     enabled.addEventListener("change", () => { warning.hidden = enabled.checked; });
   }
-  return { root, read: () => enabled.checked ? { discord: discord.value, promotion: promotion.value } : null };
+  const values = () => ({ discord: discord.value, promotion: promotion.value, ...terms.read() });
+  return { root, readPrivate: () => enabled.checked ? null : inboxDetails(values()),
+    read: () => enabled.checked ? values() : null };
 }
 
 function reportPromotion(item, opener) {
   const {dialog, content} = modal("홍보 신고", opener, true);
   const summary = node("div", "inbox-report-summary");
   summary.append(node("strong", "", item.name));
+  summary.append(node("span","inbox-help",termsText(item)));
   if (item.promotion) summary.append(node("p", "inbox-promotion", item.promotion));
   summary.append(node("span", "inbox-help", item.discord));
   const field = node("label", "inbox-listing-label", "신고 사유");
@@ -147,80 +194,236 @@ function reportPromotion(item, opener) {
   }, "inbox-button is-primary");
   send.disabled = true;
   reason.addEventListener("change", () => { send.disabled = !reason.value; feedback.textContent = ""; });
-  content.append(summary, field, node("p", "inbox-help", "신고 시 현재 홍보 문구와 초대 링크가 관리자에게 전달됩니다."), feedback, send);
+  content.append(summary, field, node("p", "inbox-help", "신고 시 현재 공개 조건, 홍보 문구와 초대 링크가 관리자에게 전달됩니다."), feedback, send);
   reason.focus();
 }
 
 const canApply = item => item.accepting && !item.full;
-function directoryCard(item) {
+function inviteLink(discord, label = discord) {
+  const link = node("a", "inbox-invite", label);
+  link.href = inboxListing({discord}).discord;
+  link.rel = "noopener noreferrer nofollow ugc";
+  link.target = "_blank";
+  return link;
+}
+
+function directoryCard(item, openForm, { filterWorld = "", showProfileLink = false } = {}) {
   const card = node("article", "inbox-directory-card");
   const header = node("div", "inbox-directory-head");
   const available = canApply(item);
-  const state = node("span", "inbox-directory-state", item.full ? "정원 마감" : available ? "진행중" : "일시정지");
+  const state = node("span", "inbox-directory-state", item.full ? "정원 마감" : available ? "접수 중" : "일시정지");
   state.classList.toggle("is-open", available);
   const report = button("신고", event => reportPromotion(item, event.currentTarget), "inbox-button inbox-report");
   report.setAttribute("aria-label", `${item.name} 홍보 신고`);
   header.append(node("h3", "", item.name), state, report);
-  card.append(header);
+  const terms = node("div","quote-rates");
+  const rateLine = (label, rate, selected) => {
+    const line = node("div","quote-facts");
+    line.classList.toggle("is-selected",selected);
+    line.append(node("strong","",label),node("b","",rateText(rate)));
+    terms.append(line);
+  };
+  const groups = rateGroups(item);
+  for (const group of groups) {
+    rateLine(groupLabel(groups,group),group.rate,group.worlds.includes(filterWorld));
+    if (group.bands?.length) terms.append(node("p","inbox-help",bandText(group)));
+  }
+  if (serviceText(item)) terms.append(node("p","inbox-help",serviceText(item)));
+  const counts = node("div","quote-counts");
+  const used = item.waiting+item.working;
+  counts.append(node("span","","대기 "+item.waiting+"건"),node("span","","진행 "+item.working+"건"),
+    node("span","","접수 "+used+"/"+INBOX_ACTIVE_LIMIT));
+  card.append(header,terms,counts);
   if (item.promotion) card.append(node("p", "inbox-promotion", item.promotion));
   const actions = node("div", "inbox-directory-actions");
-  const link = node("a", "inbox-invite", item.discord);
-  link.href = inboxListing({discord: item.discord}).discord;
-  link.rel = "noopener noreferrer nofollow ugc"; link.target = "_blank";
+  const link = inviteLink(item.discord);
   const contact = node("div", "inbox-contact");
   contact.append(node("span", "inbox-help", "디스코드"), link);
-  const apply = node(available ? "a" : "button", "inbox-button", available ? "신청서 열기" : "접수 중지");
+  const apply = node(available ? "a" : "button", "inbox-button", available ? "신청서 열기" : item.full ? "정원 마감" : "접수 중지");
   if (available) {
+    if (openForm) apply.addEventListener("click", event=>{
+      if (!event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey) {event.preventDefault();openForm(item.id, filterWorld);}
+    });
     apply.classList.add("is-primary"); apply.href = applicationAddress(item.id);
     apply.setAttribute("aria-label", `${item.name} 신청서 열기`);
   } else apply.disabled = true;
+  if (showProfileLink && item.profileId) {
+    const profile=node("a","inbox-help","고유 주소");
+    profile.href=profileAddress(item.profileId);
+    profile.rel="noopener";profile.target="_blank";
+    contact.append(profile);
+  }
   actions.append(contact, apply); card.append(actions);
   return card;
 }
 
-function renderDirectory(content, onCount) {
-  const bar = node("div", "inbox-directory-bar");
-  const summary = node("span", "inbox-help", "목록을 불러오고 있습니다…");
-  summary.setAttribute("role", "status");
-  const reload = button("새로고침", load);
+function quoteSummary(item) {
+  const block = node("div","inbox-help quote-snapshot");
+  if (item.conditions) block.append(node("span","","신청자 · "+conditionText(item.conditions)));
+  if (item.quote) block.append(node("span","","접수 당시 · "+termsText(item.quote)));
+  return block;
+}
+
+const RECENT_KEY = "maplestarforce:inbox-recent:v1";
+const validId = id => /^[a-f0-9]{24}$/u.test(id);
+function recentIds() {
+  const ids=readStored(RECENT_KEY,[]);
+  return Array.isArray(ids) ? ids.filter(validId).slice(0,20) : [];
+}
+function writeLocal(key,value) {
+  try {localStorage.setItem(key,JSON.stringify(value));return true;} catch {return false;}
+}
+function rememberApplication(id,exists) {
+  const ids=recentIds().filter(key=>key!==id);
+  if(exists) ids.unshift(id);
+  writeLocal(RECENT_KEY,ids.slice(0,20));
+}
+async function showApplications(opener) {
+  const {content}=modal("내 신청",opener,true);
+  const ids=recentIds();
+  const empty=node("p","inbox-help","이 브라우저에서 신청한 내역이 없습니다.");
+  if(!ids.length) {content.append(empty);return;}
+  content.append(node("p","inbox-help","내 신청을 확인하고 있습니다…"));
+  try {
+    const {applications}=await request("/my-requests",{method:"POST",body:{ids},applicantToken:await clientToken()});
+    content.replaceChildren();
+    const present=new Set(applications.map(row=>row.id));
+    writeLocal(RECENT_KEY,recentIds().filter(id=>!ids.includes(id)||present.has(id)));
+    if(!applications.length) content.append(empty);
+    for(const item of applications) {
+      const card=node("article","inbox-directory-card");
+      card.append(node("strong","",item.name+" · "+INBOX_STATUSES[item.status]),
+        node("span","inbox-help",timeLabel(item.createdAt)+" · 장비 "+item.itemCount+"개"),quoteSummary(item));
+      if(item.status!=="done") {
+        const link=node("a","inbox-button",item.status==="waiting"?"신청 확인·수정·철회":"진행 확인");
+        link.href=applicationAddress(item.id);card.append(link);
+      }
+      content.append(card);
+    }
+  } catch(e) { content.textContent=e.message; }
+}
+
+const timeLabel=ms=>new Date(ms).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Seoul"});
+function renderDirectory(content, onCount, openForm, renderLookup) {
+  const bar=node("div","inbox-directory-bar");
+  const summary=node("span","inbox-help","목록을 불러오고 있습니다…");
+  summary.setAttribute("role","status");
+  const reload=button("새로고침",load);
+  const mine=button("내 신청",event=>showApplications(event.currentTarget));
+  const filter=node("div","quote-tools");
+  const world=selectBox("월드 필터",[["","모든 월드"],...WORLDS.map(w=>[w,w]),["?","월드 미지정"]]);
+  const order=selectBox("정렬",[["default","기본순"],["low","배율 낮은순"],["high","배율 높은순"]]);
+  const dialog = content.closest("dialog");
+  const results = node("div", "inbox-directory-results");
   const cards = node("div", "inbox-directory-cards");
-  bar.append(summary, reload); content.append(bar, cards);
-  let pending, timer, last;
-  async function load() {
-    if (pending || document.hidden) return;
-    clearTimeout(timer);
-    const controller = new AbortController(); pending = controller;
-    reload.disabled = true;
-    try {
-      const {rooms} = await request("/directory", {signal:controller.signal});
-      if (controller.signal.aborted) return;
-      const available = rooms.filter(canApply).length;
-      onCount({ availableCount: available });
-      const snapshot = JSON.stringify(rooms);
-      if (last !== snapshot) {
-        const full = rooms.filter(item => item.full).length;
-        cards.replaceChildren(...rooms.map(directoryCard));
-        summary.textContent = rooms.length
-          ? `신청 가능 ${available}명${full ? ` · 정원 마감 ${full}명` : ""} · 일시정지 ${rooms.length - available - full}명`
-          : "목록에 공개된 대장장이가 없습니다.";
-        last = snapshot;
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        onCount(null);
-        cards.replaceChildren(); last = null;
-        summary.textContent = error.message;
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        pending = null; reload.disabled = false;
-        timer = setTimeout(load, 15000);
+  const unavailable = node("details", "inbox-directory-unavailable");
+  const unavailableTitle = node("summary");
+  const unavailableCards = node("div", "inbox-directory-cards");
+  unavailable.append(unavailableTitle, unavailableCards);
+  unavailable.addEventListener("toggle", () => {
+    if (unavailable.open && unavailableCards.getBoundingClientRect().bottom > dialog.getBoundingClientRect().bottom) {
+      unavailableTitle.scrollIntoView({ block: "start" });
+    }
+  });
+  results.append(filter, cards, unavailable);
+  results.hidden = true;
+  const guide=node("a","inbox-help","예약 이용 방법");
+  guide.href="./guide/starforce/#blacksmith";guide.target="_blank";guide.rel="noopener";
+  bar.append(summary,mine,reload);filter.append(world,order);
+  // Keep the name and verification widget mounted across refreshes and filter changes.
+  content.append(bar);
+  const disposeLookup = renderLookup?.(content);
+  content.append(results, guide);
+  let pending,timer,last,rooms=[];
+  function draw() {
+    results.hidden = false;
+    cards.replaceChildren();
+    unavailableCards.replaceChildren();
+    unavailable.hidden = true;
+    if (!rooms.length) {
+      cards.append(node("p", "inbox-directory-empty", "현재 공개된 대장장이가 없습니다."));
+      return;
+    }
+    const matches=rooms.filter(item=>!world.value || rateGroups(item).some(group =>
+      world.value==="?" ? !group.worlds.length : group.worlds.includes(world.value)));
+    const sortRate = item => {
+      if (world.value) return worldRate(item,world.value);
+      const rates = rateGroups(item).map(group=>group.rate).filter(rate=>rate!=null);
+      return !rates.length ? null : order.value === "low" ? Math.min(...rates) : Math.max(...rates);
+    };
+    if (order.value!=="default") matches.sort((a,b)=>{
+      const left=sortRate(a), right=sortRate(b);
+      return Number(left==null)-Number(right==null) ||
+        (left-right)*(order.value==="low"?1:-1);
+    });
+    if (!matches.length) {
+      cards.append(node("p", "inbox-help", "선택한 월드의 대장장이가 없습니다."), button("필터 초기화", () => {
+        world.value = ""; order.value = "default"; draw();
+      }));
+      return;
+    }
+    let full = 0, paused = 0;
+    for (const item of matches) {
+      const card = directoryCard(item, openForm, { filterWorld: world.value, showProfileLink: true });
+      if (canApply(item)) cards.append(card);
+      else {
+        if (item.full) full++;
+        else paused++;
+        unavailableCards.append(card);
       }
     }
+    if (full || paused) {
+      unavailableTitle.textContent = [
+        full && `정원 마감 ${full}명`,
+        paused && `일시정지 ${paused}명`,
+      ].filter(Boolean).join(" · ");
+      unavailable.hidden = false;
+      if (!cards.childElementCount) cards.append(node("p", "inbox-help", "지금 신청할 수 있는 대장장이가 없습니다."));
+    }
   }
-  document.addEventListener("visibilitychange", load);
-  void load();
-  return () => { clearTimeout(timer); pending?.abort(); document.removeEventListener("visibilitychange", load); };
+  function scrollToResults() {
+    const offset = results.getBoundingClientRect().top - dialog.getBoundingClientRect().top - dialog.clientTop;
+    if (offset < 0) dialog.scrollTop += offset;
+  }
+  world.onchange = order.onchange = () => {
+    scrollToResults();
+    draw();
+  };
+  async function load() {
+    if(pending||document.hidden)return;
+    clearTimeout(timer);
+    const controller=new AbortController();pending=controller;reload.disabled=true;
+    try {
+      const data=await request("/directory",{signal:controller.signal});
+      if(controller.signal.aborted)return;
+      rooms=data.rooms;
+      const available=rooms.filter(canApply).length, full=rooms.filter(item=>item.full).length;
+      onCount({availableCount:available});
+      const snapshot=JSON.stringify(data);
+      if(last!==snapshot){
+        const paused = rooms.length - available - full;
+        summary.textContent = `신청 가능 ${available}명`;
+        const extra = [full && `마감 ${full}명`, paused && `일시정지 ${paused}명`].filter(Boolean);
+        if (extra.length) summary.append(node("span", "inbox-directory-extra", extra.join(" · ")));
+        draw();last=snapshot;
+      }
+      reload.textContent="새로고침";
+    } catch(e) {
+      if(controller.signal.aborted)return;
+      onCount(null); results.hidden = true; last = null;
+      cards.replaceChildren(); unavailableCards.replaceChildren();
+      summary.textContent=e.message;reload.textContent="다시 시도";
+    } finally {
+      if(!controller.signal.aborted){pending=null;reload.disabled=false;timer=setTimeout(load,15000);}
+    }
+  }
+  document.addEventListener("visibilitychange",load);void load();
+  return () => {
+    clearTimeout(timer);
+    pending?.abort();
+    document.removeEventListener("visibilitychange", load);
+    disposeLookup?.();
+  };
 }
 
 let turnstilePromise;
@@ -246,6 +449,10 @@ async function botWidget(host, action) {
 
 export function installBlacksmithInbox(adapter) {
   if (!adapter) return;
+  try {
+    localStorage.removeItem("maplestarforce:inbox-alerts:v1");
+    localStorage.removeItem("maplestarforce:inbox-opening:v1");
+  } catch { /* Local storage may be disabled. */ }
   let rooms = readRooms();
   let room = rooms[0] ?? null, info = null, requests = [], revision = -1;
   let panel = null, list = null, status = null, controls = null, filters = null, requestFilter = null, pollTimer, controller, generation = 0, backoff = 0;
@@ -258,6 +465,21 @@ export function installBlacksmithInbox(adapter) {
   let counts = { waiting: 0, working: 0, done: 0 };
   const expanded = new Set();
   let active = null, drafts = new Map();
+  let useApplicant = false;
+  const settingBox = document.querySelector(".card--settings");
+  const applicantSwitch = switchButton("신청자 조건", false, () => {
+    useApplicant = !useApplicant;
+    setSwitchState(applicantSwitch,useApplicant);
+    if (active) adapter.setConditions(useApplicant ? active.conditions : null);
+    renderCosts();
+  });
+  applicantSwitch.title = "신청별 이벤트·MVP·PC방을 적용합니다. 월드별 배율은 접수 당시 기준으로 적용합니다.";
+  applicantSwitch.classList.add("inbox-condition-switch");
+  settingBox.append(applicantSwitch);
+  function syncSwitch() {
+    applicantSwitch.hidden = !room || Boolean(active && !active.conditions) || Boolean(new URL(location.href).searchParams.get("inbox"));
+  }
+  syncSwitch();
   const head = document.querySelector(".page__head");
   const launch = head.querySelector(".inbox-launch") ?? node("button", "result-share-button inbox-launch");
   launch.type = "button"; launch.disabled = false;
@@ -283,6 +505,7 @@ export function installBlacksmithInbox(adapter) {
     if (showCount) launch.dataset.available = String(countSample.value);
     else delete launch.dataset.available;
     launchLabel.textContent = text;
+    launch.dataset.short = room ? "대기열" : "예약";
     launch.title = showCount ? `${text} · 신청 가능 ${countSample.value}명${countSample.stale ? " (최근 확인 기준)" : ""}` : text;
     launch.setAttribute("aria-label", launch.title);
   }
@@ -330,17 +553,21 @@ export function installBlacksmithInbox(adapter) {
     }
   }
   function leave() {
-    adapter.leaveRequest(); active = null; workspace.hidden = true; workspace.replaceChildren(); renderList();
+    adapter.leaveRequest(); active = null; syncSwitch(); workspace.hidden = true; workspace.replaceChildren(); renderList();
   }
   function changeRoom(next) {
     if (active) leave();
-    room = next; revision = -1; requests = []; info = null; requestFilter = null; requestSearch = ""; history = { page: 0, pages: 1, total: 0 }; counts = { waiting: 0, working: 0, done: 0 }; expanded.clear(); generation += 1; controller?.abort(); controller = null;
+    if (next?.id !== room?.id) {
+      useApplicant = false;
+      setSwitchState(applicantSwitch, false);
+    }
+    room = next; syncSwitch(); revision = -1; requests = []; info = null; requestFilter = null; requestSearch = ""; history = { page: 0, pages: 1, total: 0 }; counts = { waiting: 0, working: 0, done: 0 }; expanded.clear(); generation += 1; controller?.abort(); controller = null;
     backoff = 0;
     clearTimeout(countTimer);
     renderPanel(); setAvailableCount(null); void poll();
     if (!room) void refreshAvailableCount();
   }
-  async function connectByIp(includeCount = false) {
+  async function restoreManagedRoom(includeCount = false) {
     if (room) return;
     if (connection) return connection;
     const epoch = generation, requestedAt = Date.now();
@@ -352,10 +579,14 @@ export function installBlacksmithInbox(adapter) {
         if (!legacy) setAvailableCount(data.count, requestedAt);
       }
       if (!/^[a-f0-9]{24}$/u.test(data.room?.id ?? "")) return;
-      // This marker remembers the selection only. The server rechecks the IP.
+      if (data.room.managedByProfile) {
+        profiles.restore(data.room);
+        return;
+      }
+      // Legacy rooms only. The server rechecks the creation IP.
       const next = { id: data.room.id, name: data.room.name, managedByIp: true };
       rooms = [next, ...rooms];
-      try { persistRooms(); } catch { /* Same-IP access also works for this tab without storage. */ }
+      try { persistRooms(); } catch { /* The current tab can still manage the room. */ }
       changeRoom(next);
     }).catch(error => { message(error.message, true); }).finally(() => {
       connection = null;
@@ -393,7 +624,7 @@ export function installBlacksmithInbox(adapter) {
       const data = await request(`/${selected.id}?${query}`, { room: selected, signal: pending.signal });
       if (epoch !== generation) return;
       // Pick up an already open listing only for the creating browser, never by IP alone.
-      if (selected.browserToken && data.room.listing && !info) {
+      if (selected.browserToken && !data.room.profileId && data.room.listing && !info) {
         rememberListing(listingPrefill(data.room.listing));
       }
       info = data.room;
@@ -408,9 +639,9 @@ export function installBlacksmithInbox(adapter) {
       message("");
     } catch (error) {
       if (error.name !== "AbortError" && epoch === generation) {
-        if (error.status === 404 || error.status === 410 || (error.status === 401 && selected.managedByIp)) {
+        if (error.status === 404 || error.status === 410 || (error.status === 401)) {
           forgetRoom(selected.id); message(error.message, true);
-          void connectByIp();
+          void restoreManagedRoom();
         } else { backoff = Math.min((backoff || OWNER_POLL_INTERVAL) * 2, 60000); message(error.message, true); }
       }
     } finally {
@@ -425,7 +656,7 @@ export function installBlacksmithInbox(adapter) {
     if (launch.hidden) return;
     if (!needsDiscovery) return refreshAvailableCount();
     needsDiscovery = false;
-    return connectByIp(true);
+    return restoreManagedRoom(true);
   }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { clearTimeout(pollTimer); clearTimeout(countTimer); }
@@ -466,12 +697,16 @@ export function installBlacksmithInbox(adapter) {
       if (generation !== epoch) return;
       const version = data.version ?? 0, draft = requestDraft(selected.id, item.id, version);
       enableCalculatorStoragePersistence();
-      adapter.openRequest(`${selected.id}:${item.id}`, inboxItems(data.items), draft, items => saveDraft(selected.id, item.id, items, version));
-      active = { ...item, roomId: selected.id, version };
+      const conditions = quoteConditions(JSON.parse(data.conditions ?? "null"));
+      active = { ...item, roomId: selected.id, version, conditions };
+      adapter.openRequest(`${selected.id}:${item.id}`, inboxItems(data.items), draft,
+        items => saveDraft(selected.id, item.id, items, version), useApplicant ? conditions : null, true, planForQuote(data.quote));
+      syncSwitch();
       complete = button("완료", (event) => void completeApplication(event.currentTarget), "inbox-button is-primary");
       const error = node("p", "inbox-workspace__status inbox-status is-error"); error.hidden = true; error.setAttribute("role", "alert");
       workspace.replaceChildren(node("strong", "inbox-workspace__name", `${item.nickname} · 신청 장비 작업 중`),
         complete, button("대기열", () => showInbox()), button("내 슬롯으로 돌아가기", leave), error);
+      if (conditions || data.quote) workspace.append(quoteSummary(data));
       workspace.hidden = false;
       panel?.close();
       revision = -1; void poll();
@@ -515,6 +750,7 @@ export function installBlacksmithInbox(adapter) {
       heading.append(node("strong", "", item.nickname), document.createTextNode(" "), time);
       const summary = node("span", "inbox-help inbox-request__summary"); summary.dataset.requestId = item.id;
       text.append(heading, summary);
+      if (item.conditions || item.quote) text.append(quoteSummary(item));
       let details;
       if (Array.isArray(item.items)) {
         details = node("details", "inbox-request__equipment");
@@ -547,7 +783,11 @@ export function installBlacksmithInbox(adapter) {
           if(!await completeApplication(select))select.value = item.status;
           return;
         }
-        try { select.disabled = true; await request(`/${selected.id}/requests/${item.id}`, { room: selected, method: "PATCH", body: { status: select.value } }); revision = -1; void poll(); }
+        try {
+          select.disabled = true;
+          await request(`/${selected.id}/requests/${item.id}`, { room: selected, method: "PATCH", body: { status: select.value,version:item.version } });
+          revision = -1; void poll();
+        }
         catch (error) { message(error.message, true); select.value = item.status; }
         finally { select.disabled = false; }
       });
@@ -578,19 +818,23 @@ export function installBlacksmithInbox(adapter) {
     renderCosts();
     list.scrollTop = scrollTop;
   }
+  function requestCost(item) {
+    try {
+      if (active?.roomId === room.id && active.id === item.id) return adapter.currentQuote();
+      const draft = requestDraft(room.id,item.id,item.version ?? 0);
+      const conditions = useApplicant && item.conditions ? JSON.parse(item.conditions) : null;
+      return adapter.getExpectedCost(inboxItems(item.items),draft,conditions,planForQuote(item.quote));
+    } catch { return null; }
+  }
   function renderCosts() {
     if (!list || !room) return;
     const entries = new Map(requests.map(item => [item.id, item]));
     for (const summary of list.querySelectorAll(".inbox-request__summary")) {
       const item = entries.get(summary.dataset.requestId);
       if (!item) continue;
-      let cost = null;
-      try {
-        const draft = active?.roomId === room.id && active.id === item.id ? adapter.getItems() : requestDraft(room.id, item.id, item.version ?? 0);
-        cost = adapter.getExpectedCost(inboxItems(item.items), draft);
-      } catch { /* Never display a misleading partial or zero estimate. */ }
+      const cost = requestCost(item);
       const amount = Number.isFinite(cost) ? `${expectedCostFormat.format(cost / MESO_PER_EOK)}억메소` : "계산 불가";
-      summary.textContent = `장비 ${item.itemCount}개, 기댓값 ${amount}`;
+      summary.textContent = `장비 ${item.itemCount}개 · ${useApplicant && item.conditions ? "신청자 조건" : "견적"} ${amount}`;
     }
   }
   adapter.onCalculationChange(renderCosts);
@@ -618,6 +862,20 @@ export function installBlacksmithInbox(adapter) {
     const next = button("다음", () => { history.page += 1; reloadView(); }); next.disabled = history.page + 1 >= history.pages;
     pagination.append(node("span", "inbox-help", `${counts.blocked ? "완료·차단" : "완료"} ${history.total}건 · ${history.page + 1} / ${history.pages}`), prev, next);
   }
+  const profiles = profileTools({
+    node,input,button,request,modal,copy,listingFields,multiplier:adapter.multiplier,directoryCard,
+    refresh:renderPanel,
+    restore(next) {
+      rooms=[next,...readRooms().filter(r=>r.id!==next.id && !r.managedByProfile)];
+      try {persistRooms();} catch { /* Login can restore the current account again. */ }
+      changeRoom(next);
+    },
+    signedOut() {
+      for (const r of rooms.filter(r=>r.managedByProfile)) forgetRoom(r.id);
+      if (!room) entryMode="create";
+      renderPanel();
+    },
+  });
   function publicAddress() { return applicationAddress(room.id); }
   function showDirectory(opener) {
     const {dialog, content} = modal("열린 대장장이", opener);
@@ -627,7 +885,7 @@ export function installBlacksmithInbox(adapter) {
   function editListing(opener) {
     const selected = room;
     const {dialog, content} = modal("목록 공개 설정", opener, true);
-    const fields = listingFields(info.listing);
+    const fields = listingFields(info.listing, adapter.multiplier,info.profileId ? "edit" : "local-edit",info.privateTerms);
     if (info.listingHidden) {
       content.append(node("p", "inbox-help", "관리자가 이 대장장이를 목록에서 숨겼습니다. 내용을 수정해도 관리자가 숨김을 해제하기 전까지는 공개되지 않습니다."));
     }
@@ -638,8 +896,9 @@ export function installBlacksmithInbox(adapter) {
       save.disabled = true; error.hidden = true;
       try {
         const values = fields.read(), listing = inboxListing(values);
-        await request(`/${selected.id}`, {room:selected, method:"PATCH", body:{listing}});
-        rememberListing(values);
+        const privateTerms = fields.readPrivate();
+        await request(`/${selected.id}`, {room:selected, method:"PATCH", body:privateTerms ? {privateTerms} : {listing}});
+        if (!info?.profileId) rememberListing(values);
         dialog.close();
         if (selected.id === room?.id) reloadView();
       } catch (e) {
@@ -720,6 +979,8 @@ export function installBlacksmithInbox(adapter) {
     }
     panel.querySelector(".inbox-header-expiry")?.remove();
     panel.querySelector(".inbox-open-directory")?.remove();
+    panel.querySelector(".smith-settings")?.remove();
+    if (room && info?.primary) heading.parentElement.append(button("고유 프로필",e=>profiles.settings(e.currentTarget,room),"inbox-button smith-settings"));
     if (room) {
       heading.parentElement.append(button("열린 대장장이", event => showDirectory(event.currentTarget), "inbox-button inbox-open-directory"));
     }
@@ -752,9 +1013,8 @@ export function installBlacksmithInbox(adapter) {
       }
       if (entryMode === "directory") {
         empty.classList.add("inbox-directory");
-        panelCleanup = renderDirectory(empty, setAvailableCount);
-      } else if (entryMode === "find") renderFindForm(empty);
-      else renderCreateForm(empty);
+        panelCleanup = renderDirectory(empty, setAvailableCount, openForm, renderFindForm);
+      } else void prepareCreateForm(empty);
       return;
     }
     if (rooms.length > 1) {
@@ -787,52 +1047,100 @@ export function installBlacksmithInbox(adapter) {
     if (panel?.open) return;
     panel = modal("대장장이 대기열", launch).dialog;
     panel.addEventListener("close", () => { panelCleanup?.(); panelCleanup = null; panel = null; list = null; controls = null; filters = null; status = null; schedulePoll(); }, { once: true });
-    const pending = connectByIp();
+    const pending = restoreManagedRoom();
     renderPanel(); void pending; void poll();
   }
   function renderFindForm(content) {
     const dialog = panel, form = node("form", "inbox-find-form");
-    const name = input("신청할 대장장이 이름", "대장장이 이름을 정확히 입력하세요"), bot = node("div", "inbox-bot");
+    const title = node("h3", "", "비공개 대장장이 찾기");
+    title.id = `${content.id}-lookup`;
+    form.setAttribute("aria-labelledby", title.id);
+    const name = input("신청할 대장장이 이름", "정확한 대장장이 이름"), bot = node("div", "inbox-bot");
     name.required = true; name.autocomplete = "off";
     const error = node("p", "inbox-status is-error"); error.hidden = true; error.setAttribute("role", "status");
-    let widget, disposed = false;
-    panelCleanup = () => { disposed = true; widget?.remove(); widget = null; };
     const submit = node("button", "inbox-button is-primary", "신청서 열기"); submit.type = "submit";
+    const controller = new AbortController();
+    const { signal } = controller;
+    let widget, pendingWidget;
+    function prepareLookup() {
+      pendingWidget ??= botWidget(bot, "inbox_lookup").then(value => {
+        if (signal.aborted) value?.remove();
+        else widget = value;
+      }).catch(e => {
+        pendingWidget = null;
+        if (!signal.aborted) { error.textContent = e.message; error.hidden = false; }
+      });
+      return pendingWidget;
+    }
+    name.addEventListener("focus", prepareLookup);
+    name.addEventListener("input", () => { error.hidden = true; void prepareLookup(); });
     form.addEventListener("submit", async event => {
-      event.preventDefault(); submit.disabled = true; error.hidden = true;
+      event.preventDefault();
+      if (submit.disabled || signal.aborted) return;
+      submit.disabled = true; error.hidden = true;
+      let token;
       try {
         const label = inboxLabel(name.value);
-        if (!widget?.token()) throw new Error("봇 확인을 완료해 주세요.");
-        const result = await request("/lookup", { method: "POST", body: { name: label, token: widget.token() } });
-        if (!disposed && dialog.open) {
-          location.assign(applicationAddress(result.room.id));
+        await prepareLookup();
+        if (signal.aborted || !dialog.open || !widget) return;
+        token = widget.token();
+        if (!token) throw new Error("봇 확인을 완료해 주세요.");
+        const result = await request("/lookup", { method: "POST", body: { name: label, token }, signal });
+        if (!signal.aborted && dialog.open) openForm(result.room.id);
+      } catch (e) {
+        if (!signal.aborted) { error.textContent = e.message; error.hidden = false; }
+      } finally {
+        if (!signal.aborted && dialog.open) {
+          submit.disabled = false;
+          if (token) widget.reset();
         }
-      } catch (e) { if (!disposed) { error.textContent = e.message; error.hidden = false; } }
-      finally { if (!disposed) { submit.disabled = false; widget?.reset(); } }
+      }
     });
-    form.append(name, bot, error, submit);
+    form.append(title, name, submit, bot, error);
     content.append(form);
-    void botWidget(bot, "inbox_lookup").then(value => { if (disposed) value?.remove(); else widget = value; }).catch(e => { if (!disposed) { error.textContent = e.message; error.hidden = false; } });
+    return () => { controller.abort(); widget?.remove(); };
   }
-  function renderCreateForm(content) {
+  async function prepareCreateForm(content) {
+    content.append(node("p","inbox-help","진행자 설정 확인 중…"));
+    let account;
+    try { account = await request("/discord/profile"); }
+    catch {
+      if (!content.isConnected) return;
+      content.replaceChildren(node("p","inbox-help","고유 대장장이 프로필을 확인하지 못했습니다."),
+        button("다시 시도",renderPanel),button("로그인 없이 계속",()=>{
+          content.replaceChildren();renderCreateForm(content,null);
+        }));
+      return;
+    }
+    if (!content.isConnected || room) return;
+    if (account.room) {profiles.restore(account.room);return;}
+    content.replaceChildren();
+    renderCreateForm(content,account);
+  }
+  function renderCreateForm(content,account) {
     if (rooms.length) return;
     const dialog = panel;
     const name = input("대장장이 이름", "예: OO장이"), bot = node("div", "inbox-bot"), error = node("p", "inbox-status is-error");
-    const fields = listingFields();
+    const nameLabel = node("label", "inbox-listing-label", "대장장이 이름");
+    nameLabel.append(name);
+    const profile = account?.profile;
+    name.value = profile?.name ?? "";
+    const fields = listingFields(profile?.listing ?? null, adapter.multiplier, profile ? "create" : "local");
+    if (account) content.append(profiles.banner(account,error));
     const clearError = () => { error.textContent = ""; };
     name.addEventListener("input", clearError);
     fields.root.addEventListener("input", clearError);
     error.setAttribute("role", "status"); let widget, disposed = false;
     panelCleanup = () => { disposed = true; widget?.remove(); widget = null; };
-    const submit = button("대장장이 예약 열기", async () => {
+    const submit = button("대장장이 열기", async () => {
       submit.disabled = true;
       try {
-        const label = inboxLabel(name.value), values = fields.read(), listing = inboxListing(values);
+        const label = inboxLabel(name.value), values = fields.read(), listing = inboxListing(values), privateTerms = fields.readPrivate();
         const create = async () => {
           if (!dialog.open || disposed) return;
           const existing = readRooms();
           if (existing.length) { rooms = existing; changeRoom(rooms[0]); return; }
-          await connectByIp();
+          await restoreManagedRoom();
           if (room || !dialog.open || disposed) return;
           if (!widget?.token()) throw new Error("봇 확인을 완료해 주세요.");
           // Do not create an inbox this browser cannot remember.
@@ -840,10 +1148,11 @@ export function installBlacksmithInbox(adapter) {
           try { localStorage.setItem(storageProbe, "0".repeat(512)); localStorage.removeItem(storageProbe); }
           catch { throw new Error("브라우저에 대장장이 정보를 저장할 수 없습니다. 사이트 저장 공간을 확인해 주세요."); }
           // A 200 recovers an existing room without applying the submitted listing.
-          const next = await request("", { method: "POST", body: { name: label, listing, token: widget.token() },
-            onCreated: () => rememberListing(values) });
+          const next = await request("", { method: "POST", body: { name: label, listing, ...(privateTerms && {privateTerms}), token: widget.token(), ...(profile && {profileId:profile.id}) },
+            onCreated: () => {if (!profile) rememberListing(values);} });
           const previous = rooms; rooms = [next, ...rooms];
           try { persistRooms(); } catch (e) {
+            if(next.managedByProfile){changeRoom(next);message(e.message,true);return;}
             try { await request(`/${next.id}`, { room: next, method: "DELETE" }); rooms = previous; }
             catch { changeRoom(next); message(e.message, true); return; }
             throw e;
@@ -856,21 +1165,55 @@ export function installBlacksmithInbox(adapter) {
       } catch (e) { error.textContent = e.message; }
       finally { submit.disabled = false; if (!disposed) widget?.reset(); }
     }, "inbox-button is-primary");
-    content.append(node("p", "inbox-help inbox-create-help", "대장장이 진행자만 생성하세요.\n12시간 동안 새 신청이 없으면 자동 종료됩니다."), name, fields.root, bot, error, submit);
+    content.append(node("p", "inbox-help inbox-create-help", "대장장이 진행자만 생성하세요.\n12시간 동안 새 신청이 없으면 자동 종료됩니다."), nameLabel, fields.root, bot, error, submit);
     void botWidget(bot, "inbox_create").then(value => { if (disposed) value?.remove(); else widget = value; }).catch(e => { if (!disposed) error.textContent = e.message; });
   }
   if (room) void poll();
 
   const applicantId = new URL(location.href).searchParams.get("inbox");
-  if (!applicantId && location.hash === "#open-inboxes") showDirectory(launch);
+  const publicProfile = new URL(location.href).searchParams.get("smith");
+  if (!applicantId && validId(publicProfile)) profiles.showPublic(publicProfile,launch,room ? null : openForm);
+  const loginResult = location.hash.match(/^#smith-login-(ok|error|expired|cancel)$/u)?.[1];
+  if (!applicantId && loginResult) {
+    window.history.replaceState(null,"",location.pathname+location.search);
+    entryMode="create";
+    void (async()=>{
+      await restoreManagedRoom();
+      showInbox();
+      if(loginResult==="ok" && room && !room.managedByProfile) {
+        const selected=room;
+        try {
+          const account=await request("/discord/profile");
+          if (account.room) profiles.restore(account.room);
+          else if(selected===room && !selected.managedByProfile) await profiles.settings(launch,selected);
+        } catch(e){message(e.message,true);}
+      } else if (loginResult!=="ok") {
+        const help = {error:"디스코드 로그인에 실패했습니다.",expired:"로그인 시간이 지났습니다. 다시 시도해 주세요.",cancel:"디스코드 로그인을 취소했습니다."};
+        const notice=node("div","inbox-application quote-alert");
+        notice.append(node("strong","",help[loginResult]),button("닫기",()=>notice.remove()));
+        head.after(notice);message(help[loginResult],true);
+      }
+    })();
+  }
   if (!/^[a-f0-9]{24}$/u.test(applicantId ?? "")) {
     if (!room) void refreshHeader();
   }
-  if (/^[a-f0-9]{24}$/u.test(applicantId ?? "")) {
+  if (validId(applicantId)) mountApplicant(applicantId);
+  function openForm(id, world) {
+    if (!validId(id)) return;
+    panel?.close();
+    window.history.pushState(null,"",applicationAddress(id));
+    window.addEventListener("popstate",()=>location.reload(),{once:true});
+    mountApplicant(id, world);
+    window.scrollTo(0,0);
+  }
+  function mountApplicant(applicantId, preferredWorld = "") {
+    clearTimeout(countTimer); syncSwitch();
     launch.hidden = true;
+    adapter.setEquipmentRestriction(); // Wait for this room's rules before accepting picks.
     const banner = node("section", "inbox-application");
     const label = node("strong", "", "대장장이 정보를 확인하고 있습니다…");
-    const help = node("p", "inbox-help", "장비와 목표를 설정 한 후 신청 버튼을 누르세요.");
+    const help = node("p", "inbox-help", "장비와 목표를 설정한 후 신청 버튼을 누르세요.");
     const feedback = node("p", "inbox-application__status inbox-status is-error"); feedback.hidden = true; feedback.setAttribute("role", "status");
     let applicantToken, targetRoom = null, mine = null, completed = null, completionTimer, ipRestricted = false, ipRestriction = null, banned = false, blocked = false, editing = null, refreshing = null, applicationTimer, busy = false, unavailable = false;
     help.setAttribute("role", "status"); help.setAttribute("aria-live", "polite");
@@ -880,10 +1223,20 @@ export function installBlacksmithInbox(adapter) {
     const view = button("신청 장비 보기", async () => {
       if (!await refreshApplication() || !mine) return;
       const { content } = modal(`${mine.nickname} · 신청 장비`, view, true);
-      content.append(node("pre", "inbox-equipment", formatEquipmentText(inboxItems(mine.items))));
+      content.append(quoteSummary(mine),node("pre", "inbox-equipment", formatEquipmentText(inboxItems(mine.items))));
     }); view.hidden = true;
     const actions = node("div", "inbox-application__actions"); actions.append(view, submit, cancel, withdraw);
-    banner.append(label, help, actions, feedback);
+    const restrictions = node("p","inbox-application__status inbox-help");
+    restrictions.hidden=true;
+    const description = node("div", "inbox-application__copy");
+    const conflict = node("p", "inbox-application__status inbox-status is-error");
+    conflict.hidden = true;
+    conflict.setAttribute("role", "status");
+    const contact = node("div","inbox-application__contact");
+    contact.hidden = true;
+    let previousContact;
+    description.append(label, help, contact, restrictions, conflict, feedback);
+    banner.append(description, actions);
     document.querySelector("[data-startup-application]")?.remove();
     head.after(banner);
     if (import.meta.env.VITE_INBOX_API_BASE) {
@@ -894,21 +1247,52 @@ export function installBlacksmithInbox(adapter) {
       else (document.querySelector(".site-footer") ?? banner.parentElement).append(credit);
     }
     const showError = (error) => { feedback.textContent = error?.message ?? ""; feedback.hidden = !error; };
+    let exclusionKey, checkItem = null, canSubmit = false;
+    // A restored calculator slot may contain an excluded item. Preserve the slot.
+    function syncSelection() {
+      const invalid = checkItem && (!mine || editing) && adapter.getItems().find(item => checkItem(item.presetId, item.displayName));
+      const notice = invalid ? checkItem(invalid.presetId, invalid.displayName) + " 목록에서 제외해 주세요." : "";
+      if (conflict.textContent !== notice) conflict.textContent = notice;
+      conflict.hidden = !invalid;
+      submit.disabled = !canSubmit || Boolean(invalid);
+    }
+    adapter.onCalculationChange(syncSelection);
     function renderApplication() {
       clearTimeout(completionTimer);
       const completionRemaining = !mine && Number.isFinite(completed?.completedAt) ? (completed.localExpiresAt ?? completed.completedAt + 300000) - Date.now() : 0;
       if (completionRemaining > 0) completionTimer = setTimeout(() => { completed = null; renderApplication(); }, completionRemaining);
       const remainingEdits = Math.max(0, INBOX_EDIT_LIMIT - (mine?.version ?? 0));
       help.hidden = unavailable || (targetRoom?.accepting === false && !mine && completionRemaining <= 0); actions.hidden = unavailable;
+      const terms = mine ? JSON.parse(mine.quote ?? "null") : targetRoom?.terms;
+      const key = JSON.stringify(terms?.excluded ?? []);
+      if (key !== exclusionKey) {
+        exclusionKey = key;
+        checkItem = createServiceItemCheck(terms?.excluded);
+        adapter.setEquipmentRestriction(checkItem);
+      }
+      const nextContact = targetRoom?.contact;
+      if (previousContact?.discord !== nextContact?.discord || previousContact?.promotion !== nextContact?.promotion) {
+        previousContact = nextContact;
+        contact.replaceChildren();
+        if (nextContact?.discord) contact.append(inviteLink(nextContact.discord, "디스코드 초대 링크 ↗"));
+        if (nextContact?.promotion) contact.append(node("span","inbox-promotion",nextContact.promotion));
+        contact.hidden = !contact.childElementCount;
+      }
+      const rules = serviceText(terms);
+      restrictions.textContent = rules;
+      restrictions.hidden = !rules;
       if (targetRoom) label.textContent = targetRoom.accepting ? `${targetRoom.name} 신청서` : "지금은 접수를 받지 않는 상태입니다.";
       submit.textContent = editing ? "수정 저장" : mine?.status === "waiting" ? "신청 수정" : mine ? "진행중" : blocked ? "접수됨" : "신청";
-      submit.disabled = busy || banned || ipRestricted || !targetRoom?.accepting || (mine ? mine.status !== "waiting" || remainingEdits === 0 : blocked) || Boolean(editing && (!mine || editing.id !== mine.id || editing.version !== mine.version));
+      canSubmit = !busy && !banned && !ipRestricted && targetRoom?.accepting &&
+        (mine ? mine.status === "waiting" && remainingEdits > 0 : !blocked) &&
+        (!editing || (mine && editing.id === mine.id && editing.version === mine.version));
+      syncSelection();
       withdraw.hidden = mine?.status !== "waiting"; withdraw.disabled = busy;
       view.hidden = !mine; view.disabled = busy;
       cancel.hidden = !editing; cancel.disabled = busy;
       help.textContent = ipRestricted ? ipRestriction === "foreign" ? "해외 IP에서는 대장장이를 신청할 수 없습니다. 한국 IP로 접속해 주세요." : "신청 불가능한 IP입니다. iCloud 비공개 릴레이를 끈 후 다시 접속해 주세요." : banned ? "이번 대장장이에서는 신청이 차단되었습니다." : mine?.status === "waiting" && remainingEdits === 0 ? "수정 기회 5회를 모두 사용했습니다. 대기중인 신청은 철회할 수 있습니다."
         : editing ? `장비와 목표를 수정한 후 수정 저장 버튼을 누르세요. · 수정 ${remainingEdits}회 남음` : mine?.status === "waiting" ? `대기중인 신청이 있습니다. 신청 수정 또는 철회를 선택하세요. · 수정 ${remainingEdits}회 남음`
-        : mine ? "신청이 진행중입니다." : completionRemaining > 0 ? "신청한 장비의 대장장이가 완료되었습니다." : blocked ? "이미 접수한 신청이 있습니다." : "장비와 목표를 설정 한 후 신청 버튼을 누르세요.";
+        : mine ? "신청이 진행중입니다." : completionRemaining > 0 ? "신청한 장비의 대장장이가 완료되었습니다." : blocked ? "이미 접수한 신청이 있습니다." : "장비와 목표를 설정한 후 신청 버튼을 누르세요.";
     }
     function stopEditing() { if (editing) adapter.leaveRequest(); editing = null; renderApplication(); }
     async function refreshApplication() {
@@ -920,9 +1304,11 @@ export function installBlacksmithInbox(adapter) {
           const data = await request(`/${applicantId}/my-request`, { applicantToken });
           targetRoom = data.room; mine = data.application; completed = data.completed ?? null; blocked = data.blocked; banned = data.banned === true; ipRestricted = data.ipRestricted === true; ipRestriction = data.ipRestriction ?? null;
           if(completed && Number.isFinite(completed.remainingMs))completed.localExpiresAt=Date.now()+Math.max(0,Math.min(300000,completed.remainingMs));
+          if(mine || completed) rememberApplication(applicantId,true);
+          else if(recentIds().includes(applicantId)) rememberApplication(applicantId,false);
           renderApplication(); return true;
         } catch (error) {
-          showError(error); submit.disabled = true;
+          showError(error); canSubmit = false; submit.disabled = true;
           if (error.status === 404 || error.status === 410) {
             unavailable = true; targetRoom = null; mine = null; label.textContent = "이미 종료된 대장장이입니다.";
             stopEditing(); showError(null);
@@ -943,7 +1329,7 @@ export function installBlacksmithInbox(adapter) {
         if (mine?.status !== "waiting") return;
         editing = { id: mine.id, version: mine.version, nickname: mine.nickname };
         enableCalculatorStoragePersistence();
-        adapter.openRequest(`applicant:${applicantId}:${mine.id}`, inboxItems(mine.items), null, () => {});
+        adapter.openRequest(`applicant:${applicantId}:${mine.id}`, inboxItems(mine.items), null, () => {}, quoteConditions(JSON.parse(mine.conditions ?? "null")),false);
         renderApplication(); return;
       }
       if (!editing && (mine || blocked)) return;
@@ -969,29 +1355,91 @@ export function installBlacksmithInbox(adapter) {
       let items;
       try { items = inboxItems(adapter.getItems()); } catch (error) { showError(error); return; }
       const edit = editing ? { ...editing } : null;
+      const conditions = quoteConditions(adapter.conditions());
+      const termsVersion = targetRoom.termsVersion;
+      const terms = edit ? JSON.parse(mine.quote ?? "null") : targetRoom.terms;
+      try { checkServiceItems(terms,items); }
+      catch (e) { showError(e); return; }
       const { dialog, content } = modal(edit ? "신청 수정" : "장비 신청", submit, true);
       const nickname = input("신청자 닉네임", "닉네임", 20); nickname.value = edit?.nickname ?? adapter.getCharacterName();
+      const choices = applicationWorlds(terms);
+      const requiresWorld = !edit && choices.length > 0;
+      let selectedWorld = choices.length === 1 ? choices[0] : "";
+      if (edit) selectedWorld = terms?.world ?? selectedWorld;
+      else if (choices.includes(preferredWorld)) selectedWorld = preferredWorld;
+      const world = button("", () => {
+        const picker = modal("월드 선택", world, true);
+        const grid = worldGrid(choices, choice => {
+          selectedWorld = preferredWorld = choice;
+          error.textContent = "";
+          updateRate();
+          picker.dialog.close();
+        });
+        for (const option of grid.children) option.setAttribute("aria-pressed", String(option.dataset.world === selectedWorld));
+        picker.content.append(grid);
+        (grid.querySelector('[aria-pressed="true"]') ?? grid.firstElementChild)?.focus();
+      }, "inbox-button inbox-world-trigger");
+      world.setAttribute("aria-haspopup","dialog");
+      world.disabled = !requiresWorld;
+      const identity = node("div","inbox-applicant-identity");
+      identity.append(world,nickname);
       const preview = node("pre", "inbox-equipment", formatEquipmentText(items));
       const bot = node("div", "inbox-bot"), error = node("p", "inbox-status"); error.setAttribute("role", "status");
       let widget; const id = edit?.id ?? crypto.randomUUID();
       const send = button(edit ? "수정 저장" : "신청 보내기", async () => {
         try {
+          if (requiresWorld && !selectedWorld) { world.focus(); throw new Error("신청할 월드를 선택해 주세요."); }
           const name = inboxLabel(nickname.value, 20);
           if (!widget?.token()) throw new Error("봇 확인을 완료해 주세요.");
           send.disabled = true;
           await request(`/${applicantId}/${edit ? "my-request" : "requests"}`, { method: edit ? "PATCH" : "POST", applicantToken,
-            body: { id, nickname: name, items, ...(edit ? { version: edit.version } : {}), token: widget.token() } });
+            body: { id, nickname: name, items, conditions, ...(edit ? { version: edit.version } : {termsVersion}), ...(!edit && selectedWorld && {world:selectedWorld}), token: widget.token() } });
+          rememberApplication(applicantId,true);
           if (edit) stopEditing();
           await refreshApplication();
           content.replaceChildren(node("strong", "", edit ? "신청이 수정되었습니다." : "신청이 접수되었습니다."), button("닫기", () => dialog.close()));
           widget?.remove(); widget = null;
         } catch (e) {
           error.textContent = e.message;
+          if (e.status===409 && e.message.includes("공개 조건")) send.hidden=true;
           if ([404, 409, 410].includes(e.status)) void refreshApplication();
         }
         finally { send.disabled = false; widget?.reset(); }
       }, "inbox-button is-primary");
-      content.append(node("strong", "", targetRoom.name), nickname, preview);
+      const estimates=node("div","quote-sheet");
+      const row=(label,value)=>{
+        const line=node("div","quote-facts");
+        line.append(node("span","",label),node("strong","",value));
+        return line;
+      };
+      const details = node("div","quote-rates");
+      const price = row("예상 가격","");
+      price.classList.add("quote-price");
+      price.setAttribute("aria-live","polite");
+      estimates.append(node("strong","","신청 견적서"), node("p","inbox-help",conditionText(conditions)), details,
+        node("p","inbox-help","진행자의 아이템 시세 측정에 따라 값이 다를 수 있습니다. 예상 가격을 확인해주세요."));
+      function updateRate() {
+        world.textContent = selectedWorld || (choices.length ? "월드 선택" : "월드 미지정");
+        world.setAttribute("aria-label","신청 월드 · " + world.textContent);
+        const groups = rateGroups(terms);
+        const plans = requiresWorld && !selectedWorld ? groups : [
+          edit ? planForQuote(terms) : selectedWorld ? groups.find(g=>g.worlds.includes(selectedWorld)) : groups[0]
+        ];
+        details.replaceChildren();
+        for (const plan of plans) {
+          const title = selectedWorld || (requiresWorld ? groupLabel(groups,plan) : edit ? "접수 당시" : "대장장이 배율");
+          details.append(row(title,rateText(plan?.rate)));
+          if (plan?.bands?.length) details.append(node("p","inbox-help",bandText(plan)));
+        }
+        if (!plans.length || plans.some(plan=>plan?.rate == null)) { price.remove(); return; }
+        const amounts = plans.map(plan=>adapter.quote(plan));
+        const costs = amounts.every(Number.isFinite) ? [...new Set([Math.min(...amounts),Math.max(...amounts)])] : [null];
+        price.lastChild.textContent = costs.every(Number.isFinite)
+          ? costs.map(value => expectedCostFormat.format(value/MESO_PER_EOK)+"억").join(" ~ ") : "계산 불가";
+        estimates.append(price);
+      }
+      updateRate();
+      content.append(node("strong", "", targetRoom.name), identity, preview, estimates);
       content.append(bot, error, send);
       dialog.addEventListener("close", () => widget?.remove(), { once: true });
       void botWidget(bot, "inbox_submit").then(value => { widget = value; }).catch(e => { error.textContent = e.message; });

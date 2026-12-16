@@ -31,7 +31,7 @@ export function renderStarforceStartupShell(html, { textTransfer, inbox }) {
   const launch = header.querySelector(".inbox-launch"); if (launch) launch.hidden = true;
   const banner = document.createElement("section");
   banner.className = "inbox-application"; banner.dataset.startupApplication = "";
-  banner.innerHTML = '<strong>대장장이 정보를 확인하고 있습니다…</strong><p class="inbox-help">장비와 목표를 설정 한 후 신청 버튼을 누르세요.</p><div class="inbox-application__actions"><button class="inbox-button is-primary" type="button" disabled>신청</button></div>';
+  banner.innerHTML = '<div class="inbox-application__copy"><strong>대장장이 정보를 확인하고 있습니다…</strong><p class="inbox-help">장비와 목표를 설정한 후 신청 버튼을 누르세요.</p></div><div class="inbox-application__actions"><button class="inbox-button is-primary" type="button" disabled>신청</button></div>';
   header.after(banner);
 })();
 </script>`);

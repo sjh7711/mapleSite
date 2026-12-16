@@ -76,6 +76,14 @@ before(async()=>{
   await db.batch(reports.match(/(?:ALTER TABLE|CREATE TABLE|CREATE INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const historyListing=await readFile(new URL('../migrations/blacksmith-inbox/0015_history_listing.sql',import.meta.url),'utf8');
   await db.batch(historyListing.match(/CREATE TRIGGER[\s\S]*?END;|ALTER TABLE[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const quote=await readFile(new URL('../migrations/blacksmith-inbox/0017_quote.sql',import.meta.url),'utf8');
+  await db.batch(quote.match(/CREATE TRIGGER[\s\S]*?END;|(?:ALTER TABLE|CREATE TABLE|CREATE VIEW|DROP VIEW|DROP TRIGGER)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const profiles=await readFile(new URL('../migrations/blacksmith-inbox/0018_discord_profiles.sql',import.meta.url),'utf8');
+  await db.batch(profiles.match(/CREATE TRIGGER[\s\S]*?END;|(?:ALTER TABLE|CREATE TABLE|CREATE (?:UNIQUE )?INDEX)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const retired=await readFile(new URL('../migrations/blacksmith-inbox/0019_retire_pairing_and_openings.sql',import.meta.url),'utf8');
+  await db.batch(retired.match(/(?:DROP TRIGGER|DROP TABLE|ALTER TABLE)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
+  const contact=await readFile(new URL('../migrations/blacksmith-inbox/0021_private_contact.sql',import.meta.url),'utf8');
+  await db.prepare(contact.slice(contact.indexOf("ALTER TABLE"))).run();
 });
 after(async()=>{await mf?.dispose();});
 beforeEach(async()=>{

@@ -3,7 +3,7 @@ import { AdminError, adminJson } from "./starforce-admin";
 const PAGE_SIZE = 20;
 const columns = `id,name,created_at AS createdAt,expires_at AS expiresAt,
   ended_at AS endedAt,retain_until AS retainUntil,end_reason AS endReason,
-  discord_invite AS discord,promotion,listing_hidden AS listingHidden,
+  discord_invite AS discord,promotion,terms,listing_hidden AS listingHidden,
   last_submitted_at AS lastSubmittedAt,last_completed_at AS lastCompletedAt,
   waiting,working,done,request_count AS requestCount,item_count AS itemCount`;
 type HistoryRoom = { id:string; name:string; requestCount:number; retainUntil:number; listingHidden:number|null };
