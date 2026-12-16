@@ -333,7 +333,7 @@ function renderDirectory(content, onCount, getItems, openForm, renderLookup) {
   const reload=button("새로고침",load);
   const mine=button("내 신청",event=>showApplications(event.currentTarget));
   const filter=node("div","quote-tools");
-  const worldFilters = new Map([["", "전체 대장장이"]]);
+  const worldFilters = new Map([["", "모든 대장장이"]]);
   const world = button("", () => {
     openWorldPicker(world, WORLDS, world.value, value => {
       setWorld(value);
@@ -963,12 +963,6 @@ export function installBlacksmithInbox(adapter) {
     },
   });
   function publicAddress() { return applicationAddress(room.id); }
-  function showDirectory(opener) {
-    const {dialog, content} = modal("열린 대장장이", opener);
-    dialog.classList.add("inbox-dialog--directory");
-    const dispose = renderDirectory(content, setAvailableCount, adapter.getItems);
-    dialog.addEventListener("close", dispose, {once:true});
-  }
   function editListing(opener) {
     const selected = room;
     const {dialog, content} = modal("목록 공개 설정", opener, true);
@@ -1071,12 +1065,8 @@ export function installBlacksmithInbox(adapter) {
       heading.append(tabs);
     }
     panel.querySelector(".inbox-header-expiry")?.remove();
-    panel.querySelector(".inbox-open-directory")?.remove();
     panel.querySelector(".smith-settings")?.remove();
     if (room && info?.primary) heading.parentElement.append(button("고유 프로필",e=>profiles.settings(e.currentTarget,room),"inbox-button smith-settings"));
-    if (room) {
-      heading.parentElement.append(button("열린 대장장이", event => showDirectory(event.currentTarget), "inbox-button inbox-open-directory"));
-    }
     if (room && Number.isFinite(info?.expiresAt)) {
       const expiry = node("span", "inbox-header-expiry");
       const time = node("time", "", new Date(info.expiresAt).toLocaleString("ko-KR", {
