@@ -11,6 +11,9 @@ get('a[href="/admin/blacksmith-inboxes/"]').hidden = import.meta.env.VITE_STARFO
 
 const period = get("#period"), world = get("#world"), level = get("#level"), search = get("input");
 const fmt = n => n.toLocaleString("ko-KR");
+const compactPrice = new Intl.NumberFormat("ko-KR", {
+  notation: "compact", useGrouping: "always", minimumFractionDigits: 2, maximumFractionDigits: 2,
+});
 const clock = n => new Date(n + 32400000).toISOString().slice(5,16).replace("T"," ");
 const node = (tag,text) => {
   const el = document.createElement(tag);
@@ -41,7 +44,8 @@ function draw() {
     const tr = node("tr");
     const label = node("td");
     label.append(node("b",row.name),node("small",(row.tool === "craft" ? "제작" : "스타포스") + " · " + row.kind));
-    const price = node("td",fmt(row.price));
+    const price = node("td", row.price < 10_000 ? fmt(row.price) : compactPrice.format(row.price));
+    price.title = fmt(row.price) + " 메소";
     if (row.shift || row.wide) price.append(node("small",row.shift ? "급변 감지" : "편차 큼"));
     const count = node("td",fmt(row.count));
     const bar = node("progress");
