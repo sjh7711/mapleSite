@@ -1,6 +1,6 @@
 import { buildTerms } from "./blacksmith-terms-ui.js";
 import { planForQuote } from "./blacksmith-pricing.js";
-import { profileAddress, profileTools } from "./blacksmith-profile.js";
+import { loginErrors, profileAddress, profileTools } from "./blacksmith-profile.js";
 import { switchButton, setSwitchState } from './ui.js';
 import { WORLDS, groupLabel, rateGroups, applicationWorlds, worldRate, serviceText, bandText, createServiceItemCheck, checkServiceItems, inboxDetails, quoteConditions, conditionText, rateText, termsText, inboxItems, inboxLabel, inboxListing, INBOX_PROMOTION_LIMIT, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
 import { canApply, directoryRoomsForView, inboxRequestsForView } from "./blacksmith-inbox-list.js";
@@ -1188,13 +1188,33 @@ export function installBlacksmithInbox(adapter) {
     const name = input("대장장이 이름", "예: OO장이"), bot = node("div", "inbox-bot"), error = node("p", "inbox-status is-error");
     const nameLabel = node("label", "inbox-listing-label", "대장장이 이름");
     nameLabel.append(name);
-    const profile = account?.profile;
+    let profile = account?.profile;
     name.value = profile?.name ?? "";
-    const fields = listingFields(profile?.listing ?? null, adapter.multiplier, profile ? "create" : "local");
-    if (account) content.append(profiles.banner(account,error));
+    let fields = listingFields(profile?.listing ?? null, adapter.multiplier, profile ? "create" : "local");
     const clearError = () => { error.textContent = ""; };
     name.addEventListener("input", clearError);
+    let listingEdited = false;
+    fields.root.addEventListener("input", () => { listingEdited = true; });
+    fields.root.addEventListener("click", event => {
+      if (event.target.closest("button")) listingEdited = true;
+    });
     fields.root.addEventListener("input", clearError);
+    if (account) {
+      const banner = profiles.banner(account, error, data => {
+        if (data.room) { profiles.restore(data.room); return; }
+        profile = data.profile;
+        if (!name.value) name.value = profile.name ?? "";
+        if (!listingEdited) {
+          const previous = fields.root;
+          fields = listingFields(profile.listing, adapter.multiplier, "create");
+          fields.root.addEventListener("input", clearError);
+          previous.replaceWith(fields.root);
+        }
+        clearError();
+        banner.replaceWith(profiles.banner(data, error));
+      });
+      content.append(banner);
+    }
     error.setAttribute("role", "status"); let disposed = false;
     const submit = button("대장장이 열기", async () => {
       if (!verification.begin()) return;
@@ -1258,7 +1278,7 @@ export function installBlacksmithInbox(adapter) {
           else if(selected===room && !selected.managedByProfile) await profiles.settings(launch,selected);
         } catch(e){message(e.message,true);}
       } else if (loginResult!=="ok") {
-        const help = {error:"디스코드 로그인에 실패했습니다.",expired:"로그인 시간이 지났습니다. 다시 시도해 주세요.",cancel:"디스코드 로그인을 취소했습니다."};
+        const help = loginErrors;
         const notice=node("div","inbox-application quote-alert");
         notice.append(node("strong","",help[loginResult]),button("닫기",()=>notice.remove()));
         head.after(notice);message(help[loginResult],true);
