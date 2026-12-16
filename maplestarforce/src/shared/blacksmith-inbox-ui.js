@@ -3,7 +3,7 @@ import { planForQuote } from "./blacksmith-pricing.js";
 import { profileAddress, profileTools } from "./blacksmith-profile.js";
 import { switchButton, setSwitchState } from './ui.js';
 import { WORLDS, groupLabel, rateGroups, applicationWorlds, worldRate, serviceText, bandText, createServiceItemCheck, checkServiceItems, inboxDetails, quoteConditions, conditionText, rateText, termsText, inboxItems, inboxLabel, inboxListing, INBOX_PROMOTION_LIMIT, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
-import { inboxRequestsForView } from "./blacksmith-inbox-list.js";
+import { canApply, directoryRoomsForView, inboxRequestsForView } from "./blacksmith-inbox-list.js";
 import { listingPrefill, rememberListing } from "./blacksmith-inbox-prefill.js";
 import { countSnapshot, nextCountDelay } from "./blacksmith-inbox-badge.js";
 import { verificationButton } from "./blacksmith-verification.js";
@@ -109,14 +109,28 @@ function selectBox(label, options) {
   for (const [value,text] of options) select.append(new Option(text,value));
   return select;
 }
-function worldGrid(choices, choose) {
+function worldGrid(choices, choose, labels) {
   const grid = node("div","quote-world-grid");
   for (const world of choices) {
-    const option = button(world, () => choose(world));
+    const option = button(labels?.get(world) ?? world, () => choose(world));
     option.dataset.world = world;
     grid.append(option);
   }
   return grid;
+}
+function openWorldPicker(opener, choices, selected, onSelect, filters) {
+  const { dialog, content } = modal(filters ? "월드 필터" : "월드 선택", opener, true);
+  const choose = value => {
+    onSelect(value);
+    dialog.close();
+  };
+  // Keep directory filters separate from the real worlds offered to applicants.
+  if (filters) content.append(worldGrid(filters.keys(), choose, filters));
+  content.append(worldGrid(choices, choose));
+  for (const option of content.querySelectorAll("[data-world]")) {
+    option.setAttribute("aria-pressed", String(option.dataset.world === selected));
+  }
+  (content.querySelector('[aria-pressed="true"]') ?? content.querySelector("[data-world]"))?.focus();
 }
 function listingFields(current, multiplier, mode = "local", privateTerms = null) {
   const profile = mode === "profile";
@@ -199,7 +213,6 @@ function reportPromotion(item, opener) {
   reason.focus();
 }
 
-const canApply = item => item.accepting && !item.full;
 function inviteLink(discord, label = discord) {
   const link = node("a", "inbox-invite", label);
   link.href = inboxListing({discord}).discord;
@@ -305,14 +318,39 @@ async function showApplications(opener) {
 }
 
 const timeLabel=ms=>new Date(ms).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Seoul"});
-function renderDirectory(content, onCount, openForm, renderLookup) {
+function renderDirectory(content, onCount, getItems, openForm, renderLookup) {
   const bar=node("div","inbox-directory-bar");
   const summary=node("span","inbox-help","불러오는 중…");
   summary.setAttribute("role","status");
   const reload=button("새로고침",load);
   const mine=button("내 신청",event=>showApplications(event.currentTarget));
   const filter=node("div","quote-tools");
-  const world=selectBox("월드 필터",[["","모든 월드"],...WORLDS.map(w=>[w,w]),["?","월드 미지정"]]);
+  const worldFilters = new Map([["", "모든 월드"], ["?", "월드 미지정"]]);
+  const world = button("", () => {
+    openWorldPicker(world, WORLDS, world.value, value => {
+      setWorld(value);
+      changeFilter();
+    }, worldFilters);
+  }, "inbox-button inbox-world-trigger");
+  world.setAttribute("aria-haspopup", "dialog");
+  function setWorld(value) {
+    world.value = value;
+    world.textContent = worldFilters.get(value) ?? value;
+    world.setAttribute("aria-label", "월드 필터 · " + world.textContent);
+  }
+  setWorld("");
+  // The active slot is fixed while the directory dialog is open.
+  let slotItems, equipmentHint = "현재 슬롯의 장비를 모두 목표 성수까지 맡길 수 있는 대장장이만 표시합니다.";
+  try { slotItems = inboxItems(getItems?.()); }
+  catch (error) { equipmentHint = error.message; }
+  let equipmentOnly = false;
+  const equipment = switchButton("현재 장비 신청 가능", false, () => {
+    equipmentOnly = !equipmentOnly;
+    setSwitchState(equipment, equipmentOnly);
+    changeFilter();
+  }, { disabled: !slotItems });
+  equipment.title = equipmentHint;
+  equipment.setAttribute("aria-description", equipmentHint);
   const order=selectBox("정렬",[["default","기본순"],["low","배율 낮은순"],["high","배율 높은순"]]);
   const dialog = content.closest("dialog");
   const results = node("div", "inbox-directory-results");
@@ -331,7 +369,7 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
   results.hidden = true;
   const guide=node("a","inbox-help","예약 이용 방법");
   guide.href="./guide/starforce/#blacksmith";guide.target="_blank";guide.rel="noopener";
-  bar.append(summary,mine,reload);filter.append(world,order);
+  bar.append(summary,mine,reload);filter.append(world,equipment,order);
   dialog.querySelector(".inbox-head .inbox-close").before(bar);
   // Keep the name and verification widget mounted across refreshes and filter changes.
   const disposeLookup = renderLookup?.(content);
@@ -342,14 +380,24 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
     cards.replaceChildren();
     unavailableCards.replaceChildren();
     unavailable.hidden = true;
+    const matches = directoryRoomsForView(rooms, world.value, equipmentOnly ? slotItems : null);
+    const available = matches.filter(canApply).length;
+    const full = matches.filter(item => item.full).length;
+    const paused = matches.length - available - full;
+    summary.textContent = `신청 가능 ${available}명`;
+    const extra = [full && `마감 ${full}명`, paused && `일시정지 ${paused}명`].filter(Boolean);
+    if (extra.length) {
+      const counts = node("span", "inbox-directory-extra");
+      counts.append(...extra.map(text => node("span", "", text)));
+      summary.append(counts);
+    }
     if (!rooms.length) {
       cards.append(node("p", "inbox-directory-empty", "현재 공개된 대장장이가 없습니다."));
       return;
     }
-    const matches=rooms.filter(item=>!world.value || rateGroups(item).some(group =>
-      world.value==="?" ? !group.worlds.length : group.worlds.includes(world.value)));
+    const selectedWorld = worldFilters.has(world.value) ? "" : world.value;
     const sortRate = item => {
-      if (world.value) return worldRate(item,world.value);
+      if (selectedWorld) return worldRate(item,selectedWorld);
       const rates = rateGroups(item).map(group=>group.rate).filter(rate=>rate!=null);
       return !rates.length ? null : order.value === "low" ? Math.min(...rates) : Math.max(...rates);
     };
@@ -359,20 +407,19 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
         (left-right)*(order.value==="low"?1:-1);
     });
     if (!matches.length) {
-      cards.append(node("p", "inbox-help", "선택한 월드의 대장장이가 없습니다."), button("필터 초기화", () => {
-        world.value = ""; order.value = "default"; draw();
+      const reason = equipmentOnly ? "현재 장비를 모두 맡길 수 있는 대장장이가 없습니다."
+        : world.value === "?" ? "월드 미지정 대장장이가 없습니다." : "선택한 월드의 대장장이가 없습니다.";
+      cards.append(node("p", "inbox-help", reason), button("필터 초기화", () => {
+        equipmentOnly = false;
+        setSwitchState(equipment, false);
+        setWorld(""); order.value = "default"; changeFilter();
       }));
       return;
     }
-    let full = 0, paused = 0;
     for (const item of matches) {
-      const card = directoryCard(item, openForm, { filterWorld: world.value, showProfileLink: true });
+      const card = directoryCard(item, openForm, { filterWorld: selectedWorld, showProfileLink: true });
       if (canApply(item)) cards.append(card);
-      else {
-        if (item.full) full++;
-        else paused++;
-        unavailableCards.append(card);
-      }
+      else unavailableCards.append(card);
     }
     if (full || paused) {
       unavailableTitle.textContent = [
@@ -388,10 +435,11 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
     const offset = results.getBoundingClientRect().top - dialog.getBoundingClientRect().top - dialog.clientTop;
     if (offset < 0) dialog.scrollTop += offset;
   }
-  world.onchange = order.onchange = () => {
+  function changeFilter() {
     scrollToResults();
     draw();
-  };
+  }
+  order.onchange = changeFilter;
   async function load() {
     if(pending||document.hidden)return;
     clearTimeout(timer);
@@ -400,18 +448,9 @@ function renderDirectory(content, onCount, openForm, renderLookup) {
       const data=await request("/directory",{signal:controller.signal});
       if(controller.signal.aborted)return;
       rooms=data.rooms;
-      const available=rooms.filter(canApply).length, full=rooms.filter(item=>item.full).length;
-      onCount({availableCount:available});
+      onCount({availableCount:rooms.filter(canApply).length});
       const snapshot=JSON.stringify(data);
       if(last!==snapshot){
-        const paused = rooms.length - available - full;
-        summary.textContent = `신청 가능 ${available}명`;
-        const extra = [full && `마감 ${full}명`, paused && `일시정지 ${paused}명`].filter(Boolean);
-        if (extra.length) {
-          const counts = node("span", "inbox-directory-extra");
-          counts.append(...extra.map(text => node("span", "", text)));
-          summary.append(counts);
-        }
         draw();last=snapshot;
       }
       reload.textContent="새로고침";
@@ -919,7 +958,7 @@ export function installBlacksmithInbox(adapter) {
   function showDirectory(opener) {
     const {dialog, content} = modal("열린 대장장이", opener);
     dialog.classList.add("inbox-dialog--directory");
-    const dispose = renderDirectory(content, setAvailableCount);
+    const dispose = renderDirectory(content, setAvailableCount, adapter.getItems);
     dialog.addEventListener("close", dispose, {once:true});
   }
   function editListing(opener) {
@@ -1054,7 +1093,7 @@ export function installBlacksmithInbox(adapter) {
       }
       if (entryMode === "directory") {
         empty.classList.add("inbox-directory");
-        panelCleanup = renderDirectory(empty, setAvailableCount, openForm, renderFindForm);
+        panelCleanup = renderDirectory(empty, setAvailableCount, adapter.getItems, openForm, renderFindForm);
       } else void prepareCreateForm(empty);
       return;
     }
@@ -1399,16 +1438,11 @@ export function installBlacksmithInbox(adapter) {
       if (edit) selectedWorld = terms?.world ?? selectedWorld;
       else if (choices.includes(preferredWorld)) selectedWorld = preferredWorld;
       const world = button("", () => {
-        const picker = modal("월드 선택", world, true);
-        const grid = worldGrid(choices, choice => {
+        openWorldPicker(world, choices, selectedWorld, choice => {
           selectedWorld = preferredWorld = choice;
           error.textContent = "";
           updateRate();
-          picker.dialog.close();
         });
-        for (const option of grid.children) option.setAttribute("aria-pressed", String(option.dataset.world === selectedWorld));
-        picker.content.append(grid);
-        (grid.querySelector('[aria-pressed="true"]') ?? grid.firstElementChild)?.focus();
       }, "inbox-button inbox-world-trigger");
       world.setAttribute("aria-haspopup","dialog");
       world.disabled = !requiresWorld;
