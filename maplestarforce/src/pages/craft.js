@@ -47,9 +47,9 @@ function number(key, label, unit, min, max, step = 1) {
 function check(key, label) {
   return `<label class="cf-check"><input type="checkbox" data-setting="${key}" ${settings[key] ? "checked" : ""}>${label}</label>`;
 }
-function price(key, label = names[key]) {
+function price(key, label = names[key], showNeed = false) {
   const value = prices[key];
-  return `<label class="cf-price" data-line="${key}"><span>${label}${Object.hasOwn(shop, key) ? badge("상점") : ""}</span>
+  return `<label class="cf-price" data-line="${key}"><span>${label}${Object.hasOwn(shop, key) ? badge("상점") : ""}${showNeed ? '<small id="cf-need"></small>' : ""}</span>
     <input data-price="${key}" aria-label="${label}" type="text" inputmode="numeric" autocomplete="off"
       value="${value == null ? "" : fmt(value)}" placeholder="시세 입력"></label>`;
 }
@@ -111,15 +111,18 @@ function form() {
             <button data-action="defaults" title="상점 가격만 입력된 최초 상태로 복원">기본값</button>
           </div></div>
           ${mid ? `<div class="cf-comparison">
-            <div class="cf-subhead"><strong>${names[mid]}</strong><span id="cf-need"></span></div>
-            <div class="cf-modes">${Object.entries(methods).map(([key, label]) =>
-              `<button data-mode="${key}" aria-pressed="${mode === key}">${label}<b></b><small></small></button>`).join("")}</div>
+            ${price(mid, names[mid], true)}
+            <div class="cf-modes" role="group" aria-label="${names[mid]} 조달 방식별 개당 비교">${Object.entries(methods).map(([key, label]) =>
+              `<button data-mode="${key}" aria-pressed="${mode === key}">
+                <span>${label}</span><b></b>
+                <small class="cf-mode-plan"></small><small class="cf-mode-cost"></small>
+              </button>`).join("")}</div>
             <div class="cf-alt-fields" id="cf-alt" hidden>
               ${number("altCount", "다른 캐릭터 수", "명", 1, MAX_ALTS)}
               <span id="cf-alt-total"></span>
             </div>
             <div class="cf-price-list">
-              ${[mid, ...raw].map(key => price(key)).join("")}
+              ${raw.map(key => price(key)).join("")}
               <div class="cf-powder">${check("recover", "보라 가루 판매 반영")}</div>
               <div id="cf-purple" ${settings.recover ? "" : "hidden"}>${price("purple")}</div>
             </div></div>` : ""}
@@ -244,9 +247,9 @@ function renderComparison(r) {
     : parts.some(line => line.total === null) || r.credit == null ? null :
       (parts.reduce((sum, line) => sum + line.total, 0) - r.credit) / r.need;
   button.querySelector("b").textContent = unit == null ? "시세 미입력" : money(unit, true);
-  button.querySelector("small").textContent = "총 " + fmt(r.plan.days.length) + "일" +
-    (products[id].duration ? " · 레시피 " + r.recipes + "장" : "") +
-    (r.cost == null ? "" : " · 총원가 " + mesoText(r.cost));
+  button.querySelector(".cf-mode-plan").textContent = "총 " + fmt(r.plan.days.length) + "일" +
+    (products[id].duration ? " · 레시피 " + r.recipes + "장" : "");
+  button.querySelector(".cf-mode-cost").textContent = r.cost == null ? "" : "총원가 " + mesoText(r.cost);
 }
 let latest;
 function update() {
@@ -273,7 +276,7 @@ function update() {
     const r = results.find(result => result.mode === mode);
     latest = r;
     if (p.intermediate) {
-      find("#cf-need").textContent = fmt(r.need) + "개 필요 · 개당 비교";
+      find("#cf-need").textContent = fmt(r.need) + "개 필요";
       results.forEach(renderComparison);
     }
     for (const el of root.querySelectorAll("[data-line]")) {
