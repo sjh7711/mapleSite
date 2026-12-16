@@ -1056,7 +1056,8 @@ export function installBlacksmithInbox(adapter) {
   }
   function renderFindForm(content) {
     const dialog = panel, form = node("form", "inbox-find-form");
-    const title = node("h3", "", "비공개 대장장이 찾기");
+    const title = node("h3", "", "대장장이 이름 검색");
+    title.append(" ", node("small", "", "(비공개 대장장이 포함)"));
     title.id = `${content.id}-lookup`;
     form.setAttribute("aria-labelledby", title.id);
     const name = input("신청할 대장장이 이름", "정확한 대장장이 이름"), bot = node("div", "inbox-bot");
