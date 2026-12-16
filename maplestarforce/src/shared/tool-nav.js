@@ -40,12 +40,13 @@ export function rootPrefix(current) {
 export function renderStaticToolHeader(current) {
   const tool = TOOLS.find(({ id }) => id === current);
   if (!tool) throw new Error(`계산기 제목을 찾을 수 없습니다: ${current}`);
+  const title = `<span class="toolnav-toggle__label">스타포스 데브</span><span class="page__tool-name">${tool.name}</span>`;
   return `<div class="page__title-row">
           <div class="page__brand">
             <button class="toolnav-toggle" type="button" aria-label="메뉴 열기" title="메뉴" aria-controls="toolnav" aria-expanded="false" disabled>
               <span class="toolnav-toggle__icon" aria-hidden="true"><span></span><span></span><span></span></span>
             </button>
-            <h1><span class="toolnav-toggle__label">스타포스 데브</span><span class="page__tool-name">${tool.name}</span></h1>
+            <h1>${current === "starforce" ? `<a href="./">${title}</a>` : title}</h1>
           </div>${current === "starforce" ? "<!-- equipment-text-actions -->" : ""}
         </div>`;
 }
@@ -57,9 +58,7 @@ export function renderStaticToolNav(current) {
     const icon = itemIconPath
       ? `<img class="toolnav__icon toolnav__icon--item" src="${root}${itemIconPath}" alt="" draggable="false" aria-hidden="true">`
       : `<svg class="toolnav__icon toolnav__icon--${tool.id}" viewBox="0 0 24 24" aria-hidden="true">${TOOL_VECTOR_ICONS[tool.id]}</svg>`;
-    const destination = tool.id === current
-      ? 'aria-current="page"'
-      : `href="${root}${tool.href}"`;
-    return `<a class="toolnav__item" ${destination} title="${tool.name}">${icon}<span class="toolnav__label">${tool.name}</span></a>`;
+    const active = tool.id === current ? ' aria-current="page"' : "";
+    return `<a class="toolnav__item" href="${root}${tool.href}"${active} title="${tool.name}">${icon}<span class="toolnav__label">${tool.name}</span></a>`;
   }).join("\n");
 }

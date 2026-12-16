@@ -19,7 +19,11 @@ test("초기 HTML의 두 줄 제목은 활성 계산기 메뉴와 일치하고 �
     assert.ok(html.includes(`<title>스타포스 데브 | ${name}</title>`), id);
     assert.equal(html.match(/<h1>/gu)?.length, 1, id);
     assert.match(html, /class="page__title-row">\s*<div class="page__brand">\s*<button class="toolnav-toggle"[^>]*disabled/u);
-    assert.ok(html.includes(`<h1><span class="toolnav-toggle__label">스타포스 데브</span><span class="page__tool-name">${name}</span></h1>`), id);
+    const title = `<span class="toolnav-toggle__label">스타포스 데브</span><span class="page__tool-name">${name}</span>`;
+    const heading = id === "starforce" ? `<a href="./">${title}</a>` : title;
+    assert.ok(html.includes(`<h1>${heading}</h1>`), id);
+    const href = html.match(/<a class="toolnav__item" href="([^"]+)" aria-current="page"/u)?.[1];
+    assert.equal(href, id === "starforce" ? "./" : `../${id === "additional" ? "potential" : id}/`, id);
     assert.equal(html.match(/aria-current="page"[^>]*>.*?<span class="toolnav__label">([^<]+)<\/span>/u)?.[1], name, id);
   }
 });

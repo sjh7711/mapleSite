@@ -115,8 +115,6 @@ export function renderToolNav(container, current) {
       );
       if (tool.id === current) {
         link.setAttribute("aria-current", "page");
-        // 지금 보고 있는 곳은 눌러도 갈 데가 없다.
-        link.removeAttribute("href");
       } else {
         installToolPrefetch(link);
       }
