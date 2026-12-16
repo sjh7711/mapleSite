@@ -1,18 +1,8 @@
-const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
+import { orderedTextMatcher } from "./korean-search.js";
 
 export function filterProducts(options, query) {
-  const needle = normalize(query);
-  if (!needle) return options;
-  return options.filter(({ label }) => {
-    const name = normalize(label);
-    let from = 0;
-    for (const char of needle) {
-      const at = name.indexOf(char, from);
-      if (at < 0) return false;
-      from = at + char.length;
-    }
-    return true;
-  });
+  const matches = orderedTextMatcher(query);
+  return options.filter(({ label }) => matches(label));
 }
 
 const grouped = new Intl.NumberFormat("ko-KR");

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { matchesKoreanInitials } from "../src/shared/searchable-select.js";
+import { orderedTextMatcher } from "../src/shared/korean-search.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -88,9 +89,20 @@ test("최적 전략은 재설정 방식별 보유량과 무제한 평균을 따�
   assert.match(css, /\.page--ability \.ability-strategy-step/u);
 });
 
+test("어빌리티와 잠재능력 검색은 공백을 무시하고 입력 순서와 글자 수를 지킨다", () => {
+  assert.ok(orderedTextMatcher("나로")("나이트로드"));
+  assert.ok(orderedTextMatcher("크 확")("크리티컬 확률 증가"));
+  assert.ok(orderedTextMatcher("보공데")("보스 몬스터 공격 시 데미지%"));
+  assert.ok(orderedTextMatcher("ｓr")("STR%"));
+  assert.ok(orderedTextMatcher("  ")("공격력%"));
+  assert.ok(!orderedTextMatcher("데보")("보스 몬스터 공격 시 데미지%"));
+  assert.ok(!orderedTextMatcher("공공")("공격력%"));
+});
+
 test("직업 초성 검색과 수량 없이 서큘레이터 사용을 마치는 안내", async () => {
   assert.ok(matchesKoreanInitials("나이트로드", "ㄴㅇㅌㄹㄷ"));
   assert.ok(matchesKoreanInitials("나이트로드", "ᄅᄃ"));
+  assert.ok(matchesKoreanInitials("나이트로드", "ㄴㄹ"));
   assert.ok(matchesKoreanInitials("데몬 어벤져", "ㄷㅁ ㅇㅂㅈ"));
   assert.ok(matchesKoreanInitials("레테", "ㄹㅌ"));
   assert.ok(matchesKoreanInitials("레테", "ㄾ"));

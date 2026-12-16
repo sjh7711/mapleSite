@@ -1,4 +1,4 @@
-import { expandKoreanConsonants, koreanInitials, koreanSyllableInitial } from "./korean-search.js";
+import { expandKoreanConsonants, koreanInitials, koreanSyllableInitial, orderedTextMatcher } from "./korean-search.js";
 
 /*
  * 계산기 전체에서 쓰는 검색형 선택창.
@@ -20,7 +20,7 @@ export function matchesKoreanInitials(value, query) {
   const indexed = [...searchText(value).replace(/\s+/gu, "")]
     .map((letter) => koreanSyllableInitial(letter) ?? letter)
     .join("");
-  return indexed.includes(needle);
+  return orderedTextMatcher(needle)(indexed);
 }
 
 function normalizeOptions(options) {
@@ -55,6 +55,7 @@ export function searchableSelect(options, value, onChange, {
   emptyText = "검색 결과 없음",
   filterOptions,
   matchInitials = false,
+  matchInOrder = false,
   anchorValue,
   columns = 0,
   optionState,
@@ -131,11 +132,12 @@ export function searchableSelect(options, value, onChange, {
   const defaultFilter = (source, query) => {
     const needle = searchText(query).trim();
     if (!needle) return source;
+    const matches = matchInOrder ? orderedTextMatcher(needle) : (candidate) => searchText(candidate).includes(needle);
     return source.filter((option) => [
       option.label,
       option.group,
       option.searchText,
-    ].some((candidate) => searchText(candidate).includes(needle))
+    ].some(matches)
       || (matchInitials && matchesKoreanInitials(option.label, query)));
   };
 

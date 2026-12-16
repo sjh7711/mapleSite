@@ -312,7 +312,7 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
       );
     const part = searchableSelect(partOptions, state.part, (value) => {
       update(() => { state.part = Number(value); }, { reload: true });
-    }, { key: "combined-part", ariaLabel: "장비 부위", placeholder: "부위 검색" });
+    }, { key: "combined-part", matchInOrder: true, ariaLabel: "장비 부위", placeholder: "부위 검색" });
     const level = numberControl("combined-level", state.itemLevel, (value) => {
       state.itemLevel = Math.max(0, Math.min(250, Math.round(value)));
     }, { min: "0", max: "250", reload: true });
@@ -371,6 +371,7 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
     }, {
       key: `combined-target-${index}-type`,
       ariaLabel: `통합 목표 ${index + 1}번째 옵션`,
+      matchInOrder: true,
       placeholder: "옵션 검색",
       clearable: true,
     });
@@ -456,18 +457,18 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
       field("주스탯", searchableSelect(STATS, state.mainStat, (value) => update(() => {
         state.mainStat = value;
         state.attackType = value === "INT" ? "magic" : "attack";
-      }), { key: "combined-main-stat", ariaLabel: "주스탯" })),
+      }), { key: "combined-main-stat", matchInOrder: true, ariaLabel: "주스탯" })),
       field("부스탯", searchableSelect(
         [...STATS, { value: "none", label: "없음" }],
         state.subStat,
         (value) => update(() => { state.subStat = value; }),
-        { key: "combined-sub-stat", ariaLabel: "부스탯" },
+        { key: "combined-sub-stat", matchInOrder: true, ariaLabel: "부스탯" },
       )),
       field("공/마 선택", searchableSelect(
         [{ value: "attack", label: "공격력" }, { value: "magic", label: "마력" }],
         state.attackType,
         (value) => update(() => { state.attackType = value; }),
-        { key: "combined-attack-type", ariaLabel: "공격력 또는 마력" },
+        { key: "combined-attack-type", matchInOrder: true, ariaLabel: "공격력 또는 마력" },
       )),
       field("캐릭터 레벨", numberControl(
         "combined-character-level",

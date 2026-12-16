@@ -630,6 +630,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     }, {
       key: `${keyPrefix}target-${index}-type`,
       ariaLabel: `${groupLabel}의 ${index + 1}번째 옵션`,
+      matchInOrder: true,
       placeholder: "옵션 검색",
       clearable: true,
     });
@@ -665,7 +666,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       ...names.map((name) => ({ value: name, label: name })),
     ], names.includes(state.primeFirstOption) ? state.primeFirstOption : "", (value) => update(() => {
       state.primeFirstOption = value;
-    }), { key: "prime-first-option", ariaLabel: "현재 첫 줄", disabled: !names.length, clearable: true });
+    }), { key: "prime-first-option", matchInOrder: true, ariaLabel: "현재 첫 줄", disabled: !names.length, clearable: true });
     const item = element("div", "target-item potential-prime-first");
     item.append(select);
     return item;
@@ -734,7 +735,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         if (Number(value) !== state.part) state.primeFirstOption = "";
         state.part = Number(value);
       }, { reload: true, normalizeTargets: true });
-    }, { key: "part", ariaLabel: "장비 부위", placeholder: "부위 검색" });
+    }, { key: "part", matchInOrder: true, ariaLabel: "장비 부위", placeholder: "부위 검색" });
     const level = numberControl("item-level", state.itemLevel, (value) => {
       const itemLevel = Math.max(0, Math.min(250, Math.round(value)));
       if (itemLevel !== state.itemLevel) state.primeFirstOption = "";
@@ -1150,12 +1151,12 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         searchableSelect(STATS, state.mainStat, (value) => update(() => {
           state.mainStat = value;
           state.attackType = value === "INT" ? "magic" : "attack";
-        }), { key: "main-stat", ariaLabel: "주스탯" }),
+        }), { key: "main-stat", matchInOrder: true, ariaLabel: "주스탯" }),
       ),
       field(
         "부스탯",
         searchableSelect([...STATS, { value: "none", label: "없음" }], state.subStat, (value) =>
-          update(() => { state.subStat = value; }), { key: "sub-stat" }),
+          update(() => { state.subStat = value; }), { key: "sub-stat", matchInOrder: true }),
       ),
       field(
         "공/마 선택",
@@ -1163,7 +1164,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
           [{ value: "attack", label: "공격력" }, { value: "magic", label: "마력" }],
           state.attackType,
           (value) => update(() => { state.attackType = value; }),
-          { key: "attack-type", ariaLabel: "공격력 또는 마력" },
+          { key: "attack-type", matchInOrder: true, ariaLabel: "공격력 또는 마력" },
         ),
       ),
       field(
