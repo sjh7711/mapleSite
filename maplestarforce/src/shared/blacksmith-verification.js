@@ -64,6 +64,7 @@ export function verificationButton(button, mount) {
       try { widget.reset(); } catch { change("failed"); }
     },
     remove() {
+      if (disposed) return;
       disposed = true;
       clearTimeout(timer);
       widget?.remove();

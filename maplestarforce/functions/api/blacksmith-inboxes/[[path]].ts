@@ -1,7 +1,7 @@
 import { currentProfile, discordAction, profileRoom, requireProfile } from "../../_lib/blacksmith-discord";
 import { proxyInboxRequest } from "../../_lib/blacksmith-inbox-vm";
 import { AdminError, adminJson, digestHex, isRecord, readAdminJson, requireSameOrigin } from "../../_lib/starforce-admin";
-import { checkServiceItems, applicationQuote, inboxTerms, quoteConditions, inboxItems, inboxLabel, inboxListing, inboxDetails, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ROOM_LIMIT, INBOX_ACTIVE_LIMIT } from "../../../src/shared/blacksmith-inbox-schema.js";
+import { checkServiceItems, applicationQuote, inboxTerms, quoteConditions, inboxItems, inboxLabel, publicInboxListing, inboxDetails, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ROOM_LIMIT, INBOX_ACTIVE_LIMIT } from "../../../src/shared/blacksmith-inbox-schema.js";
 import { INBOX_LIFETIME_MS } from "../../_lib/blacksmith-inbox-expiry";
 import { inboxRequestsForView } from "../../../src/shared/blacksmith-inbox-list.js";
 import { blockInboxApplicant, unblockInboxApplicant } from "../../_lib/blacksmith-applicant-block";
@@ -112,7 +112,7 @@ function applicantContact(room: Inbox) {
 }
 function readSettings(body: Record<string, unknown>) {
   try {
-    const listing = inboxListing(body.listing);
+    const listing = publicInboxListing(body.listing);
     const settings = listing ?? inboxDetails(body.privateTerms);
     const privateContact = !listing && settings && (settings.discord || settings.promotion)
       ? JSON.stringify({ discord: settings.discord, promotion: settings.promotion }) : null;
@@ -283,6 +283,7 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
       const name = inboxLabel(body.name);
       const profile = body.profileId == null ? null : await requireProfile(request,db,env,body.profileId);
       const { listing, privateContact, terms } = readSettings(body);
+      if (listing && !profile) fail(401,"목록에 공개하려면 디스코드로 로그인해 주세요.");
       await verifyBot(request, env, body, "inbox_create");
       const id = randomHex(12), now = Date.now();
       const browserToken = profile ? randomHex(32) : await digestHex(`owner:${identity.token}:${id}`);
@@ -293,9 +294,13 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
           AND NOT EXISTS (SELECT 1 FROM blacksmith_inboxes WHERE creator_ip_hash=? AND expires_at>?)
           AND NOT EXISTS (SELECT 1 FROM blacksmith_inboxes WHERE lower(name)=lower(?) AND expires_at>?)
           AND NOT EXISTS (SELECT 1 FROM blacksmith_creator_ip_blocks WHERE ip_hash=?)
+          AND (? IS NULL OR EXISTS(SELECT 1 FROM blacksmith_profiles p WHERE p.id=? AND NOT EXISTS(
+            SELECT 1 FROM blacksmith_account_blocks a WHERE a.subject_hash=p.subject_hash AND a.released_at IS NULL
+            AND (a.expires_at IS NULL OR a.expires_at>?))))
           AND (SELECT COUNT(*) FROM blacksmith_inboxes WHERE expires_at>?)<?`)
           .bind(id, name, await digestHex(`${id}:${browserToken}`), now, now + INBOX_LIFETIME_MS, identity.hash, creatorIpHash,
-            listing?.discord ?? null, listing?.promotion ?? "", privateContact, terms, profile?.id ?? null, identity.hash, profile?.id ?? null, creatorIpHash, now, name, now, creatorIpHash, now, INBOX_ROOM_LIMIT),
+            listing?.discord ?? null, listing?.promotion ?? "", privateContact, terms, profile?.id ?? null, identity.hash, profile?.id ?? null, creatorIpHash, now, name, now, creatorIpHash,
+            profile?.id ?? null, profile?.id ?? null, now, now, INBOX_ROOM_LIMIT),
       ]);
       if (inserted.meta.changes) return adminJson(profile ? {id,name,managedByProfile:true} : {id,name,browserToken},201);
       if (profile) {
@@ -488,8 +493,11 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
         db.prepare("DELETE FROM blacksmith_inboxes WHERE profile_id=? AND expires_at<=?").bind(profile.id,now),
         db.prepare(`UPDATE blacksmith_inboxes SET profile_id=?,owner_hash=?,revision=revision+1
           WHERE id=? AND owner_hash=? AND profile_id IS NULL AND expires_at>?
-          AND NOT EXISTS(SELECT 1 FROM blacksmith_inboxes WHERE profile_id=?)`)
-          .bind(profile.id,randomHex(32),room.id,room.owner_hash,now,profile.id),
+          AND NOT EXISTS(SELECT 1 FROM blacksmith_inboxes WHERE profile_id=?)
+          AND EXISTS(SELECT 1 FROM blacksmith_profiles p WHERE p.id=? AND NOT EXISTS(
+            SELECT 1 FROM blacksmith_account_blocks a WHERE a.subject_hash=p.subject_hash AND a.released_at IS NULL
+            AND (a.expires_at IS NULL OR a.expires_at>?)))`)
+          .bind(profile.id,randomHex(32),room.id,room.owner_hash,now,profile.id,profile.id,now),
         db.prepare(`UPDATE blacksmith_profiles SET name=?,listing=COALESCE(?,listing)
           WHERE id=? AND EXISTS(SELECT 1 FROM blacksmith_inboxes WHERE id=? AND profile_id=?)`)
           .bind(room.name,serialized(ownerRoom(room).listing),profile.id,room.id,profile.id)
@@ -553,6 +561,7 @@ export const onRequest: PagesFunction<Cloudflare.Env> = async ({ request, env })
       if (!isRecord(body) || Object.keys(body).length !== 1) fail(400, "접수 설정을 확인해 주세요.");
       if (Object.hasOwn(body, "listing") || Object.hasOwn(body, "privateTerms")) {
         const { listing, privateContact, terms } = readSettings(body);
+        if (listing && !room.profile_id) fail(403,"목록에 공개하려면 고유 프로필에서 디스코드 계정을 연결해 주세요.");
         const link = listing?.discord ?? null, text = listing?.promotion ?? "";
         const update = db.prepare(`UPDATE blacksmith_inboxes SET discord_invite=?,promotion=?,private_contact=?,terms=?,revision=revision+1,
           listing_version=listing_version+(discord_invite IS NOT ? OR promotion<>? OR terms IS NOT ?)

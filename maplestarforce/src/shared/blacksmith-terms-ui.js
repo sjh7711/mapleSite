@@ -102,6 +102,13 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
   }
   const heading = node("div","quote-rate-heading");
   const rows = [];
+  let isPublic = false;
+  const headingLabel = node("strong");
+  const baseRow = node("label","quote-rate quote-base-rate");
+  const base = input("기본 배율","1.07",4);
+  base.inputMode = "decimal";
+  base.value = initial?.rate != null ? (initial.rate/100).toFixed(2) : multiplier().toFixed(2);
+  baseRow.append(node("span","","기본 배율"),node("span","","×"),base);
   cap.addEventListener("change",()=>rows.forEach(row=>row.bands.refreshBands()));
   const add = button("+ 배율 추가", () => {
     for (const row of rows) row.chooser.open = false;
@@ -109,10 +116,13 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
     row.chooser.open = true;
     row.field.focus();
   });
-  heading.append(node("strong","","월드별 배율"),add);
-  root.append(heading);
+  heading.append(headingLabel,add);
+  root.append(heading,baseRow);
 
   function refresh() {
+    baseRow.hidden = rows.length > 0 || isPublic;
+    headingLabel.replaceChildren("월드별 배율");
+    if (isPublic) headingLabel.append(node("span","inbox-required"," (필수)"));
     const owners = new Map();
     for (const row of rows) for (const world of row.worlds) owners.set(world,row);
     add.disabled = rows.length >= WORLDS.length;
@@ -143,10 +153,11 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
     const line = node("div","quote-rate");
     const field = input("배율","1.07",4);
     field.inputMode = "decimal";
-    if (saved?.rate) field.value = (saved.rate/100).toFixed(2);
+    field.value = saved?.rate ? (saved.rate/100).toFixed(2) : rows.length ? "" : base.value;
     const useCurrent = button("현재 배율",()=>{field.value=multiplier().toFixed(2); refresh();});
     useCurrent.title = "현재 배율 가져오기";
     const remove = button("삭제",()=>{
+      if (rows.length === 1 && field.value) base.value = field.value;
       rows.splice(rows.indexOf(row),1);
       card.remove();
       refresh();
@@ -182,17 +193,32 @@ export function buildTerms(initial, multiplier, {node,button,input,selectBox,wor
     return row;
   }
 
-  if (initial && (initial.rateGroups || initial.rate != null || initial.worlds?.length)) {
+  if (initial && (initial.rateGroups || initial.worlds?.length)) {
     for (const group of rateGroups(initial)) appendGroup(group);
   }
-  return {root, read() {
+  refresh();
+  function setPublic(value) {
+    isPublic = value;
+    if (value && !rows.length) appendGroup().chooser.open = true;
+    refresh();
+  }
+  return {root, setPublic, read() {
     const limits = {maxTarget:cap.value ? Number(cap.value) : null,excluded:[...blocked]};
-    if (!rows.length) return inboxTerms(limits);
+    if (isPublic && !rows.length) setPublic(true);
+    if (isPublic && rows.some(row=>!row.worlds.size)) {
+      const row = rows.find(row=>!row.worlds.size);
+      row.chooser.open = true;
+      row.summary.focus();
+      throw new Error("공개하려면 각 배율에 진행 월드를 한 곳 이상 선택해 주세요.");
+    }
+    if (!rows.length) return inboxTerms({...limits,rate:readRate(base)});
     const groups = rows.map(({field,worlds,chooser,bands})=>{
       if (!worlds.size) chooser.open = true;
       return {worlds:[...worlds],rate:field.value.trim() ? readRate(field) : null,bands:bands.read()};
     });
     const only = groups[0];
+    if (!isPublic && groups.length === 1 && !only.worlds.length && !only.bands.length)
+      return inboxTerms({...limits,rate:only.rate ?? readRate(base)});
     if (groups.length === 1 && !only.bands.length && initial && !initial.rateGroups && initial.otherRate == null &&
         (initial.rate != null || initial.worlds?.length) && (only.rate == null || !only.worlds.length))
       return inboxTerms({...only,...limits});

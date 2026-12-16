@@ -6,8 +6,7 @@ export const canApply = room => room.accepting && !room.full;
 // A null item list leaves the public directory unfiltered by equipment.
 export function directoryRoomsForView(rooms, world, items = null) {
   return rooms.filter(room => {
-    if (world && !rateGroups(room).some(group =>
-      world === "?" ? !group.worlds.length : group.worlds.includes(world))) return false;
+    if (world && !rateGroups(room).some(group => group.worlds.includes(world))) return false;
     if (items === null) return true;
     if (!items.length || !canApply(room)) return false;
     try {

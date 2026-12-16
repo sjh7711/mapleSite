@@ -87,14 +87,18 @@ async function finish(req: Request, db: D1DatabaseSession, config: Config) {
     const subject = await crypto.subtle.sign("HMAC",key,encode.encode("discord:" + data.id));
     const hash = Array.from(new Uint8Array(subject),b=>b.toString(16).padStart(2,"0")).join("");
     const session = random();
-    await db.batch([
-      db.prepare("INSERT OR IGNORE INTO blacksmith_profiles(id,subject_hash) VALUES(?,?)").bind(random(12),hash),
-      db.prepare("DELETE FROM blacksmith_profile_sessions WHERE session_hash=?").bind(await sessionHash(req)),
+    // Test the stable Discord identity and issue the session in the same transaction.
+    const allowed = `NOT EXISTS(SELECT 1 FROM blacksmith_account_blocks WHERE subject_hash=?
+      AND released_at IS NULL AND (expires_at IS NULL OR expires_at>?))`;
+    const now = Date.now();
+    const [, , issued] = await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO blacksmith_profiles(id,subject_hash) SELECT ?,? WHERE ${allowed}`).bind(random(12),hash,hash,now),
+      db.prepare(`DELETE FROM blacksmith_profile_sessions WHERE session_hash=? AND ${allowed}`).bind(await sessionHash(req),hash,now),
       db.prepare(`INSERT INTO blacksmith_profile_sessions(session_hash,profile_id,username,expires_at)
-        SELECT ?,id,?,? FROM blacksmith_profiles WHERE subject_hash=?`)
-        .bind(await digestHex("session:" + session),data.username.slice(0,64),Date.now()+sessionSeconds*1000,hash)
+        SELECT ?,id,?,? FROM blacksmith_profiles WHERE subject_hash=? AND ${allowed}`)
+        .bind(await digestHex("session:" + session),data.username.slice(0,64),now+sessionSeconds*1000,hash,hash,now)
     ]);
-    return redirect("ok",session);
+    return issued.meta.changes ? redirect("ok",session) : redirect("blocked");
   } catch { return redirect("error"); }
 }
 

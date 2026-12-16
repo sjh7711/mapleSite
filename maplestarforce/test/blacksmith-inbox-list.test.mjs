@@ -88,7 +88,6 @@ test("월드와 장비 조건을 함께 적용하고 모든 장비를 받을 수
   ];
   const view = (world,slot) => ids(directoryRoomsForView(rooms,world,slot));
   assert.deepEqual(view(""),ids(rooms));
-  assert.deepEqual(view("?"),["unset"]);
   assert.deepEqual(view("",items),["ok","legacy","unset"]);
   assert.deepEqual(view("루나",items),["ok","legacy"]);
   assert.deepEqual(view("챌린저스4",items),["legacy"]);

@@ -36,7 +36,7 @@ before(async()=>{
   mf=new Miniflare(convertV4MiniflareOptions({name:'inbox-admin-tests',modules:true,script:bundle.outputFiles[0].text,
     compatibilityDate:'2026-08-29',d1Databases:['STARFORCE_CONFIG','STARFORCE_INBOX_DB'],
     serviceBindings:{INBOX_TRAFFIC:async()=>new Response(null,{status:204})},
-    bindings:{STARFORCE_INBOX_ENABLED:'true',TURNSTILE_SITEKEY:'fixture',TURNSTILE_SECRET:'fixture',STARFORCE_ADMIN_PASSWORD_HASH:createHash('sha256').update(password).digest('hex')},
+    bindings:{INBOX_DISCORD:{clientId:'fixture'},STARFORCE_INBOX_ENABLED:'true',TURNSTILE_SITEKEY:'fixture',TURNSTILE_SECRET:'fixture',STARFORCE_ADMIN_PASSWORD_HASH:createHash('sha256').update(password).digest('hex')},
     outboundService:async request=>{
       assert.equal(request.url,'https://challenges.cloudflare.com/turnstile/v0/siteverify');
       const token=new URLSearchParams(await request.text()).get('response');
@@ -84,9 +84,12 @@ before(async()=>{
   await db.batch(retired.match(/(?:DROP TRIGGER|DROP TABLE|ALTER TABLE)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
   const contact=await readFile(new URL('../migrations/blacksmith-inbox/0021_private_contact.sql',import.meta.url),'utf8');
   await db.prepare(contact.slice(contact.indexOf("ALTER TABLE"))).run();
+  const moderation = await readFile(new URL('../migrations/blacksmith-inbox/0022_account_moderation.sql',import.meta.url),'utf8');
+  await db.batch(moderation.match(/CREATE TRIGGER[\s\S]*?END;|(?:CREATE TABLE|CREATE INDEX|INSERT INTO|UPDATE blacksmith_inboxes)[\s\S]*?;/gu).map(statement=>db.prepare(statement)));
 });
 after(async()=>{await mf?.dispose();});
 beforeEach(async()=>{
+  await db.batch([db.prepare("DELETE FROM blacksmith_account_blocks"),db.prepare("DELETE FROM blacksmith_report_history")]);
   await db.batch([db.prepare('DELETE FROM blacksmith_inboxes'),db.prepare('DELETE FROM blacksmith_inbox_history'),db.prepare('DELETE FROM blacksmith_submissions'),db.prepare('DELETE FROM blacksmith_creator_ip_blocks'),db.prepare('DELETE FROM blacksmith_limits')]);
   await config.batch([config.prepare('DELETE FROM starforce_admin_sessions'),config.prepare('DELETE FROM starforce_admin_attempts')]);
 });
@@ -107,15 +110,25 @@ async function seedRequest(id,status='waiting') {
     .bind(requestId,id,'private-applicant','[{"private":"equipment"}]',requestId,status,Date.now(),'private-applicant-hash:'+requestId,'private-ip-hash:'+requestId).run();
   return requestId;
 }
+async function accountOwner(id) {
+  const profileId=randomUUID().replaceAll("-","").slice(0,24);
+  const session=createHash("sha256").update(randomUUID()).digest("hex");
+  await db.prepare("INSERT INTO blacksmith_profiles(id,subject_hash) VALUES(?,?)").bind(profileId,randomUUID()).run();
+  await db.prepare("UPDATE blacksmith_inboxes SET profile_id=? WHERE id=?").bind(profileId,id).run();
+  await db.prepare("INSERT INTO blacksmith_profile_sessions VALUES(?,?,?,?)")
+    .bind(createHash("sha256").update("session:"+session).digest("hex"),profileId,"fixture",Date.now()+60000).run();
+  return {Cookie:"__Secure-sf_profile="+session};
+}
 const getRoom=id=>db.prepare('SELECT * FROM blacksmith_inboxes WHERE id=?').bind(id).first();
 test('공개 홍보 신고는 중복을 제한하고 변경 전 내용과 미처리 신고를 관리자만 검토한다',async()=>{
   const id=await room({accepting:0}),cookie=await login(),api='/api/blacksmith-inboxes';
-  const set=listing=>call(api+'/'+id,{method:'PATCH',headers:{Authorization:'Bearer '+ownerToken},body:{listing}});
+  const headers=await accountOwner(id);
+  const set=listing=>call(api+'/'+id,{method:'PATCH',headers,body:{listing}});
   const report=(listingVersion,reason='scam',ip='192.0.2.1',client='c')=>call(api+'/'+id+'/report',{
     method:'POST',headers:{'X-Inbox-Client':client.repeat(64),'CF-Connecting-IP':ip},body:{listingVersion,reason}});
   const queue=async()=> (await call(endpoint+'?status=reported',{cookie})).json();
   const moderate=(body,options={})=>call(endpoint+'/'+id+'/moderation',{cookie,method:'PATCH',body,...options});
-  const listing={discord:'https://discord.gg/TestOnly',promotion:'처음 문구'};
+  const listing={worlds:['루나'],rate:107,discord:'https://discord.gg/TestOnly',promotion:'처음 문구'};
   assert.equal((await report(1)).status,404);
   await set(listing);
   assert.equal((await report(2,'unknown')).status,400);
@@ -146,7 +159,47 @@ test('공개 홍보 신고는 중복을 제한하고 변경 전 내용과 미처
   assert.equal((await call(api+'/directory')).status,200);
   await db.prepare('DELETE FROM blacksmith_inboxes WHERE id=?').bind(id).run();
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM blacksmith_listing_reports WHERE inbox_id=?').bind(id).first()).n,0);
+  const log=endpoint+'/report-history';
+  const reports=async()=> (await (await call(log,{cookie})).json()).items;
+  const snapshots=await reports();
+  assert.equal(snapshots.length,3);
+  assert.equal(snapshots[0].reviewed,0);
+  assert.equal(snapshots[1].reviewed,1);
+  assert.equal(snapshots[1].promotion,listing.promotion);
+  assert.doesNotMatch(JSON.stringify(snapshots),/subject|hash|client|profile/i);
+  assert.equal((await call(log+'/'+snapshots[0].id+'/review',{cookie,method:'POST',body:{}})).status,200);
+  assert.ok((await reports()).every(item=>item.reviewed));
 });
+
+test('관리자만 계정 차단과 해제 가능, 만료 후에는 기존 세션을 복구하지 않는다',async()=>{
+  const cookie=await login(),id=await room(); await accountOwner(id);
+  const path=endpoint+'/account-blocks';
+  const block=(body,extra={})=>call(path+'/'+id+'/block',{cookie,method:'POST',body,...extra});
+  const body={revision:(await getRoom(id)).revision,days:1,reason:'도배'};
+  assert.equal((await block(body,{cookie:null})).status,401);
+  assert.equal((await block(body,{origin:'https://example.org'})).status,403);
+  assert.equal((await call(endpoint+'/report-history')).status,401);
+  assert.equal((await call(path)).status,401);
+  for(const bad of [{days:2},{days:"1"},{reason:' '},{subject_hash:'x'},{reason:'x'.repeat(121)}])
+    assert.equal((await block({...body,...bad})).status,400);
+  assert.equal((await block({...body,revision:body.revision+1})).status,409);
+  const before=await getRoom(id);
+  assert.equal((await block(body)).status,200);
+  assert.equal(await getRoom(id),null);
+  assert.equal((await savedHistory(id)).end_reason,'admin');
+  const list=async()=> (await (await call(path,{cookie})).json()).items;
+  const [record]=await list();
+  assert.equal(record.expiresAt-record.blockedAt,86400000);
+  assert.equal(record.reason,'도배');
+  assert.doesNotMatch(JSON.stringify(record),/subject|hash|profile|cookie/i);
+  assert.equal((await call(path+'/'+record.id,{method:'DELETE',body:{}})).status,401);
+  await db.prepare("UPDATE blacksmith_account_blocks SET expires_at=? WHERE id=?").bind(Date.now()-1000,record.id).run();
+  assert.equal((await call(path+'/'+record.id,{cookie,method:'DELETE',body:{}})).status,409);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM blacksmith_profile_sessions WHERE profile_id=?").bind(before.profile_id).first()).n,0);
+  await db.prepare("UPDATE blacksmith_account_blocks SET expires_at=? WHERE id=?").bind(Date.now()-31*86400000,record.id).run();
+  assert.deepEqual(await list(),[]);
+});
+
 const createFromIp=(ip,name='IP검증-'+randomUUID().slice(0,12),extraHeaders={})=>call('/api/blacksmith-inboxes',{
   method:'POST',body:{name,token:'admin-create-'+randomUUID()},headers:{'CF-Connecting-IP':ip,'X-Inbox-Client':createHash('sha256').update(randomUUID()).digest('hex'),...extraHeaders},
 });
@@ -155,9 +208,9 @@ const history=endpoint+'/history';
 const savedHistory=id=>db.prepare('SELECT * FROM blacksmith_inbox_history WHERE id=?').bind(id).first();
 test('신고가 없는 대장장이도 현재 홍보와 주소를 확인하고 종료 시 최종 등록 내용만 보관한다',async()=>{
   const id=await room({accepting:0}),cookie=await login(),path='/api/blacksmith-inboxes/'+id;
-  const headers={Authorization:'Bearer '+ownerToken};
-  const listing={discord:'https://discord.gg/FinalInvite',promotion:'마지막 안내'};
-  for (const value of [{discord:'https://discord.gg/FirstInvite',promotion:'이전 안내'},listing]) {
+  const headers=await accountOwner(id);
+  const listing={worlds:['루나'],rate:107,discord:'https://discord.gg/FinalInvite',promotion:'마지막 안내'};
+  for (const value of [{worlds:['루나'],rate:107,discord:'https://discord.gg/FirstInvite',promotion:'이전 안내'},listing]) {
     assert.equal((await call(path,{method:'PATCH',headers,body:{listing:value}})).status,200);
   }
   const current=(await (await call(endpoint,{cookie})).json()).inboxes[0];
@@ -179,8 +232,8 @@ test('신고가 없는 대장장이도 현재 홍보와 주소를 확인하고 �
 });
 test('비공개 전환으로 지운 홍보와 주소는 종료 이력에도 남지 않는다',async()=>{
   const id=await room(),cookie=await login(),path='/api/blacksmith-inboxes/'+id;
-  const headers={Authorization:'Bearer '+ownerToken};
-  for (const listing of [{discord:'https://discord.gg/Removed',promotion:'비공개 전 문구'},null]) {
+  const headers=await accountOwner(id);
+  for (const listing of [{worlds:['루나'],rate:107,discord:'https://discord.gg/Removed',promotion:'비공개 전 문구'},null]) {
     assert.equal((await call(path,{method:'PATCH',headers,body:{listing}})).status,200);
   }
   assert.equal((await call(path,{method:'DELETE',headers})).status,200);

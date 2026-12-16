@@ -2,7 +2,7 @@ import { buildTerms } from "./blacksmith-terms-ui.js";
 import { planForQuote } from "./blacksmith-pricing.js";
 import { loginErrors, profileAddress, profileTools } from "./blacksmith-profile.js";
 import { switchButton, setSwitchState } from './ui.js';
-import { WORLDS, groupLabel, rateGroups, applicationWorlds, worldRate, serviceText, bandText, createServiceItemCheck, checkServiceItems, inboxDetails, quoteConditions, conditionText, rateText, termsText, inboxItems, inboxLabel, inboxListing, INBOX_PROMOTION_LIMIT, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
+import { WORLDS, groupLabel, rateGroups, applicationWorlds, worldRate, serviceText, bandText, createServiceItemCheck, checkServiceItems, inboxDetails, quoteConditions, conditionText, rateText, termsText, inboxItems, inboxLabel, inboxListing, publicInboxListing, INBOX_PROMOTION_LIMIT, INBOX_REPORT_REASONS, INBOX_STATUSES, INBOX_EDIT_LIMIT, INBOX_ACTIVE_LIMIT, INBOX_HISTORY_LIMIT } from "./blacksmith-inbox-schema.js";
 import { canApply, directoryRoomsForView, inboxRequestsForView } from "./blacksmith-inbox-list.js";
 import { listingPrefill, rememberListing } from "./blacksmith-inbox-prefill.js";
 import { countSnapshot, nextCountDelay } from "./blacksmith-inbox-badge.js";
@@ -161,9 +161,17 @@ function listingFields(current, multiplier, mode = "local", privateTerms = null)
   const terms = buildTerms(initial, multiplier,kit);
   details.append(discordLabel,terms.root,promoLabel);
   root.append(check,details);
+  const requiresLogin = mode === "local" || mode === "local-edit";
+  const hint = node("span", "inbox-help", mode === "local-edit" ? "고유 프로필 연결 필요" : "디스코드 로그인 필요");
+  if (requiresLogin) {
+    enabled.disabled = true;
+    enabled.checked = false;
+    check.append(hint);
+  }
   const sync = () => {
     details.hidden = profile && !enabled.checked;
     discord.required = !profile && enabled.checked;
+    terms.setPublic(discord.required);
     discordCaption.replaceChildren("디스코드 초대 링크 ",
       discord.required ? node("strong", "inbox-required", "(필수)") : "(선택)");
   };
@@ -174,7 +182,7 @@ function listingFields(current, multiplier, mode = "local", privateTerms = null)
     enabled.addEventListener("change", () => { warning.hidden = enabled.checked; });
   }
   const values = () => ({ discord: discord.value, promotion: promotion.value, ...terms.read() });
-  return { root, readPrivate: () => enabled.checked ? null : inboxDetails(values()),
+  return { root, unlock() { enabled.disabled = false; hint.remove(); }, readPrivate: () => enabled.checked ? null : inboxDetails(values()),
     read: () => enabled.checked ? values() : null };
 }
 
@@ -325,7 +333,7 @@ function renderDirectory(content, onCount, getItems, openForm, renderLookup) {
   const reload=button("새로고침",load);
   const mine=button("내 신청",event=>showApplications(event.currentTarget));
   const filter=node("div","quote-tools");
-  const worldFilters = new Map([["", "모든 월드"], ["?", "월드 미지정"]]);
+  const worldFilters = new Map([["", "전체 대장장이"]]);
   const world = button("", () => {
     openWorldPicker(world, WORLDS, world.value, value => {
       setWorld(value);
@@ -395,7 +403,7 @@ function renderDirectory(content, onCount, getItems, openForm, renderLookup) {
       cards.append(node("p", "inbox-directory-empty", "현재 공개된 대장장이가 없습니다."));
       return;
     }
-    const selectedWorld = worldFilters.has(world.value) ? "" : world.value;
+    const selectedWorld = world.value;
     const sortRate = item => {
       if (selectedWorld) return worldRate(item,selectedWorld);
       const rates = rateGroups(item).map(group=>group.rate).filter(rate=>rate!=null);
@@ -408,7 +416,7 @@ function renderDirectory(content, onCount, getItems, openForm, renderLookup) {
     });
     if (!matches.length) {
       const reason = equipmentOnly ? "현재 장비를 모두 맡길 수 있는 대장장이가 없습니다."
-        : world.value === "?" ? "월드 미지정 대장장이가 없습니다." : "선택한 월드의 대장장이가 없습니다.";
+        : "선택한 월드의 대장장이가 없습니다.";
       cards.append(node("p", "inbox-help", reason), button("필터 초기화", () => {
         equipmentOnly = false;
         setSwitchState(equipment, false);
@@ -965,6 +973,12 @@ export function installBlacksmithInbox(adapter) {
     const selected = room;
     const {dialog, content} = modal("목록 공개 설정", opener, true);
     const fields = listingFields(info.listing, adapter.multiplier,info.profileId ? "edit" : "local-edit",info.privateTerms);
+    if (!info.profileId && info.primary) {
+      content.append(button("고유 프로필 연결", () => {
+        dialog.close();
+        void profiles.settings(opener, selected);
+      }));
+    }
     if (info.listingHidden) {
       content.append(node("p", "inbox-help", "관리자가 이 대장장이를 목록에서 숨겼습니다. 내용을 수정해도 관리자가 숨김을 해제하기 전까지는 공개되지 않습니다."));
     }
@@ -974,7 +988,7 @@ export function installBlacksmithInbox(adapter) {
     const save = button("저장", async () => {
       save.disabled = true; error.hidden = true;
       try {
-        const values = fields.read(), listing = inboxListing(values);
+        const values = fields.read(), listing = publicInboxListing(values);
         const privateTerms = fields.readPrivate();
         await request(`/${selected.id}`, {room:selected, method:"PATCH", body:privateTerms ? {privateTerms} : {listing}});
         if (!info?.profileId) rememberListing(values);
@@ -1075,7 +1089,8 @@ export function installBlacksmithInbox(adapter) {
   function renderPanel() {
     if (!panel?.open) return;
     panel.classList.toggle("inbox-dialog--queue", Boolean(room));
-    panel.classList.toggle("inbox-dialog--directory", !room && entryMode === "directory");
+    panel.classList.toggle("inbox-dialog--directory", !room);
+    panel.classList.toggle("inbox-dialog--create", !room && entryMode === "create");
     panelCleanup?.(); panelCleanup = null;
     const body = panel.querySelector(".inbox-body"); body.replaceChildren();
     renderHeader();
@@ -1209,7 +1224,7 @@ export function installBlacksmithInbox(adapter) {
           fields = listingFields(profile.listing, adapter.multiplier, "create");
           fields.root.addEventListener("input", clearError);
           previous.replaceWith(fields.root);
-        }
+        } else fields.unlock();
         clearError();
         banner.replaceWith(profiles.banner(data, error));
       });
@@ -1221,7 +1236,7 @@ export function installBlacksmithInbox(adapter) {
       clearError();
       let token;
       try {
-        const label = inboxLabel(name.value), values = fields.read(), listing = inboxListing(values), privateTerms = fields.readPrivate();
+        const label = inboxLabel(name.value), values = fields.read(), listing = publicInboxListing(values), privateTerms = fields.readPrivate();
         const create = async () => {
           if (!dialog.open || disposed) return;
           const existing = readRooms();
@@ -1263,7 +1278,7 @@ export function installBlacksmithInbox(adapter) {
   const applicantId = new URL(location.href).searchParams.get("inbox");
   const publicProfile = new URL(location.href).searchParams.get("smith");
   if (!applicantId && validId(publicProfile)) profiles.showPublic(publicProfile,launch,room ? null : openForm);
-  const loginResult = location.hash.match(/^#smith-login-(ok|error|expired|cancel)$/u)?.[1];
+  const loginResult = location.hash.match(/^#smith-login-(ok|error|expired|cancel|blocked)$/u)?.[1];
   if (!applicantId && loginResult) {
     window.history.replaceState(null,"",location.pathname+location.search);
     entryMode="create";
@@ -1347,6 +1362,11 @@ export function installBlacksmithInbox(adapter) {
       submit.disabled = !canSubmit || Boolean(invalid);
     }
     adapter.onCalculationChange(syncSelection);
+    function showRate(terms) {
+      const groups = rateGroups(terms);
+      const plan = mine ? planForQuote(terms) : groups.find(g=>g.worlds.includes(preferredWorld)) ?? groups[0];
+      adapter.setApplicationPlan(plan?.rate != null ? plan : null);
+    }
     function renderApplication() {
       clearTimeout(completionTimer);
       const completionRemaining = !mine && Number.isFinite(completed?.completedAt) ? (completed.localExpiresAt ?? completed.completedAt + 300000) - Date.now() : 0;
@@ -1354,6 +1374,7 @@ export function installBlacksmithInbox(adapter) {
       const remainingEdits = Math.max(0, INBOX_EDIT_LIMIT - (mine?.version ?? 0));
       help.hidden = unavailable || (targetRoom?.accepting === false && !mine && completionRemaining <= 0); actions.hidden = unavailable;
       const terms = mine ? JSON.parse(mine.quote ?? "null") : targetRoom?.terms;
+      showRate(terms);
       const key = JSON.stringify(terms?.excluded ?? []);
       if (key !== exclusionKey) {
         exclusionKey = key;
@@ -1460,6 +1481,7 @@ export function installBlacksmithInbox(adapter) {
       const world = button("", () => {
         openWorldPicker(world, choices, selectedWorld, choice => {
           selectedWorld = preferredWorld = choice;
+          showRate(terms);
           error.textContent = "";
           updateRate();
         });
@@ -1467,29 +1489,34 @@ export function installBlacksmithInbox(adapter) {
       world.setAttribute("aria-haspopup","dialog");
       world.disabled = !requiresWorld;
       const identity = node("div","inbox-applicant-identity");
-      identity.append(world,nickname);
+      if (choices.length) identity.append(world);
+      else identity.classList.add("inbox-applicant-identity--solo");
+      identity.append(nickname);
       const preview = node("pre", "inbox-equipment", formatEquipmentText(items));
       const bot = node("div", "inbox-bot"), error = node("p", "inbox-status"); error.setAttribute("role", "status");
-      let widget; const id = edit?.id ?? crypto.randomUUID();
+      const id = edit?.id ?? crypto.randomUUID();
       const send = button(edit ? "수정 저장" : "신청 보내기", async () => {
+        if (!verification.begin()) return;
+        let token;
+        error.textContent = "";
         try {
           if (requiresWorld && !selectedWorld) { world.focus(); throw new Error("신청할 월드를 선택해 주세요."); }
           const name = inboxLabel(nickname.value, 20);
-          if (!widget?.token()) throw new Error("봇 확인을 완료해 주세요.");
-          send.disabled = true;
+          token = verification.token();
+          if (!token) return;
           await request(`/${applicantId}/${edit ? "my-request" : "requests"}`, { method: edit ? "PATCH" : "POST", applicantToken,
-            body: { id, nickname: name, items, conditions, ...(edit ? { version: edit.version } : {termsVersion}), ...(!edit && selectedWorld && {world:selectedWorld}), token: widget.token() } });
+            body: { id, nickname: name, items, conditions, ...(edit ? { version: edit.version } : {termsVersion}), ...(!edit && selectedWorld && {world:selectedWorld}), token } });
           rememberApplication(applicantId,true);
           if (edit) stopEditing();
           await refreshApplication();
           content.replaceChildren(node("strong", "", edit ? "신청이 수정되었습니다." : "신청이 접수되었습니다."), button("닫기", () => dialog.close()));
-          widget?.remove(); widget = null;
+          verification.remove();
         } catch (e) {
           error.textContent = e.message;
           if (e.status===409 && e.message.includes("공개 조건")) send.hidden=true;
           if ([404, 409, 410].includes(e.status)) void refreshApplication();
         }
-        finally { send.disabled = false; widget?.reset(); }
+        finally { verification.finish(Boolean(token)); }
       }, "inbox-button is-primary");
       const estimates=node("div","quote-sheet");
       const row=(label,value)=>{
@@ -1512,7 +1539,7 @@ export function installBlacksmithInbox(adapter) {
         ];
         details.replaceChildren();
         for (const plan of plans) {
-          const title = selectedWorld || (requiresWorld ? groupLabel(groups,plan) : edit ? "접수 당시" : "대장장이 배율");
+          const title = selectedWorld || (requiresWorld ? groupLabel(groups,plan) : edit ? "접수 당시 기본 배율" : "기본 배율");
           details.append(row(title,rateText(plan?.rate)));
           if (plan?.bands?.length) details.append(node("p","inbox-help",bandText(plan)));
         }
@@ -1526,8 +1553,10 @@ export function installBlacksmithInbox(adapter) {
       updateRate();
       content.append(node("strong", "", targetRoom.name), identity, preview, estimates);
       content.append(bot, error, send);
-      dialog.addEventListener("close", () => widget?.remove(), { once: true });
-      void botWidget(bot, "inbox_submit").then(value => { widget = value; }).catch(e => { error.textContent = e.message; });
+      bot.classList.add("inbox-submit-verification");
+      const verification = verifyAction(send, bot, "inbox_submit");
+      dialog.addEventListener("close", verification.remove, { once: true });
+      void verification.start();
     }
   }
 }

@@ -36,6 +36,12 @@ export function inboxListing(value) {
   return inboxDetails(value, true);
 }
 
+export function publicInboxListing(value) {
+  const listing = inboxListing(value);
+  if (listing && !applicationWorlds(listing).length) throw new Error("공개하려면 진행 월드를 한 곳 이상 선택해 주세요.");
+  return listing;
+}
+
 export function inboxLabel(value, max = 32) {
   if (typeof value !== "string") throw new Error("이름을 입력해 주세요.");
   const label = value.trim().normalize("NFC");

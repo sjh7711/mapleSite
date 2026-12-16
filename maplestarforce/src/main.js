@@ -1750,7 +1750,7 @@ function multiplierAdder(cost) {
 function renderMultipliers(cost) {
   if (requestPlan?.bands?.length) {
     const label = document.createElement("strong");
-    label.textContent = "구간별 배율 적용";
+    label.textContent = "기본 ×" + state.multiplier.toFixed(2) + " · 구간별 배율 적용";
     elements.multipliers.replaceChildren(label);
     const price = quoteCost(lastResults,requestPlan);
     elements.totalCost.textContent = price == null ? "계산 불가" : formatMeso(price);
@@ -2412,6 +2412,11 @@ export const equipmentTextTransfer = import.meta.env.VITE_STARFORCE_TEXT_TRANSFE
 export const blacksmithInbox = import.meta.env.VITE_STARFORCE_INBOX_ENABLED === "true" ? {
   getItems: () => state.items,
   getCharacterName: () => currentCharacterName(),
+  setApplicationPlan(plan) {
+    if (JSON.stringify(requestPlan) === JSON.stringify(plan)) return;
+    setRequestMultiplier(plan);
+    update();
+  },
   setEquipmentRestriction(check = checkingEquipment) {
     if (equipmentRestriction === check) return;
     equipmentRestriction = check;
