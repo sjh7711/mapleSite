@@ -1,4 +1,11 @@
+import { openDiscordLogin } from "./blacksmith-login.js";
 import { inboxLabel, inboxDetails } from "./blacksmith-inbox-schema.js";
+
+export const loginErrors = {
+  error: "디스코드 로그인에 실패했습니다.",
+  expired: "로그인 시간이 지났습니다. 다시 시도해 주세요.",
+  cancel: "디스코드 로그인을 취소했습니다.",
+};
 
 export function profileAddress(id) {
   const url = new URL("./", location.href);
@@ -9,50 +16,67 @@ export function profileAddress(id) {
 // The profile key in the share URL carries no management authority.
 export function profileTools({ node, input, button, request, modal, copy, listingFields, multiplier,
   refresh, restore, signedOut, directoryCard }) {
-  async function login(trigger, error) {
+  async function login(trigger, error, onSignedIn) {
     trigger.disabled = true;
+    error.textContent = "";
     try {
-      const {url} = await request("/discord/start",{method:"POST",body:{}});
-      const target = new URL(url);
-      if (target.origin !== "https://discord.com" || target.pathname !== "/oauth2/authorize")
-        throw new Error("로그인 주소를 확인할 수 없습니다.");
-      location.assign(target.href);
-    } catch (e) {
-      error.textContent=e.message;
-      trigger.disabled=false;
-    }
+      await openDiscordLogin(request, async result => {
+        if (result !== "ok") {
+          error.textContent = loginErrors[result];
+          return;
+        }
+        try {
+          // A tab message is only a hint. Confirm the account with the server before restoring UI.
+          const data = await request("/discord/profile");
+          if (!data.profile) throw new Error(loginErrors.error);
+          if (trigger.isConnected) onSignedIn(data);
+          else if (data.room) restore(data.room);
+          else refresh();
+        } catch (e) { error.textContent = e.message; }
+      });
+    } catch (e) { error.textContent = e.message; }
+    finally { trigger.disabled = false; }
   }
-  function signIn(enabled, error) {
+  function signIn(enabled, error, onSignedIn) {
     const box=node("section","smith-auth");
     const text=node("div","smith-auth-copy");
     text.append(node("strong","","고유 대장장이 프로필"),
       node("span","inbox-help",enabled ? "다른 기기에서도 같은 디스코드 계정으로 로그인하면 진행 중인 대기열을 다시 열 수 있습니다." : "디스코드 로그인에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."));
-    const action=button(enabled?"로그인":"연동 준비 중",e=>login(e.currentTarget,error),"inbox-button smith-signin");
-    if (enabled) action.setAttribute("aria-label", "디스코드 로그인");
+    const action=button(enabled?"로그인":"연동 준비 중",e=>login(e.currentTarget,error,onSignedIn),"inbox-button smith-signin");
+    if (enabled) {
+      action.setAttribute("aria-label", "디스코드 로그인");
+      action.title = "새 탭에서 디스코드 로그인";
+      action.setAttribute("aria-description", "새 탭에서 열립니다.");
+    }
     action.disabled=!enabled;
     box.append(text,action);
     return box;
   }
-  function banner(data, error) {
-    if (!data?.profile) return signIn(data?.enabled,error);
+  function banner(data, error, onSignedIn) {
+    if (!data?.profile) return signIn(data?.enabled,error,onSignedIn);
     const box=node("section","smith-auth");
     const text=node("div","smith-auth-copy");
     text.append(node("strong","","@"+data.profile.username),node("span","inbox-help","고유 프로필로 개설합니다. 목록 공개는 선택입니다."));
     box.append(text,button("프로필 설정",e=>settings(e.currentTarget)));
     return box;
   }
-  async function settings(opener, currentRoom = null) {
+  async function settings(opener, currentRoom = null, accountData = null) {
     const {dialog,content}=modal("고유 대장장이 프로필",opener,true);
     const error=node("p","inbox-status is-error");
     error.setAttribute("role","alert");
     content.append(node("p","inbox-help","프로필 확인 중…"));
     try {
-      const data=await request("/discord/profile");
+      const data=accountData ?? await request("/discord/profile");
       if (!dialog.open) return;
       const p=data.profile;
       content.replaceChildren();
       if (!p) {
-        content.append(signIn(data.enabled,error),node("p","inbox-help","디스코드 계정 연결은 게임 캐릭터 소유 인증과 별개입니다."),error);
+        const signInBox = signIn(data.enabled, error, account => {
+          dialog.close();
+          if (account.room) restore(account.room);
+          else void settings(opener, currentRoom, account);
+        });
+        content.append(signInBox,node("p","inbox-help","디스코드 계정 연결은 게임 캐릭터 소유 인증과 별개입니다."),error);
         return;
       }
       const address=profileAddress(p.id);

@@ -51,6 +51,13 @@ async function start() {
   if (!Object.hasOwn(entries, tool)) return;
   const textTransfer = tool === "starforce" && import.meta.env.VITE_STARFORCE_TEXT_TRANSFER_ENABLED === "true";
   const inbox = tool === "starforce" && import.meta.env.VITE_STARFORCE_INBOX_ENABLED === "true";
+  if (inbox && location.hash.startsWith("#smith-login-")) {
+    const { finishDiscordLoginTab } = await import("./blacksmith-login.js");
+    if (await finishDiscordLoginTab()) {
+      window.calculatorStartup?.finish();
+      return;
+    }
+  }
   const features = [];
   if (textTransfer) features.push({
     name: "장비목록 복사·붙여넣기",
