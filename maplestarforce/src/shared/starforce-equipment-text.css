@@ -2,12 +2,30 @@
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+.page__head:has(.equipment-text-actions) {
+  gap: 6px;
+  align-items: center;
+}
 .equipment-text-actions {
+  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   flex: none;
   gap: 6px;
   max-width: 100%;
+}
+@media (max-width: 414px) {
+  .page__head:has(.equipment-text-actions) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .page__head:has(.equipment-text-actions) .page__title-row { display: contents; }
+  .page__head:has(.equipment-text-actions) .page__brand { grid-area: 1 / 1; }
+  .page__head:has(.equipment-text-actions) .inbox-launch { grid-area: 1 / 2; justify-self: start; }
+  .page__head:has(.equipment-text-actions) .menu-button { grid-area: 1 / 3; }
+  .page__head .equipment-text-actions { grid-area: 2 / 1 / 3 / 3; }
+  .page__head:has(.equipment-text-actions) .theme-toggle { grid-area: 2 / 3; justify-self: start; }
 }
 .equipment-text-dialog {
   box-sizing: border-box;

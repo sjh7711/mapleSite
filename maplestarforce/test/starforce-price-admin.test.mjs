@@ -12,6 +12,8 @@ const password = "this-is-a-fixture-only-password-12345";
 let mf, db;
 before(async () => {
   const bundle = await build({ stdin: { resolveDir: root, contents: `
+    import { onRequest as submitReport } from './functions/api/price-reports/report.ts';
+    import { onRequest as viewReports } from './functions/api/admin/price-reports.ts';
     import { onRequest as prices } from './functions/api/starforce-prices.ts';
     import { onRequest as session } from './functions/api/admin/session.ts';
     import { onRequest as admin } from './functions/api/admin/starforce-prices.ts';
@@ -20,7 +22,8 @@ before(async () => {
     import { onRequest as page } from './functions/admin/_middleware.ts';
     export default { fetch(request,env,ctx) {
       const path=new URL(request.url).pathname;
-      const fn=path==='/api/starforce-prices'?prices:path==='/api/admin/session'?session:
+      const fn=path==='/api/price-reports/report'?submitReport:path==='/api/admin/price-reports'?viewReports:
+        path==='/api/starforce-prices'?prices:path==='/api/admin/session'?session:
         path==='/api/admin/starforce-prices'?admin:path==='/api/soul-ether-prices'?soulPrices:
         path==='/api/admin/soul-ether-prices'?soulAdmin:page;
       return fn({request,env,waitUntil:p=>ctx.waitUntil(p),next:async()=>new Response('PRIVATE ADMIN PAGE')});
@@ -208,4 +211,50 @@ test("환불 기본가는 인증된 관리자가 저장하며 기존 스페어�
   assert.equal(document.abilityHonorPriceMan, 300);
   const admin = await call(adminEndpoint, { cookie });
   assert.deepEqual((await admin.json()).addOptionFlamePrices, document.addOptionFlamePrices);
+});
+
+test("운영 시세는 직접 입력한 값만 모으고 기존 관리자 세션으로만 조회한다",async()=>{
+  // All requests are dispatched inside the local Miniflare fixture.
+  const host = "https://starforce.pages.dev";
+  const report = "/api/price-reports/report", view = "/api/admin/price-reports";
+  const post = (body,cookie="",origin=host) => mf.dispatchFetch(host+report,{
+    method:"POST", headers:{"Content-Type":"application/json", Origin:origin, Cookie:cookie},
+    body:JSON.stringify(body)
+  });
+  const get = (date,cookie="") => mf.dispatchFetch(host+view+"?date="+date, {headers:{Cookie:cookie}});
+  const body = price => ({tool:"craft",values:[{item:"seedOil",price}]});
+  assert.equal((await get("live")).status,401);
+  assert.equal((await call(report,{method:"POST",body:body(3)})).status,404);
+  assert.equal((await post(body(10),"",base)).status,403);
+  assert.equal((await post({...body(10),character:"name"})).status,400);
+  assert.equal((await post(body(0))).status,400);
+  const saved = await post(body(123456));
+  assert.equal(saved.status,200,await saved.clone().text());
+  const raw = saved.headers.get("set-cookie");
+  assert.match(raw,/Secure; HttpOnly; SameSite=Strict/);
+  const browser = raw.split(";")[0];
+  assert.equal((await post(body(234567),browser)).status,200);
+  assert.equal((await post({tool:"starforce",values:[{item:"dreamy-belt",price:3500000000}]},browser)).status,200);
+  assert.equal((await get("live",browser)).status,401);
+  const admin = await login();
+  const res = await get("live",admin);
+  assert.equal(res.status,200,await res.clone().text());
+  assert.equal(res.headers.get("cache-control"),"no-store");
+  const stats = await res.json();
+  assert.equal(stats.rows.length,2);
+  const oil = stats.rows.find(row=>row.item==="seedOil");
+  assert.deepEqual([oil.price,oil.count,oil.duplicates],[234567,1,1]);
+  assert(!JSON.stringify(stats).includes("actor"));
+  assert.equal((await get("bad",admin)).status,400);
+  const past = Date.now()-5*86400000;
+  const day = Math.floor((past+32400000)/86400000);
+  await db.batch([
+    db.prepare("UPDATE price_report_samples SET time=?,day=?").bind(past,day),
+    db.prepare("UPDATE price_report_state SET updated=0,lease=0")
+  ]);
+  const archived = await (await get(day,admin)).json();
+  assert.deepEqual(archived.dates,[day]);
+  assert.equal(archived.rows.length,2);
+  assert.equal((await (await get("-1",admin)).json()).rows.length,0);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM price_report_samples").first()).n,0);
 });

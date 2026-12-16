@@ -11,8 +11,9 @@ export function renderStarforceStartupShell(html, { textTransfer, inbox }) {
     actions += action("", 'data-equipment-copy aria-label="현재 슬롯의 장비목록을 텍스트로 복사"', icon('<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>'), "장비목록 복사");
     actions += action("equipment-text-paste", 'aria-label="장비목록 붙여넣기"', icon('<path d="M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="6" rx="2"/><path d="M8 13h8m-8 4h5"/>'), "장비목록 붙여넣기");
   }
-  if (inbox) actions += action("inbox-launch", 'aria-label="대장장이 예약"', icon('<path stroke-linecap="round" stroke-linejoin="round" d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9m-3-3 3-3 9 9-3 3z"/>'), "대장장이 예약");
-  html = html.replace("<!-- equipment-text-actions -->", actions ? `<div class="equipment-text-actions">${actions}</div>` : "");
+  let reservation = "";
+  if (inbox) reservation = action("inbox-launch", 'aria-label="대장장이 예약"', icon('<path stroke-linecap="round" stroke-linejoin="round" d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9m-3-3 3-3 9 9-3 3z"/>'), "대장장이 예약");
+  html = html.replace("<!-- equipment-text-actions -->", reservation + (actions ? `<div class="equipment-text-actions">${actions}</div>` : ""));
   for (const [id, labels] of [
     ["event", ["없음", "30%", "파감", "샤타"]], ["mvp", ["없음", "실버", "골드", "다이아"]],
     ["pc", ["미적용", "적용"]], ["slots", ["1", "2", "3"]],

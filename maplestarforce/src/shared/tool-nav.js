@@ -8,6 +8,7 @@ const TOOLS = [
   { id: "pet", name: "자석펫", href: "pet/" },
   { id: "soul", name: "소울", href: "soul/" },
   { id: "hexa-stat", name: "헥사 스탯", href: "hexa-stat/" },
+  { id: "craft", name: "제작", href: "craft/" },
 ];
 
 export function getTools() {
@@ -15,6 +16,7 @@ export function getTools() {
 }
 
 export const TOOL_ITEM_ICONS = {
+  craft: "tool-icons/wealth-potion-recipe.png",
   potential: "tool-icons/black-cube.png",
   additional: "tool-icons/white-additional-cube.png",
   "add-option": "tool-icons/black-rebirth-flame.png",

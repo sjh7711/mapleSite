@@ -61,9 +61,6 @@ export function installResultShare(tool, { shared, error }, { getEquipmentText, 
   if (getEquipmentText && pasteButton) {
     const actions = titleRow.querySelector(".equipment-text-actions") ?? element("div", "equipment-text-actions");
     actions.append(button, pasteButton);
-    // Keep all three actions together when the mobile header wraps.
-    const inboxLaunch = header.querySelector(".inbox-launch");
-    if (inboxLaunch) actions.append(inboxLaunch);
     titleRow.append(actions);
   } else {
     titleRow.append(button);

@@ -14,7 +14,7 @@ test("초기 HTML의 두 줄 제목은 활성 계산기 메뉴와 일치하고 �
     let html = render(await readFile(filename, "utf8"), { filename });
     if (id === "starforce") {
       html = renderStarforceStartupShell(html, { textTransfer: true, inbox: true });
-      assert.match(html, /class="equipment-text-actions">.*data-equipment-copy.*inbox-launch/u);
+      assert.match(html, /inbox-launch.*class="equipment-text-actions">.*data-equipment-copy.*equipment-text-paste/u);
     }
     assert.ok(html.includes(`<title>스타포스 데브 | ${name}</title>`), id);
     assert.equal(html.match(/<h1>/gu)?.length, 1, id);
