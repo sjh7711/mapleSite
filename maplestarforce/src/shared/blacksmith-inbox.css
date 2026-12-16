@@ -241,6 +241,8 @@
   }
   .inbox-directory-results {
     flex: 1 1 0; min-height: 150px; overflow-y: auto; overscroll-behavior: contain;
+    /* 필터 정렬을 유지하면서 스크롤 영역 양끝에 포커스 테두리 공간을 둔다. */
+    margin-inline: -4px; padding-inline: 4px;
   }
 }
 @media (max-height: 619px) {
