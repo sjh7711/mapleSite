@@ -1699,22 +1699,7 @@
 }
 
 .page--calculator .target-preset-actions {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
   margin: 0 0 10px;
-}
-
-.page--calculator .target-preset-options {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-left: auto;
-  justify-content: flex-start;
-  gap: 6px;
 }
 
 .page--calculator .option-preset-apply {
@@ -1741,7 +1726,7 @@
   width: 100%;
 }
 
-.attack-preset-dialog {
+.potential-preset-dialog {
   width: min(400px, 100% - 24px);
   max-width: none;
   max-height: calc(100dvh - 32px);
@@ -1755,51 +1740,51 @@
   overscroll-behavior: contain;
 }
 
-.attack-preset-dialog::backdrop {
+.potential-preset-dialog::backdrop {
   background: rgb(0 0 0 / 62%);
 }
 
-.attack-preset-panel {
+.potential-preset-panel {
   display: grid;
   gap: 14px;
   padding: clamp(14px, 4vw, 20px);
 }
 
-.attack-preset-head {
+.potential-preset-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.page--calculator .attack-preset-head h2 {
+.page--calculator .potential-preset-head h2 {
   margin: 0;
   font-size: 1.08rem;
 }
 
-.page--calculator .attack-preset-head .icon-button {
+.page--calculator .potential-preset-head .icon-button {
   width: 32px;
   height: 32px;
   font-size: 1.35rem;
   line-height: 1;
 }
 
-.attack-preset-choices,
-.attack-preset-footer {
+.potential-preset-choices,
+.potential-preset-footer {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
-.page--calculator .attack-preset-choices .chip {
+.page--calculator .potential-preset-choices .chip {
   justify-content: center;
   min-height: 40px;
   padding-inline: 4px;
   font-size: 0.86rem;
 }
 
-.attack-preset-preview {
+.potential-preset-preview {
   position: relative;
   margin: 0;
   padding: 0 12px 0 36px;
@@ -1814,31 +1799,46 @@
   word-break: keep-all;
 }
 
-.attack-preset-preview li {
+.potential-preset-preview li {
   padding: 9px 0 9px 3px;
 }
 
-.attack-preset-preview li::marker {
+/* 드메를 켜고 꺼도 스위치와 적용 버튼의 위치를 유지한다. */
+.potential-preset-preview[data-kind="accessory"] {
+  display: flex;
+  flex-direction: column;
+  height: min(280px, 44dvh);
+  max-height: none;
+}
+
+.potential-preset-preview[data-kind="accessory"] li {
+  flex: 1 0 auto;
+  align-content: center;
+  padding-block: 5px;
+  text-wrap: balance;
+}
+
+.potential-preset-preview li::marker {
   color: var(--muted);
   font-size: 0.76rem;
 }
 
-.attack-preset-preview li + li {
+.potential-preset-preview li + li {
   border-top: 1px solid var(--line);
 }
 
-.attack-preset-notice {
+.potential-preset-notice {
   margin: 0;
   color: var(--muted);
   font-size: 0.8rem;
   word-break: keep-all;
 }
 
-.attack-preset-footer {
+.potential-preset-footer {
   grid-template-columns: 1fr 2.2fr;
 }
 
-.page--calculator .attack-preset-footer .button {
+.page--calculator .potential-preset-footer .button {
   margin: 0;
   min-height: 42px;
   padding-inline: 6px;
@@ -5028,10 +5028,6 @@ html[data-equipment-tooltip-layout] {
 
   .page--calculator .profile-saved-character__remove {
     width: 30px;
-  }
-
-  .page--calculator .target-preset-options {
-    margin-left: 0;
   }
 
   .page--calculator .option-preset-apply {

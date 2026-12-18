@@ -54,13 +54,19 @@ export function potentialIgnoreDefenseSwitch(checked, onClick) {
   return button;
 }
 
+export function potentialPresetPreviewLabels(preset) {
+  if (!preset) return [];
+  return preset.targetSetLabels ?? preset.targetSets.map((targets) =>
+    targets.map(formatPotentialTargetSummary).join(" + "));
+}
+
 // 옵션을 바꾸는 동안에는 미리보기만 갱신하고 적용할 때 한 번에 저장한다.
-export function openAttackPresetDialog(opener, { initial, prepare, apply, replacesTargets }) {
-  const dialog = element("dialog", "attack-preset-dialog");
-  const panel = element("div", "attack-preset-panel");
-  const header = element("div", "attack-preset-head");
+export function openPotentialPresetDialog(opener, { initial, prepare, apply, replacesTargets }) {
+  const dialog = element("dialog", "potential-preset-dialog");
+  const panel = element("div", "potential-preset-panel");
+  const header = element("div", "potential-preset-head");
   const title = element("h2", "", opener.textContent);
-  title.id = "attack-preset-title";
+  title.id = "potential-preset-title";
   dialog.setAttribute("aria-labelledby", title.id);
   const close = element("button", "icon-button", "×");
   close.type = "button";
@@ -68,10 +74,11 @@ export function openAttackPresetDialog(opener, { initial, prepare, apply, replac
   close.addEventListener("click", () => dialog.close());
   header.append(title, close);
 
-  const choices = element("div", "attack-preset-choices");
-  const list = element("ol", "attack-preset-preview");
+  const choices = element("div", "potential-preset-choices");
+  const list = element("ol", "potential-preset-preview");
+  list.dataset.kind = initial.preset.kind;
   list.setAttribute("aria-label", "적용할 옵션 세트");
-  const footer = element("div", "attack-preset-footer");
+  const footer = element("div", "potential-preset-footer");
   const cancel = element("button", "button button--quiet button--compact", "취소");
   cancel.type = "button";
   cancel.addEventListener("click", () => dialog.close());
@@ -84,23 +91,24 @@ export function openAttackPresetDialog(opener, { initial, prepare, apply, replac
   let preview = initial;
   const refresh = () => {
     const { preset, valid, isApplied } = preview;
-    list.replaceChildren(...(preset?.targetSetLabels ?? []).map((label) => element("li", "", label)));
+    const labels = potentialPresetPreviewLabels(preset);
+    list.replaceChildren(...labels.map((label) => element("li", "", label)));
     list.scrollTop = 0;
     submit.disabled = !valid || isApplied;
     submit.textContent = valid
-      ? `정옵션 ${preset.targetSets.length}세트 ${isApplied ? "적용됨" : "적용"}`
+      ? `${preset.includesNearOptimal ? "정옵션 -3%" : "정옵션"} ${preset.targetSets.length}세트 ${isApplied ? "적용됨" : "적용"}`
       : "적용할 수 없습니다";
   };
-  const option = (label, key, field, checked, help, disabled = false) => {
+  const option = (label, key, field, checked, help, { disabled = false, revealType } = {}) => {
     draft[field] = checked;
     const toggle = toggleChip(label, checked, () => {
       draft[field] = !draft[field];
       toggle.setAttribute("aria-pressed", String(draft[field]));
       preview = prepare(draft);
       refresh();
-      if (field === "presetIncludeIgnoreDefense" && draft[field]) {
+      if (revealType && draft[field]) {
         const first = preview.preset?.targetSets.findIndex((targets) =>
-          targets.some(({ type }) => type === "ignore-defense"));
+          targets.some(({ type }) => type === revealType));
         list.scrollTop = list.children[first]?.offsetTop ?? 0;
       }
     }, disabled, { key });
@@ -108,15 +116,23 @@ export function openAttackPresetDialog(opener, { initial, prepare, apply, replac
     choices.append(toggle);
   };
   const { preset } = initial;
-  if (preset.canIncludePpyogong) {
-    option("뾰공 포함", "preset-include-ppyogong", "presetIncludePpyogong", preset.includesPpyogong,
-      "첫 줄의 낮은 보공 수치가 들어간 세트를 포함합니다.");
+  if (preset.kind === "accessory") {
+    option("-3% 포함", "preset-include-near-optimal", "presetIncludeNearOptimal",
+      preset.includesNearOptimal, "장신구 STR·DEX·INT·LUK 목표에 정옵션 -3%까지 포함합니다. Lv.250은 30%, Lv.200은 27% 이상입니다.");
+    option("드메 포함", "preset-include-drop-meso", "presetIncludeDropMeso",
+      preset.includesDropMeso, "아이템 드롭률, 메소 획득량, 드롭·메획 혼합 목표를 정옵션 세트에 포함합니다.",
+      { revealType: "drop" });
+  } else {
+    if (preset.canIncludePpyogong) {
+      option("뾰공 포함", "preset-include-ppyogong", "presetIncludePpyogong", preset.includesPpyogong,
+        "첫 줄의 낮은 보공 수치가 들어간 세트를 포함합니다.");
+    }
+    option("방무 1줄 포함", "preset-include-ignore-defense", "presetIncludeIgnoreDefense",
+      preset.includesIgnoreDefense, preset.canIncludeIgnoreDefense
+        ? "방무는 최대 한 줄만 정옵션에 포함합니다."
+        : "선택한 공식 확률표에서는 방무 옵션을 사용할 수 없습니다.",
+      { disabled: !preset.canIncludeIgnoreDefense, revealType: "ignore-defense" });
   }
-  option("방무 1줄 포함", "preset-include-ignore-defense", "presetIncludeIgnoreDefense",
-    preset.includesIgnoreDefense, preset.canIncludeIgnoreDefense
-      ? "방무는 최대 한 줄만 정옵션에 포함합니다."
-      : "선택한 공식 확률표에서는 방무 옵션을 사용할 수 없습니다.",
-    !preset.canIncludeIgnoreDefense);
   submit.addEventListener("click", () => {
     if (!preview.valid || preview.isApplied) return;
     dialog.close();
@@ -124,7 +140,7 @@ export function openAttackPresetDialog(opener, { initial, prepare, apply, replac
   });
   panel.append(header, choices, list);
   if (replacesTargets) {
-    panel.append(element("p", "attack-preset-notice", "적용하면 현재 목표 옵션을 모두 교체합니다."));
+    panel.append(element("p", "potential-preset-notice", "적용하면 현재 목표 옵션을 모두 교체합니다."));
   }
   panel.append(footer);
   dialog.append(panel);

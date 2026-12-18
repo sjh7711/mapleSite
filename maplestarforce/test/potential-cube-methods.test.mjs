@@ -135,19 +135,22 @@ test("목표 프리셋은 계산 결과 아래에서 저장·불러오기·삭�
   assert.match(css, /overflow-y: auto/);
 });
 
-test("윗잠 장신구 정옵션은 -3%와 드메 포함을 독립 전환한다", async () => {
-  const source = await readFile(
-    new URL("../src/shared/potential-page.js", import.meta.url),
-    "utf8",
-  );
-
-  assert.match(source, /presetIncludeNearOptimal: false/u);
-  assert.match(source, /presetIncludeDropMeso: true/u);
-  assert.match(source, /"-3% 포함"/u);
-  assert.match(source, /"드메 포함"/u);
-  assert.match(source, /정옵션 -3%/u);
-  assert.match(source, /정옵션 -3%까지 포함합니다/u);
-  assert.match(source, /Lv\.250은 30%, Lv\.200은 27% 이상/u);
+test("윗잠 장신구 옵션은 공통 프리셋 창에서만 선택하고 적용 전까지 초안을 사용한다", async () => {
+  const [page, form] = await Promise.all([
+    readFile(new URL("../src/shared/potential-page.js", import.meta.url), "utf8"),
+    readFile(new URL("../src/shared/potential-form-ui.js", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /presetIncludeNearOptimal: false/u);
+  assert.match(page, /presetIncludeDropMeso: true/u);
+  assert.match(page, /"장신구 프리셋 적용"/u);
+  assert.match(page, /openPotentialPresetDialog/u);
+  assert.doesNotMatch(page, /target-preset-options|"-3% 포함"|"드메 포함"/u);
+  assert.match(page, /includeNearOptimal: Boolean\(options.presetIncludeNearOptimal\)/u);
+  assert.match(page, /includeDropMeso: options.presetIncludeDropMeso !== false/u);
+  assert.match(form, /"-3% 포함"/u);
+  assert.match(form, /"드메 포함"/u);
+  assert.match(form, /정옵션 -3%까지 포함합니다/u);
+  assert.match(form, /Lv\.250은 30%, Lv\.200은 27% 이상/u);
 });
 
 test("주스탯 %급 목표만 소수점 입력 초안을 유지한다", async () => {
