@@ -22,7 +22,7 @@ import {
 } from "maple-core/potential";
 import { loadPotentialTables } from "./potential-tables.js";
 import {
-  potentialCalculatorLayout, potentialOptionSet, potentialSelectorGroup,
+  potentialCalculatorLayout, potentialOptionSet, potentialSelectorGroup, openAttackPresetDialog,
   potentialEquivalenceSwitch, potentialIgnoreDefenseSwitch,
   potentialSuccessCombinationList, potentialTargetItem,
   emptyTargetPrompt,
@@ -933,6 +933,97 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     );
   }
 
+  function optimalPresetActions(profile) {
+    const { part, grade } = state;
+    if (activeResetMethod().fixedFirstLine || !supportsRegularOptimalPreset({ system, part, grade })) {
+      return null;
+    }
+    const attackType = profile?.attackType ?? state.attackType;
+    const prepare = (options) => {
+      const preset = tableState === "ready"
+        ? getRegularOptimalPreset({
+            system, part, grade, tables, attackType,
+            includeIgnoreDefense: Boolean(options.presetIncludeIgnoreDefense),
+            includePpyogong: Boolean(options.presetIncludePpyogong),
+            includeNearOptimal: Boolean(state.presetIncludeNearOptimal),
+            includeDropMeso: state.presetIncludeDropMeso !== false,
+          })
+        : null;
+      const targetSets = materializePresetTargetSets(preset, {
+        maxTargets: MAX_TARGETS,
+        maxSets: MAX_TARGET_SETS,
+        availableTypes: availableTargetTypes,
+      });
+      const valid = Boolean(preset && targetSets.length === preset.targetSets.length);
+      return { preset, targetSets, valid, isApplied: valid && targetSetsEqual(state.targetSets, targetSets) };
+    };
+    const apply = (targetSets, options) => update(() => {
+      Object.assign(state, options);
+      state.targetSets = targetSets;
+      normalizeTargetSets();
+    });
+    const initial = prepare(state);
+    const { preset, valid, isApplied } = initial;
+    const replacesTargets = state.targetSets.some(({ targets }) =>
+      targets.some((target) => target.type || target.value !== ""));
+    const actions = element("div", "target-preset-actions");
+    const button = element("button", "button option-preset-apply");
+    button.type = "button";
+    button.dataset.key = "regular-optimal-preset";
+    actions.append(button);
+
+    if (preset?.kind === "weapon" || preset?.kind === "emblem") {
+      button.textContent = attackType === "magic" ? "마력 프리셋 적용" : "공격력 프리셋 적용";
+      button.setAttribute("aria-haspopup", "dialog");
+      button.addEventListener("click", () => {
+        openAttackPresetDialog(button, { initial, prepare, apply, replacesTargets });
+      });
+      return actions;
+    }
+
+    if (!preset) {
+      button.disabled = true;
+      button.textContent = `${POTENTIAL_PARTS[part]} 정옵션 적용`;
+      button.title = "선택한 공식 확률표에서 정옵션을 만들 수 없습니다.";
+      return actions;
+    }
+
+    const label = `${preset.includesNearOptimal ? "정옵션 -3%" : "정옵션"} ${preset.targetSets.length}세트`;
+    button.textContent = `${label} ${isApplied ? "적용됨" : "적용"}`;
+    button.disabled = !valid || isApplied;
+    button.title = preset.description;
+    button.addEventListener("click", () => {
+      if (replacesTargets && !window.confirm(`현재 목표 옵션을 모두 지우고 ${preset.name} ${label}로 바꿀까요?`)) return;
+      apply(initial.targetSets);
+    });
+    const presetOptions = element("div", "target-preset-options");
+    const includeNearOptimal = toggleChip(
+      "-3% 포함",
+      Boolean(state.presetIncludeNearOptimal),
+      () => update(() => {
+        state.presetIncludeNearOptimal = !state.presetIncludeNearOptimal;
+      }),
+      false,
+      { key: "preset-include-near-optimal" },
+    );
+    includeNearOptimal.title =
+      "장신구 STR·DEX·INT·LUK 목표에 정옵션 -3%까지 포함합니다. Lv.250은 30%, Lv.200은 27% 이상입니다.";
+    const includeDropMeso = toggleChip(
+      "드메 포함",
+      state.presetIncludeDropMeso !== false,
+      () => update(() => {
+        state.presetIncludeDropMeso = state.presetIncludeDropMeso === false;
+      }),
+      false,
+      { key: "preset-include-drop-meso" },
+    );
+    includeDropMeso.title =
+      "아이템 드롭률, 메소 획득량, 드롭·메획 혼합 목표를 정옵션 세트에 포함합니다.";
+    presetOptions.append(includeNearOptimal, includeDropMeso);
+    actions.append(presetOptions);
+    return actions;
+  }
+
   function targetCard() {
     if (state.calculationMode === "rank-up") {
       return rankUpTargetCard();
@@ -1001,148 +1092,10 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     });
     const targetActions = chipRow(resetTargets, equivalenceToggle, ignoreDefenseToggle);
 
-    let presetAction = null;
-    const supportsPreset = !activeResetMethod().fixedFirstLine && supportsRegularOptimalPreset({
-      system,
-      part: state.part,
-      grade: state.grade,
-    });
-    if (supportsPreset) {
-      const presetAttackType = profile?.attackType ?? state.attackType;
-      const preset = tableState === "ready"
-        ? getRegularOptimalPreset({
-            system,
-            part: state.part,
-            grade: state.grade,
-            tables,
-            attackType: presetAttackType,
-            includeIgnoreDefense: Boolean(state.presetIncludeIgnoreDefense),
-            includePpyogong: Boolean(state.presetIncludePpyogong),
-            includeNearOptimal: Boolean(state.presetIncludeNearOptimal),
-            includeDropMeso: state.presetIncludeDropMeso !== false,
-          })
-        : null;
-      const presetTargetSets = materializePresetTargetSets(preset, {
-        maxTargets: MAX_TARGETS,
-        maxSets: MAX_TARGET_SETS,
-        availableTypes: availableTargetTypes,
-      });
-      const presetIsValid = Boolean(
-        preset && presetTargetSets.length === preset.targetSets.length,
-      );
-      const isApplied = presetIsValid &&
-        targetSetsEqual(state.targetSets, presetTargetSets);
-      const presetName = POTENTIAL_PARTS[state.part];
-      const presetAttackLabel = preset?.kind === "accessory"
-        ? ""
-        : presetAttackType === "magic" ? "마력 " : "공격력 ";
-      const compactPresetLabel = preset
-        ? `${
-            preset.kind === "accessory" && preset.includesNearOptimal
-              ? "정옵션 -3% "
-              : `${presetAttackLabel}정옵션 `
-          }${preset.targetSets.length}세트 ${isApplied ? "적용됨" : "적용"}`
-        : `${presetName} 정옵션 적용`;
-      const applyPreset = element(
-        "button",
-        "button option-preset-apply",
-        compactPresetLabel,
-      );
-      applyPreset.type = "button";
-      applyPreset.dataset.key = "regular-optimal-preset";
-      applyPreset.disabled = !presetIsValid || isApplied;
-      applyPreset.title = presetIsValid
-        ? preset.description
-        : "선택한 공식 확률표에서 정옵션을 만들 수 없습니다.";
-      applyPreset.addEventListener("click", () => {
-        if (!presetIsValid || isApplied) return;
-        const hasConfiguredTargets = state.targetSets.some(
-          (targetSet) => targetSet.targets.some((target) =>
-            target.type || target.value !== ""
-          ),
-        );
-        if (
-          hasConfiguredTargets &&
-          !window.confirm(
-            `현재 목표 옵션을 모두 지우고 ${preset.name} ${
-              preset.kind === "accessory" && preset.includesNearOptimal
-                ? "정옵션 -3%"
-                : "정옵션"
-            } ${preset.targetSets.length}세트로 바꿀까요?`,
-          )
-        ) return;
-        update(() => {
-          state.targetSets = structuredClone(presetTargetSets);
-          normalizeTargetSets();
-        });
-      });
-      presetAction = element("div", "target-preset-actions");
-      presetAction.append(applyPreset);
-      if (preset?.kind === "accessory") {
-        const presetOptions = element("div", "target-preset-options");
-        const includeNearOptimal = toggleChip(
-          "-3% 포함",
-          Boolean(state.presetIncludeNearOptimal),
-          () => update(() => {
-            state.presetIncludeNearOptimal = !state.presetIncludeNearOptimal;
-          }),
-          false,
-          { key: "preset-include-near-optimal" },
-        );
-        includeNearOptimal.title =
-          "장신구 STR·DEX·INT·LUK 목표에 정옵션 -3%까지 포함합니다. Lv.250은 30%, Lv.200은 27% 이상입니다.";
-        const includeDropMeso = toggleChip(
-          "드메 포함",
-          state.presetIncludeDropMeso !== false,
-          () => update(() => {
-            state.presetIncludeDropMeso = state.presetIncludeDropMeso === false;
-          }),
-          false,
-          { key: "preset-include-drop-meso" },
-        );
-        includeDropMeso.title =
-          "아이템 드롭률, 메소 획득량, 드롭·메획 혼합 목표를 정옵션 세트에 포함합니다.";
-        presetOptions.append(includeNearOptimal, includeDropMeso);
-        presetAction.append(presetOptions);
-      } else if (preset?.kind === "weapon" || preset?.kind === "emblem") {
-        const canToggleIgnoreDefense = Boolean(preset?.canIncludeIgnoreDefense);
-        const includeIgnoreDefense = toggleChip(
-          "방무 1줄 포함",
-          Boolean(state.presetIncludeIgnoreDefense),
-          () => update(() => {
-            if (!canToggleIgnoreDefense) return;
-            state.presetIncludeIgnoreDefense = !state.presetIncludeIgnoreDefense;
-          }),
-          !canToggleIgnoreDefense,
-          { key: "preset-include-ignore-defense" },
-        );
-        includeIgnoreDefense.title = canToggleIgnoreDefense
-          ? "방무는 최대 한 줄만 정옵션에 포함합니다."
-          : "선택한 공식 확률표에서는 방무 옵션을 사용할 수 없습니다.";
-        const presetOptions = element("div", "target-preset-options");
-        if (preset?.canIncludePpyogong) {
-          const includePpyogong = toggleChip(
-            "뾰공 포함",
-            Boolean(state.presetIncludePpyogong),
-            () => update(() => {
-              state.presetIncludePpyogong = !state.presetIncludePpyogong;
-            }),
-            false,
-            { key: "preset-include-ppyogong" },
-          );
-          includePpyogong.title =
-            "공/마 18% + 보공 35%, 보공 95%처럼 첫 줄의 낮은 보공 수치가 들어간 세트를 포함합니다.";
-          presetOptions.append(includePpyogong);
-        }
-        presetOptions.append(includeIgnoreDefense);
-        presetAction.append(presetOptions);
-      }
-    }
-
     return cardWithHead(
       "목표 옵션",
       targetActions,
-      presetAction,
+      optimalPresetActions(profile),
       setList,
       addSet,
     );

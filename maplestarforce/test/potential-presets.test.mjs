@@ -657,3 +657,28 @@ test("무기 공식표의 모든 3줄 결과에서 프리셋과 정옵 패턴 �
     });
   }
 });
+
+test("공격력·마력 프리셋 미리보기는 포함 조건별 실제 적용 세트와 일치한다", async () => {
+  for (const part of [1, 2, 3, 4, 5]) {
+    const tables = await potentialTables(part, 120);
+    for (const attackType of ["attack", "magic"]) {
+      for (const includePpyogong of [false, true]) {
+        for (const includeIgnoreDefense of [false, true]) {
+          const preset = getRegularOptimalPreset({
+            system: "regular", grade: "legendary", part, tables,
+            attackType, includePpyogong, includeIgnoreDefense,
+          });
+          const labels = {
+            "attack-power-percent": "공격력", "magic-power-percent": "마력",
+            "boss-damage": "보공", "ignore-defense": "방무",
+          };
+          const sets = materializePresetTargetSets(preset);
+          assert.ok(sets.length);
+          assert.deepEqual(preset.targetSetLabels, sets.map(({ targets }) => targets
+            .filter(({ type }) => type)
+            .map(({ type, value }) => `${labels[type]} ${value}%`).join(" + ")));
+        }
+      }
+    }
+  }
+});
