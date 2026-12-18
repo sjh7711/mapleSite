@@ -334,6 +334,7 @@ function getOffensePreset({
     name: partInfo.name,
     label: `${partInfo.name} ${attackLabel} 정옵션 ${targetSets.length}세트 적용`,
     description: descriptions.join(" · "),
+    targetSetLabels: descriptions,
     targetSets,
     values: {
       attackLines: attack.lineValues,

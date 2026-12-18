@@ -1,5 +1,5 @@
 import { element } from "./calculator-ui.js";
-import { switchButton } from "./ui.js";
+import { switchButton, toggleChip } from "./ui.js";
 import { formatPotentialTargetSummary } from "./potential-target-ui.js";
 
 // 잠재능력과 소울의 공통 UI. 계산 규칙과 입력 상태는 각 페이지가 관리한다.
@@ -52,6 +52,90 @@ export function potentialIgnoreDefenseSwitch(checked, onClick) {
   const button = switchButton("방무 가치 반영", checked, onClick, { key: "include-ignore-defense" });
   button.title = "모든 옵션 세트에 적용됩니다.";
   return button;
+}
+
+// 옵션을 바꾸는 동안에는 미리보기만 갱신하고 적용할 때 한 번에 저장한다.
+export function openAttackPresetDialog(opener, { initial, prepare, apply, replacesTargets }) {
+  const dialog = element("dialog", "attack-preset-dialog");
+  const panel = element("div", "attack-preset-panel");
+  const header = element("div", "attack-preset-head");
+  const title = element("h2", "", opener.textContent);
+  title.id = "attack-preset-title";
+  dialog.setAttribute("aria-labelledby", title.id);
+  const close = element("button", "icon-button", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", "닫기");
+  close.addEventListener("click", () => dialog.close());
+  header.append(title, close);
+
+  const choices = element("div", "attack-preset-choices");
+  const list = element("ol", "attack-preset-preview");
+  list.setAttribute("aria-label", "적용할 옵션 세트");
+  const footer = element("div", "attack-preset-footer");
+  const cancel = element("button", "button button--quiet button--compact", "취소");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => dialog.close());
+  const submit = element("button", "button option-preset-apply");
+  submit.type = "button";
+  submit.setAttribute("aria-live", "polite");
+  footer.append(cancel, submit);
+
+  const draft = {};
+  let preview = initial;
+  const refresh = () => {
+    const { preset, valid, isApplied } = preview;
+    list.replaceChildren(...(preset?.targetSetLabels ?? []).map((label) => element("li", "", label)));
+    list.scrollTop = 0;
+    submit.disabled = !valid || isApplied;
+    submit.textContent = valid
+      ? `정옵션 ${preset.targetSets.length}세트 ${isApplied ? "적용됨" : "적용"}`
+      : "적용할 수 없습니다";
+  };
+  const option = (label, key, field, checked, help, disabled = false) => {
+    draft[field] = checked;
+    const toggle = toggleChip(label, checked, () => {
+      draft[field] = !draft[field];
+      toggle.setAttribute("aria-pressed", String(draft[field]));
+      preview = prepare(draft);
+      refresh();
+      if (field === "presetIncludeIgnoreDefense" && draft[field]) {
+        const first = preview.preset?.targetSets.findIndex((targets) =>
+          targets.some(({ type }) => type === "ignore-defense"));
+        list.scrollTop = list.children[first]?.offsetTop ?? 0;
+      }
+    }, disabled, { key });
+    toggle.title = help;
+    choices.append(toggle);
+  };
+  const { preset } = initial;
+  if (preset.canIncludePpyogong) {
+    option("뾰공 포함", "preset-include-ppyogong", "presetIncludePpyogong", preset.includesPpyogong,
+      "첫 줄의 낮은 보공 수치가 들어간 세트를 포함합니다.");
+  }
+  option("방무 1줄 포함", "preset-include-ignore-defense", "presetIncludeIgnoreDefense",
+    preset.includesIgnoreDefense, preset.canIncludeIgnoreDefense
+      ? "방무는 최대 한 줄만 정옵션에 포함합니다."
+      : "선택한 공식 확률표에서는 방무 옵션을 사용할 수 없습니다.",
+    !preset.canIncludeIgnoreDefense);
+  submit.addEventListener("click", () => {
+    if (!preview.valid || preview.isApplied) return;
+    dialog.close();
+    apply(preview.targetSets, draft);
+  });
+  panel.append(header, choices, list);
+  if (replacesTargets) {
+    panel.append(element("p", "attack-preset-notice", "적용하면 현재 목표 옵션을 모두 교체합니다."));
+  }
+  panel.append(footer);
+  dialog.append(panel);
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  refresh();
+  opener.after(dialog);
+  dialog.showModal();
+  choices.querySelector("button:enabled")?.focus({ preventScroll: true });
 }
 
 export function potentialOptionSet({ label, targets, onRemove }) {

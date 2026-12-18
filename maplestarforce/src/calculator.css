@@ -1737,6 +1737,113 @@
   cursor: default;
 }
 
+.page--calculator .target-preset-actions > [aria-haspopup="dialog"] {
+  width: 100%;
+}
+
+.attack-preset-dialog {
+  width: min(400px, 100% - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 16px 52px #0004;
+  overscroll-behavior: contain;
+}
+
+.attack-preset-dialog::backdrop {
+  background: rgb(0 0 0 / 62%);
+}
+
+.attack-preset-panel {
+  display: grid;
+  gap: 14px;
+  padding: clamp(14px, 4vw, 20px);
+}
+
+.attack-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.page--calculator .attack-preset-head h2 {
+  margin: 0;
+  font-size: 1.08rem;
+}
+
+.page--calculator .attack-preset-head .icon-button {
+  width: 32px;
+  height: 32px;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.attack-preset-choices,
+.attack-preset-footer {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.page--calculator .attack-preset-choices .chip {
+  justify-content: center;
+  min-height: 40px;
+  padding-inline: 4px;
+  font-size: 0.86rem;
+}
+
+.attack-preset-preview {
+  position: relative;
+  margin: 0;
+  padding: 0 12px 0 36px;
+  max-height: min(244px, 40dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-input, var(--bg));
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
+
+.attack-preset-preview li {
+  padding: 9px 0 9px 3px;
+}
+
+.attack-preset-preview li::marker {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.attack-preset-preview li + li {
+  border-top: 1px solid var(--line);
+}
+
+.attack-preset-notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  word-break: keep-all;
+}
+
+.attack-preset-footer {
+  grid-template-columns: 1fr 2.2fr;
+}
+
+.page--calculator .attack-preset-footer .button {
+  margin: 0;
+  min-height: 42px;
+  padding-inline: 6px;
+}
+
 .page--calculator .target-preset-library__form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
