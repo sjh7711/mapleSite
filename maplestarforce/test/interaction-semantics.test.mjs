@@ -18,7 +18,10 @@ test("독립 토글과 선택·실행 버튼을 서로 다른 모양과 의미�
   assert.match(ui, /export function toggleChip[\s\S]*kind: "toggle"/u);
   assert.match(css, /\.chip\[data-kind="toggle"\]::before/u);
   assert.match(css, /\.chip\[data-kind="toggle"\]\[aria-pressed="true"\]::before/u);
-  for (const source of [potential, ability, scroll, addOption]) {
+  const potentialForm = await read("../src/shared/potential-form-ui.js");
+  assert.match(potential, /openPotentialPresetDialog\(/u);
+  assert.match(potentialForm, /toggle\.setAttribute\("aria-pressed", String\(draft\[field\]\)\)/u);
+  for (const source of [potentialForm, ability, scroll, addOption]) {
     assert.match(source, /toggleChip\(/u);
   }
   assert.match(calculatorUi, /export function resetAction\(/u);
