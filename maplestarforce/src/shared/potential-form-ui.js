@@ -1,4 +1,5 @@
 import { element } from "./calculator-ui.js";
+import { switchButton } from "./ui.js";
 import { formatPotentialTargetSummary } from "./potential-target-ui.js";
 
 // 잠재능력과 소울의 공통 UI. 계산 규칙과 입력 상태는 각 페이지가 관리한다.
@@ -38,7 +39,22 @@ export function potentialTargetItem({ select, value, unit = "", disabled = false
   return item;
 }
 
-export function potentialOptionSet({ label, targets, action, onRemove }) {
+export function potentialEquivalenceSwitch(available, checked, onClick) {
+  const button = switchButton("%급 표시", Boolean(available && checked), onClick,
+    { key: "potential-equivalence", disabled: !available });
+  button.title = available
+    ? "%급 계산 결과 표시 전환"
+    : "내 캐릭터 정보를 불러오면 사용할 수 있습니다.";
+  return button;
+}
+
+export function potentialIgnoreDefenseSwitch(checked, onClick) {
+  const button = switchButton("방무 가치 반영", checked, onClick, { key: "include-ignore-defense" });
+  button.title = "모든 옵션 세트에 적용됩니다.";
+  return button;
+}
+
+export function potentialOptionSet({ label, targets, onRemove }) {
   const set = element("section", "option-set");
   const head = element("div", "option-set__head");
   const title = element("div", "option-set__title-row");
@@ -47,17 +63,14 @@ export function potentialOptionSet({ label, targets, action, onRemove }) {
     element("span", "option-set__badge", "모두 만족"),
   );
   head.append(title);
-  const actions = element("div", "option-set__actions");
-  if (action) actions.append(action);
   if (onRemove) {
     const remove = element("button", "icon-button option-set__remove", "×");
     remove.type = "button";
     remove.title = `${label} 삭제`;
     remove.setAttribute("aria-label", `${label} 삭제`);
     remove.addEventListener("click", onRemove);
-    actions.append(remove);
+    head.append(remove);
   }
-  if (actions.childElementCount) head.append(actions);
   const list = element("div", "target-list");
   list.append(...targets);
   set.append(head, list);

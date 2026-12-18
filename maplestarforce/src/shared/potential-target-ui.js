@@ -5,8 +5,8 @@ import {
   getAvailablePotentialTargetTypes,
   getPotentialBossEquivalentGoal,
   getPotentialBossTargetType,
+  hasPotentialBossProfile,
   isBossPotentialTarget,
-  parsePotentialOption,
 } from "maple-core/potential";
 import { getProfileSubStats } from "./profile-stat-equivalence.js";
 
@@ -180,25 +180,88 @@ export function potentialBossCalculationOptions(profile, part, includeIgnoreDefe
   };
 }
 
-export function formatPotentialBossGoal(targets, profile, part, includeIgnoreDefense, fixedFirstOption = null) {
-  const conditions = getPotentialBossEquivalentGoal({
+function potentialBossGoal(targets, profile, part, includeIgnoreDefense, fixedFirstOption) {
+  return getPotentialBossEquivalentGoal({
     ...potentialBossCalculationOptions(profile, part, includeIgnoreDefense),
     bossTargetType: getPotentialBossTargetType(part),
     targets: mergePotentialTargets(targets).map(({ type, value }) => ({ targetType: type, target: value })),
     fixedFirstOption,
   });
+}
+
+export function formatPotentialBossGoal(targets, profile, part, includeIgnoreDefense, fixedFirstOption = null) {
+  const conditions = potentialBossGoal(targets, profile, part, includeIgnoreDefense, fixedFirstOption);
   return conditions.map(({ targetType, target }) => formatPotentialTargetSummary({
     type: targetType,
     value: Number(target.toFixed(2)),
   })).join(" + ");
 }
 
-export function shouldShowPotentialIgnoreDefense(part, targets, fixedFirstOption) {
-  if (getPotentialBossTargetType(part) !== "boss-attack-equivalent") return false;
-  const fixed = fixedFirstOption ? parsePotentialOption(fixedFirstOption) : null;
-  return Boolean(fixed?.attackPercent || fixed?.magicPercent || targets.some(({ type }) =>
-    ["attack-percent", "attack-power-percent", "magic-power-percent", "boss-attack-equivalent"].includes(type)
-  ));
+/** 방무가 환산되는 장비에서도 직접 입력한 수치 자체는 방무로 대체하지 않는다. */
+export function shouldShowPotentialIgnoreDefense({
+  part, profile, targetSets, availableTargetTypes, showEquivalence,
+  fixedFirstOption = null, compareByGrade = false, changesResult,
+}) {
+  if (getPotentialBossTargetType(part) !== "boss-attack-equivalent" ||
+      !hasPotentialBossProfile(profile) || profile.statEquivalence.currentIgnoreDefense >= 1) return false;
+  // OFF에서도 다시 켤 수 있게 현재 상태와 무관하게 양쪽을 비교한다.
+  if (showEquivalence && targetSets.some((targets) =>
+    formatPotentialBossGoal(targets, profile, part, true, fixedFirstOption) !==
+    formatPotentialBossGoal(targets, profile, part, false, fixedFirstOption)
+  )) return true;
+
+  if (!availableTargetTypes.includes("ignore-defense")) return false;
+  const usesGrade = targetSets.some((targets) =>
+    targets.some(({ type }) => type === "boss-attack-equivalent") ||
+    (compareByGrade && fixedFirstOption && targets.length > 0));
+  return Boolean(usesGrade && changesResult());
+}
+
+/** 방무 합산 순서에 따른 미세한 부동소수점 오차는 결과 변화로 보지 않는다. */
+function potentialResultSignature(result) {
+  const probability = (row) => row?.rawProbability?.toPrecision(12);
+  if (result.prime) {
+    return [probability(result.prime), probability(result.meso), result.equivalentTargetSets];
+  }
+  if ("possible" in result) {
+    return [result.possible, ...[result.regular, result.additional].map((row) => [
+      probability(row), row?.requirements.map(({ targetType, target }) =>
+        [targetType, target.toFixed(2)]),
+    ])];
+  }
+  return probability(result);
+}
+
+export function ignoreDefenseChangesResult(calculate) {
+  // 방무를 제외하면 환산 대상이 하나도 남지 않는 프라임 목표도 있다.
+  const signature = (enabled) => {
+    try { return JSON.stringify(potentialResultSignature(calculate(enabled))); }
+    catch (error) {
+      if (error instanceof RangeError) return null;
+      throw error;
+    }
+  };
+  return signature(true) !== signature(false);
+}
+
+/** 화면과 버튼 판정이 같은 계산을 재사용한다. 마지막 입력의 ON/OFF 두 결과만 보관한다. */
+export function cachePotentialResults(calculate) {
+  let key, lastTables;
+  const results = new Map();
+  return (options, tables) => {
+    const { statEquivalence, ...rest } = options;
+    const { includePotentialIgnoreDefense, ...equivalence } = statEquivalence;
+    const nextKey = JSON.stringify([rest, equivalence]);
+    if (key !== nextKey || Object.keys(tables).some((name) => tables[name] !== lastTables[name])) {
+      key = nextKey;
+      lastTables = tables;
+      results.clear();
+    }
+    if (!results.has(includePotentialIgnoreDefense)) {
+      results.set(includePotentialIgnoreDefense, calculate({ ...options, ...tables }));
+    }
+    return results.get(includePotentialIgnoreDefense);
+  };
 }
 
 /** 잠재·에디셔널의 긴 목표 목록에서 주요 특수 옵션을 먼저 표시한다. */

@@ -23,6 +23,7 @@ import {
 import { loadPotentialTables } from "./potential-tables.js";
 import {
   potentialCalculatorLayout, potentialOptionSet, potentialSelectorGroup,
+  potentialEquivalenceSwitch, potentialIgnoreDefenseSwitch,
   potentialSuccessCombinationList, potentialTargetItem,
   emptyTargetPrompt,
 } from "./potential-form-ui.js";
@@ -54,6 +55,8 @@ import {
   orderPotentialTargetTypes,
   potentialBossCalculationOptions,
   shouldShowPotentialIgnoreDefense,
+  cachePotentialResults,
+  ignoreDefenseChangesResult,
 } from "./potential-target-ui.js";
 import { renderToolNav } from "./shell.js";
 import { chip, field, numberInput, toggleChip } from "./ui.js";
@@ -389,7 +392,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   const root = document.querySelector("#tool");
   let tables = null;
-  let primeComparisonCache = null;
+  const calculateExpected = cachePotentialResults(calculatePotentialExpected);
+  const comparePrime = cachePotentialResults(calculatePrimePotentialGoalComparison);
   let tableState = "loading";
   let tableMessage = "확률표를 읽는 중입니다…";
   let loadedKey = "";
@@ -672,7 +676,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return item;
   }
 
-  function optionSetControl(targetSet, setIndex, showIgnoreDefenseToggle) {
+  function optionSetControl(targetSet, setIndex) {
     const targets = targetSet.targets;
     const label = `옵션 세트 ${setIndex + 1}`;
     const keyPrefix = `set-${setIndex}-`;
@@ -680,20 +684,9 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       usesPrimeLowerTargets() && index === 0
         ? setIndex === 0 ? [primeFirstTargetControl()] : []
         : [targetControl(target, index, targetSet, { keyPrefix, groupLabel: label })]);
-    const ignoreDefenseToggle = showIgnoreDefenseToggle ? toggleChip(
-      "방무 가치 반영",
-      state.includePotentialIgnoreDefense,
-      () => update(() => {
-        state.includePotentialIgnoreDefense = !state.includePotentialIgnoreDefense;
-      }),
-      false,
-      { key: `${keyPrefix}include-ignore-defense` },
-    ) : null;
-    if (ignoreDefenseToggle) ignoreDefenseToggle.title = "모든 옵션 세트에 적용됩니다.";
     const set = potentialOptionSet({
       label,
       targets: targetControls,
-      action: ignoreDefenseToggle,
       onRemove: state.targetSets.length > 1 ? () => update(() => {
         state.targetSets.splice(setIndex, 1);
       }) : null,
@@ -944,12 +937,29 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     if (state.calculationMode === "rank-up") {
       return rankUpTargetCard();
     }
-    const showIgnoreDefenseToggle = shouldShowPotentialIgnoreDefense(
-      state.part,
-      state.targetSets.flatMap(({ targets }) => targets),
-      usesPrimeLowerTargets() ? state.primeFirstOption : null,
-    );
     const profile = getPotentialProfile();
+    const prime = usesPrimeLowerTargets();
+    const targetSets = state.targetSets.map(({ targets }) => completeTargets(targets))
+      .filter((targets) => targets.length);
+    const showIgnoreDefenseToggle = tableState === "ready" && shouldShowPotentialIgnoreDefense({
+      part: state.part, profile, targetSets,
+      availableTargetTypes,
+      showEquivalence: state.showEquivalence,
+      fixedFirstOption: prime ? state.primeFirstOption : null,
+      compareByGrade: prime && primeBasis() === "boss-attack-equivalent",
+      changesResult: () => {
+        if (prime && !tables[0].some(({ name }) => name === state.primeFirstOption)) return false;
+        const calculationProfile = targetProfile();
+        return ignoreDefenseChangesResult((enabled) => prime
+          ? primeComparisonResults(targetSets, calculationProfile, primeBasis(), enabled)
+          : calculateTargetSets(targetSets, calculationProfile, enabled));
+      },
+    });
+    const ignoreDefenseToggle = showIgnoreDefenseToggle
+      ? potentialIgnoreDefenseSwitch(state.includePotentialIgnoreDefense, () => update(() => {
+        state.includePotentialIgnoreDefense = !state.includePotentialIgnoreDefense;
+      }))
+      : null;
     const setList = element("div", "option-sets");
     state.targetSets.forEach((targetSet, setIndex) => {
       if (setIndex > 0) {
@@ -957,7 +967,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         separator.setAttribute("aria-hidden", "true");
         setList.append(separator);
       }
-      setList.append(optionSetControl(targetSet, setIndex, showIgnoreDefenseToggle));
+      setList.append(optionSetControl(targetSet, setIndex));
     });
     const addSet = element("button", "button option-set-add", "+ 옵션 세트 추가");
     addSet.type = "button";
@@ -975,18 +985,13 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       normalizeTargetSet(targetSet);
     }));
     const canShowEquivalence = isBossProfileReady();
-    const equivalenceToggle = toggleChip(
-      canShowEquivalence && state.showEquivalence ? "%급 ON" : "%급 OFF",
-      Boolean(canShowEquivalence && state.showEquivalence),
+    const equivalenceToggle = potentialEquivalenceSwitch(
+      canShowEquivalence, state.showEquivalence,
       () => update(() => {
         if (!canShowEquivalence) return;
         state.showEquivalence = !state.showEquivalence;
       }),
-      !canShowEquivalence,
     );
-    equivalenceToggle.title = canShowEquivalence
-      ? "%급 계산 결과 표시 전환"
-      : "내 캐릭터 정보를 불러오면 사용할 수 있습니다.";
     const resetTargets = resetAction("목표 초기화", () => update(() => {
       state.targetSets = [{ targets: structuredClone(defaultTargets) }];
     }), {
@@ -994,7 +999,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       title: "모든 옵션 세트를 지우고 빈 세트 하나로 되돌립니다.",
       key: "reset-targets",
     });
-    const targetActions = chipRow(resetTargets, equivalenceToggle);
+    const targetActions = chipRow(resetTargets, equivalenceToggle, ignoreDefenseToggle);
 
     let presetAction = null;
     const supportsPreset = !activeResetMethod().fixedFirstLine && supportsRegularOptimalPreset({
@@ -1228,12 +1233,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function currentExpectationSnapshot(targetSets) {
     if (tableState !== "ready" || !tables || targetSets.length === 0) return null;
-    const profile = getCalculationProfile({
-      mainStat: state.mainStat,
-      subStat: state.subStat,
-      attackType: state.attackType,
-      characterLevel: state.characterLevel,
-    }, { capability: "potentialEquivalence" });
+    const profile = targetProfile();
     try {
       const result = usesPrimeLowerTargets()
         ? primeComparisonResults(targetSets, profile, primeBasis()).prime
@@ -1431,7 +1431,16 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return section;
   }
 
-  function targetCalculationOptions(targetSets, profile) {
+  function targetProfile() {
+    return getCalculationProfile({
+      mainStat: state.mainStat,
+      subStat: state.subStat,
+      attackType: state.attackType,
+      characterLevel: state.characterLevel,
+    }, { capability: "potentialEquivalence" });
+  }
+
+  function targetCalculationOptions(targetSets, profile, includeDefense = state.includePotentialIgnoreDefense) {
     return {
       system,
       grade: state.grade,
@@ -1443,25 +1452,20 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
           target: Number(target.value),
         })),
       ),
-      ...potentialBossCalculationOptions(profile, state.part, state.includePotentialIgnoreDefense),
+      ...potentialBossCalculationOptions(profile, state.part, includeDefense),
     };
   }
 
-  function calculateTargetSets(targetSets, profile) {
-    return calculatePotentialExpected({ ...targetCalculationOptions(targetSets, profile), tables });
+  function calculateTargetSets(targetSets, profile, includeDefense) {
+    return calculateExpected(targetCalculationOptions(targetSets, profile, includeDefense), { tables });
   }
 
-  function primeComparisonResults(targetSets, profile, basis) {
-    const options = {
-      ...targetCalculationOptions(targetSets, profile),
+  function primeComparisonResults(targetSets, profile, basis, includeDefense) {
+    return comparePrime({
+      ...targetCalculationOptions(targetSets, profile, includeDefense),
       fixedFirstOption: state.primeFirstOption,
       basis,
-    };
-    const key = JSON.stringify([loadedKey, options]);
-    if (primeComparisonCache?.key === key) return primeComparisonCache.result;
-    const result = calculatePrimePotentialGoalComparison({ ...options, tables });
-    primeComparisonCache = { key, result };
-    return result;
+    }, { tables });
   }
 
   function primeReachChanceSection(prime, label) {
@@ -1849,12 +1853,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       return section;
     }
 
-    const profile = getCalculationProfile({
-      mainStat: state.mainStat,
-      subStat: state.subStat,
-      attackType: state.attackType,
-      characterLevel: state.characterLevel,
-    }, { capability: "potentialEquivalence" });
+    const profile = targetProfile();
     const equipment = `${POTENTIAL_PARTS[state.part]} · Lv.${state.itemLevel} · ${GRADE_NAMES[state.grade]}`;
     const usesStatConversion = targetSets.some((targets) =>
       targets.some((target) => target.type === "stat-equivalent"),

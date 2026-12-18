@@ -14,7 +14,8 @@ import {
 import { calculateCharacterIgnoreDefenseEquivalent } from "maple-core/stat-efficiency";
 import { element, formatMeso } from "./calculator-ui.js";
 import { loadPotentialTables } from "./potential-tables.js";
-import { loadSharedPotentialEquipment } from "./potential-equipment-state.js";
+import { calculatorStorage } from "./result-share-state.js";
+import { switchButton } from "./ui.js";
 import { formatPotentialTargetSummary, potentialBossCalculationOptions } from "./potential-target-ui.js";
 
 // 개편된 인게임 장비창은 왼쪽 두 열에 장신구, 오른쪽 두 열에 방어구를
@@ -289,8 +290,7 @@ function equipmentPotentialBossGrade(item, kind, profile) {
     kind === "upper" ? item?.tooltip?.potentialLines : item?.tooltip?.additionalPotentialLines,
   );
   if (!part || !profile || optionNames.length === 0) return null;
-  const { includePotentialIgnoreDefense } = loadSharedPotentialEquipment({ part, itemLevel: item.itemLevel });
-  const context = potentialBossCalculationOptions(profile, part, includePotentialIgnoreDefense);
+  const context = potentialBossCalculationOptions(profile, part, profile.includeEquipmentIgnoreDefense);
   if (!hasPotentialBossProfile(profile, context.statEquivalence.includePotentialIgnoreDefense)) return null;
   const type = getPotentialBossTargetType(part);
   const value = calculatePotentialOptionsStatEquivalent({
@@ -659,7 +659,7 @@ function potentialEquivalentTarget(summary, profile) {
     return { unavailable: true };
   }
   target += attack * attackCoefficient + (boss + damage) * bossCoefficient;
-  if (ignoreDefense > 0) {
+  if (ignoreDefense > 0 && equivalence?.includePotentialIgnoreDefense !== false) {
     const ignoreDefenseEquivalent = calculateCharacterIgnoreDefenseEquivalent({
       statEquivalence: equivalence,
       addedIgnoreDefense: ignoreDefense / 100,
@@ -690,7 +690,10 @@ async function potentialExpectedCost(item, profile, kind, loadTables) {
       ...(cooldown !== null ? [{ targetType: "cooldown", target: cooldown }] : []),
     ],
     equivalent: bossGrade.value,
-  } : potentialEquivalentTarget(summary, profile);
+  } : potentialEquivalentTarget(summary, isOffensivePotentialItem(item) &&
+    profile?.includeEquipmentIgnoreDefense === false && profile.statModel !== "demon-avenger"
+    ? { ...profile, statEquivalence: { ...profile.statEquivalence, includePotentialIgnoreDefense: false } }
+    : profile);
   if (target?.unavailable) return expectationResult("unavailable");
   if (!target) return expectationResult("not_applicable");
   const gradeLabel = kind === "upper"
@@ -2068,11 +2071,47 @@ export function getCharacterEquipmentConversionLabel(profile, mode) {
   return "장착 장비 환산 (주스탯%)";
 }
 
-export function characterEquipmentSummaryBoard(profile, mode, { identity, onItemSelect } = {}) {
-  const summary = profile?.equipmentSummary;
+const EQUIPMENT_DEFENSE_KEY = "maplestarforce:equipment-ignore-defense:v1";
+
+// 장비창의 설정은 목표 옵션 및 목표 프리셋과 독립적이다.
+function equipmentDefenseControl(caption, profile, onToggle) {
+  if (profile.capabilities?.potentialEquivalence === false || !hasPotentialBossProfile(profile) ||
+      profile.statEquivalence.currentIgnoreDefense >= 1) return () => {};
+  const enabled = profile.includeEquipmentIgnoreDefense;
+  const other = { ...profile, includeEquipmentIgnoreDefense: !enabled };
+  const kinds = ["upper", "lower"];
+  const toggle = switchButton("방무 가치 반영", enabled, onToggle, { key: "equipment-ignore-defense" });
+  toggle.setAttribute("aria-label", "장착 장비 방무 가치 반영");
+  toggle.title = "장착 장비의 환산값과 재설정 기댓값에만 적용됩니다.";
+  const show = () => caption.firstElementChild.after(toggle);
+  if (profile.equipmentSummary.items.some((item) => isOffensivePotentialItem(item) && kinds.some((kind) =>
+    getCharacterEquipmentQuickValue(item, kind, profile) !== getCharacterEquipmentQuickValue(item, kind, other)
+  ))) {
+    show();
+    return () => {};
+  }
+  // 환산 등급이 같아도 선택한 장비의 재설정 기댓값은 달라질 수 있다.
+  let revision = 0;
+  return (item) => {
+    const current = ++revision;
+    toggle.remove();
+    if (!isOffensivePotentialItem(item)) return;
+    Promise.all([profile, other].map((context) => calculateCharacterEquipmentExpectations(item, context)))
+      .then(([a, b]) => {
+        if (revision === current && kinds.some((kind) =>
+          expectationText(a[kind], "") !== expectationText(b[kind], "")
+        )) show();
+      }, () => { /* 장비 상세 패널에서 산출 불가를 안내한다. */ });
+  };
+}
+
+export function characterEquipmentSummaryBoard(sourceProfile, mode, { identity, onItemSelect, selectedItem } = {}) {
+  const summary = sourceProfile?.equipmentSummary;
   if (!summary || !Array.isArray(summary.items) || !summary.items.length) {
     return null;
   }
+  const enabled = calculatorStorage.getItem(EQUIPMENT_DEFENSE_KEY) !== "false";
+  const profile = { ...sourceProfile, includeEquipmentIgnoreDefense: enabled };
   const board = element("section", "profile-equipment");
   const caption = element("div", "profile-equipment__caption");
   caption.append(
@@ -2098,7 +2137,7 @@ export function characterEquipmentSummaryBoard(profile, mode, { identity, onItem
   }
   const layout = getCharacterEquipmentBoardLayout(summary.items);
   const bySlot = layout.bySlot;
-  const initialItem = BOARD_SLOTS
+  const initialItem = selectedItem ?? BOARD_SLOTS
     .map(([slot]) => bySlot.get(slot))
     .find((item) => getCharacterEquipmentDetailValues(item, profile).length) ??
       summary.items[0];
@@ -2108,8 +2147,22 @@ export function characterEquipmentSummaryBoard(profile, mode, { identity, onItem
     board,
     detail.panel,
   );
+  let currentItem = initialItem;
+  const updateDefense = equipmentDefenseControl(caption, profile, () => {
+    calculatorStorage.setItem(EQUIPMENT_DEFENSE_KEY, String(!enabled));
+    tooltipController.hide();
+    board.quickValueResizeObserver?.disconnect();
+    const next = characterEquipmentSummaryBoard(sourceProfile, mode, {
+      identity, onItemSelect, selectedItem: currentItem,
+    });
+    board.replaceWith(next);
+    next.querySelector('[data-key="equipment-ignore-defense"]')?.focus({ preventScroll: true });
+  });
+  updateDefense(initialItem);
   let activeSlot = null;
   const activate = (item, slot, selected = false) => {
+    currentItem = item;
+    updateDefense(item);
     if (activeSlot) activeSlot.dataset.active = "false";
     activeSlot = slot;
     activeSlot.dataset.active = "true";
