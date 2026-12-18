@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { potentialPresetPreviewLabels } from "../src/shared/potential-form-ui.js";
 
 import {
   calculatePotentialExpected,
@@ -681,4 +682,40 @@ test("공격력·마력 프리셋 미리보기는 포함 조건별 실제 적용
       }
     }
   }
+});
+
+test("장신구 미리보기는 부위, 레벨, -3%와 드메 조합별 실제 적용 순서를 따른다", async () => {
+  for (const part of [15, 16, 17, 18, 19]) {
+    // 귀고리는 201 이상 구간에 제공되는 확률표가 없다.
+    const bands = part === 17 ? [120] : [120, 201];
+    for (const band of bands) {
+      const tables = await potentialTables(part, band);
+      for (const includeNearOptimal of [false, true]) {
+        for (const includeDropMeso of [false, true]) {
+          const preset = getRegularOptimalPreset({
+            system: "regular", grade: "legendary", part, tables, includeNearOptimal, includeDropMeso,
+          });
+          const labels = potentialPresetPreviewLabels(preset);
+          const stat = (band === 120 ? 30 : 33) - (includeNearOptimal ? 3 : 0);
+          assert.equal(labels.length, materializePresetTargetSets(preset).length);
+          assert.deepEqual(labels, [
+            ...["STR", "DEX", "INT", "LUK"].map((name) => name + " " + stat + "%"),
+            band === 120 ? "올스탯 21%" : "올스탯 24%",
+            ...(includeDropMeso ? [
+              "아이템 드롭률 40%", "메소 획득량 40%", "아이템 드롭률 20% + 메소 획득량 20%",
+            ] : []),
+          ]);
+        }
+      }
+    }
+  }
+});
+
+test("확률표가 없는 장신구에는 미리보기나 적용할 목표를 만들지 않는다", () => {
+  const preset = getRegularOptimalPreset({
+    system: "regular", grade: "legendary", part: 17, tables: null,
+  });
+  assert.equal(preset, null);
+  assert.deepEqual(potentialPresetPreviewLabels(preset), []);
+  assert.deepEqual(materializePresetTargetSets(preset), []);
 });

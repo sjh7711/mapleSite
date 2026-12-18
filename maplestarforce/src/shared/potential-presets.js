@@ -74,10 +74,13 @@ function additiveLineTarget(tables, selectValue, lineCount) {
   );
 }
 
-export function supportsRegularOptimalPreset({ system, part, grade }) {
-  return system === "regular" &&
-    grade === "legendary" &&
-    Boolean(REGULAR_PRESET_PARTS[Number(part)]);
+export function getRegularPresetPart({ system, part, grade }) {
+  if (system !== "regular" || grade !== "legendary") return null;
+  return REGULAR_PRESET_PARTS[Number(part)] ?? null;
+}
+
+export function supportsRegularOptimalPreset(options) {
+  return Boolean(getRegularPresetPart(options));
 }
 
 function oneStepBelowTarget(tables, selectValue, optimalTarget) {
@@ -362,8 +365,8 @@ export function getRegularOptimalPreset({
   includeNearOptimal = false,
   includeDropMeso = true,
 }) {
-  if (!supportsRegularOptimalPreset({ system, part, grade })) return null;
-  const partInfo = REGULAR_PRESET_PARTS[Number(part)];
+  const partInfo = getRegularPresetPart({ system, part, grade });
+  if (!partInfo) return null;
   return partInfo.kind === "accessory"
     ? getAccessoryPreset({
         tables,

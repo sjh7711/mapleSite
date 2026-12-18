@@ -22,7 +22,7 @@ import {
 } from "maple-core/potential";
 import { loadPotentialTables } from "./potential-tables.js";
 import {
-  potentialCalculatorLayout, potentialOptionSet, potentialSelectorGroup, openAttackPresetDialog,
+  potentialCalculatorLayout, potentialOptionSet, potentialSelectorGroup, openPotentialPresetDialog,
   potentialEquivalenceSwitch, potentialIgnoreDefenseSwitch,
   potentialSuccessCombinationList, potentialTargetItem,
   emptyTargetPrompt,
@@ -31,7 +31,7 @@ import {
   MAX_POTENTIAL_TARGET_SETS,
   getRegularOptimalPreset,
   materializePresetTargetSets,
-  supportsRegularOptimalPreset,
+  getRegularPresetPart,
 } from "./potential-presets.js";
 import {
   MAX_STAT_EQUIVALENT_COMBINATIONS,
@@ -59,7 +59,7 @@ import {
   ignoreDefenseChangesResult,
 } from "./potential-target-ui.js";
 import { renderToolNav } from "./shell.js";
-import { chip, field, numberInput, toggleChip } from "./ui.js";
+import { chip, field, numberInput } from "./ui.js";
 import {
   card,
   cardWithHead,
@@ -935,9 +935,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function optimalPresetActions(profile) {
     const { part, grade } = state;
-    if (activeResetMethod().fixedFirstLine || !supportsRegularOptimalPreset({ system, part, grade })) {
-      return null;
-    }
+    const presetPart = getRegularPresetPart({ system, part, grade });
+    if (activeResetMethod().fixedFirstLine || !presetPart) return null;
     const attackType = profile?.attackType ?? state.attackType;
     const prepare = (options) => {
       const preset = tableState === "ready"
@@ -945,8 +944,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
             system, part, grade, tables, attackType,
             includeIgnoreDefense: Boolean(options.presetIncludeIgnoreDefense),
             includePpyogong: Boolean(options.presetIncludePpyogong),
-            includeNearOptimal: Boolean(state.presetIncludeNearOptimal),
-            includeDropMeso: state.presetIncludeDropMeso !== false,
+            includeNearOptimal: Boolean(options.presetIncludeNearOptimal),
+            includeDropMeso: options.presetIncludeDropMeso !== false,
           })
         : null;
       const targetSets = materializePresetTargetSets(preset, {
@@ -963,7 +962,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       normalizeTargetSets();
     });
     const initial = prepare(state);
-    const { preset, valid, isApplied } = initial;
     const replacesTargets = state.targetSets.some(({ targets }) =>
       targets.some((target) => target.type || target.value !== ""));
     const actions = element("div", "target-preset-actions");
@@ -972,55 +970,18 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     button.dataset.key = "regular-optimal-preset";
     actions.append(button);
 
-    if (preset?.kind === "weapon" || preset?.kind === "emblem") {
-      button.textContent = attackType === "magic" ? "마력 프리셋 적용" : "공격력 프리셋 적용";
-      button.setAttribute("aria-haspopup", "dialog");
-      button.addEventListener("click", () => {
-        openAttackPresetDialog(button, { initial, prepare, apply, replacesTargets });
-      });
-      return actions;
-    }
-
-    if (!preset) {
+    button.textContent = presetPart.kind === "accessory"
+      ? "장신구 프리셋 적용"
+      : attackType === "magic" ? "마력 프리셋 적용" : "공격력 프리셋 적용";
+    button.setAttribute("aria-haspopup", "dialog");
+    if (!initial.preset) {
       button.disabled = true;
-      button.textContent = `${POTENTIAL_PARTS[part]} 정옵션 적용`;
-      button.title = "선택한 공식 확률표에서 정옵션을 만들 수 없습니다.";
-      return actions;
+      button.title = tableState === "loading" ? tableMessage : "선택한 공식 확률표에서 정옵션을 만들 수 없습니다.";
+    } else {
+      button.addEventListener("click", () => {
+        openPotentialPresetDialog(button, { initial, prepare, apply, replacesTargets });
+      });
     }
-
-    const label = `${preset.includesNearOptimal ? "정옵션 -3%" : "정옵션"} ${preset.targetSets.length}세트`;
-    button.textContent = `${label} ${isApplied ? "적용됨" : "적용"}`;
-    button.disabled = !valid || isApplied;
-    button.title = preset.description;
-    button.addEventListener("click", () => {
-      if (replacesTargets && !window.confirm(`현재 목표 옵션을 모두 지우고 ${preset.name} ${label}로 바꿀까요?`)) return;
-      apply(initial.targetSets);
-    });
-    const presetOptions = element("div", "target-preset-options");
-    const includeNearOptimal = toggleChip(
-      "-3% 포함",
-      Boolean(state.presetIncludeNearOptimal),
-      () => update(() => {
-        state.presetIncludeNearOptimal = !state.presetIncludeNearOptimal;
-      }),
-      false,
-      { key: "preset-include-near-optimal" },
-    );
-    includeNearOptimal.title =
-      "장신구 STR·DEX·INT·LUK 목표에 정옵션 -3%까지 포함합니다. Lv.250은 30%, Lv.200은 27% 이상입니다.";
-    const includeDropMeso = toggleChip(
-      "드메 포함",
-      state.presetIncludeDropMeso !== false,
-      () => update(() => {
-        state.presetIncludeDropMeso = state.presetIncludeDropMeso === false;
-      }),
-      false,
-      { key: "preset-include-drop-meso" },
-    );
-    includeDropMeso.title =
-      "아이템 드롭률, 메소 획득량, 드롭·메획 혼합 목표를 정옵션 세트에 포함합니다.";
-    presetOptions.append(includeNearOptimal, includeDropMeso);
-    actions.append(presetOptions);
     return actions;
   }
 
