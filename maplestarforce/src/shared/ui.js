@@ -16,12 +16,12 @@ let nextDropdownId = 0;
 
 /* 펼쳐 둔 목록은 바깥을 누르거나 Escape 를 치면 닫는다. 목록 자체와 한 몸이라
    드롭다운을 쓰는 쪽이 따로 붙이지 않아도 되게 여기서 한 번만 건다. */
-document.addEventListener("click", (event) => {
+globalThis.document?.addEventListener("click", (event) => {
   if (openDropdown && !openDropdown.root.contains(event.target)) {
     openDropdown.close();
   }
 });
-document.addEventListener("keydown", (event) => {
+globalThis.document?.addEventListener("keydown", (event) => {
   if (event.key === "Escape") openDropdown?.close();
 });
 

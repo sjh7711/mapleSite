@@ -25,6 +25,10 @@ import {
   normalizePotentialTargetChance,
   orderAdditionalFirstLineOptions,
   orderPotentialTargetTypes,
+  cachePotentialResults,
+  ignoreDefenseChangesResult,
+  potentialBossCalculationOptions,
+  shouldShowPotentialIgnoreDefense,
   summarizePotentialTargetEquivalents,
 } from "../src/shared/potential-target-ui.js";
 
@@ -46,11 +50,11 @@ const ADDITIONAL_NUMERIC_TARGETS = [
   "auto-steal",
 ];
 
-async function additionalHatTables() {
+async function potentialTables(file = "additional-legendary-6-120.json") {
   const base = new URL("../public/potential-tables/", import.meta.url);
   const [index, packed] = await Promise.all([
     readFile(new URL("index.json", base), "utf8").then(JSON.parse),
-    readFile(new URL("additional-legendary-6-120.json", base), "utf8")
+    readFile(new URL(file, base), "utf8")
       .then(JSON.parse),
   ]);
   return packed.map((line) =>
@@ -445,6 +449,65 @@ test("공·마 환산 목표는 선택 항목과 결과에서 같은 표기를 �
   assert.equal(formatPotentialTargetSummary({ type: "str-percent", value: 21 }), "STR 21%");
 });
 
+const defenseProfile = {
+  mainStat: "STR", subStat: "DEX", attackType: "attack", characterLevel: 290,
+  statEquivalence: {
+    flatMainStatToPercent: 0.1, attackToMainStat: 3, allStatPercentToMainPercent: 1.1,
+    attackPercentToMainPercent: 3, bossDamageToMainPercent: 0.25,
+    oneMainPercentRelative: 0.01, currentIgnoreDefense: 0.96,
+  },
+};
+
+function showDefense(targetSets, options = {}) {
+  return shouldShowPotentialIgnoreDefense({
+    part: 1, profile: defenseProfile, availableTargetTypes: ["ignore-defense", "attack-power-percent"],
+    targetSets, showEquivalence: false, changesResult: () => true, ...options,
+  });
+}
+
+test("공격력·마력·보공을 직접 지정하면 %급 표시와 관계없이 방무 스위치를 숨긴다", () => {
+  for (const type of ["attack-power-percent", "magic-power-percent", "attack-percent"]) {
+    const sets = [[{ type, value: 21 }, { type: "boss-damage", value: 30 }]];
+    assert.equal(showDefense(sets), false);
+    assert.equal(showDefense(sets, { showEquivalence: true }), false);
+  }
+  assert.equal(showDefense([
+    [{ type: "boss-damage", value: 75 }, { type: "damage", value: 12 }],
+    [{ type: "boss-damage", value: 75 }, { type: "attack-power-percent", value: 12 }],
+  ]), false);
+});
+
+test("공·마%급 목표는 여러 세트 중 하나에만 있어도 방무를 환산할 수 있을 때 스위치를 표시한다", () => {
+  const sets = [[{ type: "damage", value: 12 }], [{ type: "boss-attack-equivalent", value: 21 }]];
+  assert.equal(showDefense(sets), true);
+  assert.equal(showDefense(sets, { part: 6 }), false);
+  assert.equal(showDefense(sets, { profile: null }), false);
+  assert.equal(showDefense(sets, { availableTargetTypes: ["attack-power-percent"] }), false);
+  assert.equal(showDefense(sets, { profile: {
+    ...defenseProfile, statEquivalence: { ...defenseProfile.statEquivalence, currentIgnoreDefense: 1 },
+  } }), false);
+});
+
+test("방무 수치 목표는 %급 표시가 바뀔 때만 스위치가 필요하다", () => {
+  const sets = [[{ type: "ignore-defense", value: 40 }]];
+  assert.equal(showDefense(sets), false);
+  assert.equal(showDefense(sets, { showEquivalence: true }), true);
+  assert.equal(showDefense(sets, { showEquivalence: true, profile: null }), false);
+  assert.equal(showDefense([[]], { showEquivalence: true }), false);
+});
+
+test("프라임은 첫 줄과 비교 기준을 반영하고 직접 옵션 비교에는 스위치를 숨긴다", () => {
+  const sets = [[{ type: "boss-damage", value: 30 }]];
+  const attack = { fixedFirstOption: "공격력 +12%" };
+  const defense = { fixedFirstOption: "몬스터 방어율 무시 +40%" };
+  assert.equal(showDefense(sets, attack), false);
+  assert.equal(showDefense(sets, { ...attack, showEquivalence: true }), false);
+  assert.equal(showDefense(sets, { ...attack, compareByGrade: true }), true);
+  assert.equal(showDefense([[]], { ...attack, compareByGrade: true }), false);
+  assert.equal(showDefense(sets, defense), false);
+  assert.equal(showDefense(sets, { ...defense, showEquivalence: true }), true);
+});
+
 test("프라임 공격 장비는 고정 첫 줄 다음에 부위별 공·마%급을 제공한다", () => {
   const availableTargetTypes = ["stat-equivalent", "str-percent", "attack-power-percent"];
   const targets = [{ type: "", value: "" }, { type: "", value: "" }, { type: "", value: "" }];
@@ -634,7 +697,7 @@ test("잠재·에디·통합 결과에서 중복 설명 문구를 표시하지 �
 });
 
 test("에디셔널 모자는 유효 옵션을 남기고 MP·잡옵 목표를 숨긴다", async () => {
-  const tables = await additionalHatTables();
+  const tables = await potentialTables();
   const available = getAvailablePotentialTargetTypes(tables, {
     part: 6,
     system: "additional",
@@ -665,7 +728,7 @@ test("에디셔널 모자는 유효 옵션을 남기고 MP·잡옵 목표를 숨
 });
 
 test("캐릭터 정보 없이 에디셔널 수치·레벨당 목표 확률을 계산한다", async () => {
-  const tables = await additionalHatTables();
+  const tables = await potentialTables();
   for (const [targetType, target] of [
     ["str-flat", 20],
     ["str-per-nine", 2],
@@ -682,4 +745,55 @@ test("캐릭터 정보 없이 에디셔널 수치·레벨당 목표 확률을 �
     assert.ok(result.probability > 0, `${targetType} 성공 확률이 필요합니다.`);
     assert.ok(Number.isFinite(result.expectedResets));
   }
+});
+
+test("같은 무기와 캐릭터에서도 방무를 반영해 실제 달성 확률이 바뀌는 목표에만 표시한다", async () => {
+  const tables = await potentialTables("regular-legendary-1-120.json");
+  for (const [value, visible] of [[20, true], [30, false]]) {
+    const targetType = "boss-attack-equivalent";
+    const changesResult = () => ignoreDefenseChangesResult((enabled) => calculatePotentialExpected({
+      ...potentialBossCalculationOptions(defenseProfile, 1, enabled),
+      system: "regular", grade: "legendary", resetMethod: "meso", itemLevel: 200, tables,
+      targetSets: [[{ targetType, target: value }]],
+    }));
+    assert.equal(showDefense([[{ type: targetType, value }]], { changesResult }), visible);
+  }
+});
+
+test("표시값과 결과를 구분하고 프라임·통합의 비교 기준도 확인한다", () => {
+  const same = { changesResult: () => false };
+  assert.equal(showDefense([[{ type: "ignore-defense", value: 40 }]], { ...same, showEquivalence: true }), true);
+  assert.equal(showDefense([[{ type: "boss-damage", value: 30 }]], {
+    ...same, fixedFirstOption: "공격력 +12%", compareByGrade: true,
+  }), false);
+  const row = { rawProbability: 0.3 };
+  assert.equal(ignoreDefenseChangesResult((on) => on ? row : { rawProbability: 0.1 + 0.2 }), false);
+  assert.equal(ignoreDefenseChangesResult((on) => ({
+    prime: row, meso: on ? row : { rawProbability: 0.2 },
+  })), true);
+  assert.equal(ignoreDefenseChangesResult((on) => ({
+    possible: true, regular: { ...row, requirements: [{ targetType: "boss-attack-equivalent", target: on ? 20 : 21 }] },
+    additional: null,
+  })), true);
+});
+
+test("방무 전환 시 계산을 재사용하되 확률표와 목표가 바뀌면 다시 계산한다", () => {
+  let count = 0;
+  const calculate = cachePotentialResults(() => ++count);
+  const tables = [];
+  const run = (enabled, value = 20, source = tables) =>
+    calculate({ value, statEquivalence: { includePotentialIgnoreDefense: enabled } }, { tables: source });
+  assert.deepEqual([run(true), run(false), run(true), run(false)], [1, 2, 1, 2]);
+  assert.equal(run(true, 21), 3);
+  assert.equal(run(true, 21, []), 4);
+});
+
+test("장착 장비 환산은 목표 설정과 독립적으로 방무를 적용한다", async () => {
+  const { getCharacterEquipmentQuickValue } = await import("../src/shared/character-equipment-summary.js");
+  const item = { slot: "무기", tooltip: { potentialLines: ["공격력 +12%", "몬스터 방어율 무시 +40%"] } };
+  const grade = (equipment, target) => getCharacterEquipmentQuickValue(item, "upper", {
+    ...defenseProfile, includeEquipmentIgnoreDefense: equipment, includePotentialIgnoreDefense: target,
+  });
+  assert.equal(grade(true, true), grade(true, false));
+  assert.notEqual(grade(true, true), grade(false, true));
 });

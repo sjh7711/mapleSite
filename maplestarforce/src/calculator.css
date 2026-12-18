@@ -687,6 +687,36 @@
   margin-bottom: 0;
 }
 
+.page--calculator .chips:has(> .setting-switch) {
+  align-items: center;
+}
+
+.page--calculator .card__head:has([data-key="include-ignore-defense"]) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+}
+
+.page--calculator .card__head .chips:has([data-key="include-ignore-defense"]) {
+  display: contents;
+}
+
+.page--calculator .card__head .chips:has([data-key="include-ignore-defense"]) > .button {
+  justify-self: end;
+}
+
+.page--calculator .card__head [data-key="potential-equivalence"] {
+  justify-self: start;
+}
+
+@media (max-width: 360px) {
+  .page--calculator .card__head .chips:has([data-key="include-ignore-defense"]) > .setting-switch {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    justify-content: space-between;
+  }
+}
+
 .page--calculator .chip {
   min-height: 34px;
   padding: 5px 10px;
@@ -1505,21 +1535,6 @@
   background: rgba(255, 193, 7, 0.08);
   color: var(--text-gold, #d8c477);
   font-size: 0.68rem;
-  white-space: nowrap;
-}
-
-.page--calculator .option-set__actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: auto;
-}
-
-.page--calculator .option-set__actions .chip {
-  min-height: 28px;
-  padding: 3px 8px;
-  font-size: 0.78rem;
   white-space: nowrap;
 }
 
@@ -3010,6 +3025,7 @@
 
 .page--calculator .profile-equipment__caption {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -3024,7 +3040,7 @@
   white-space: nowrap;
 }
 
-.page--calculator .profile-equipment__caption span {
+.page--calculator .profile-equipment__caption > span {
   flex: none;
   color: var(--muted);
 }
@@ -4742,6 +4758,14 @@ html[data-equipment-tooltip-layout] {
 
   .page--pet .pet-result-unit {
     align-self: flex-end;
+  }
+
+  .page--calculator .card__head:has(.setting-switch) {
+    column-gap: 6px;
+  }
+
+  .page--calculator .card__head .chips:has(.setting-switch) .button--compact {
+    padding-inline: 8px;
   }
 
   .page--pet .pet-rate-grid,

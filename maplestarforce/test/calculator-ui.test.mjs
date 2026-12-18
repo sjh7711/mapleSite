@@ -146,7 +146,13 @@ test("윗잠·아랫잠·통합 화면은 같은 재설정 메소 가격 패널�
   assert.match(combinedPage, /card\("저장된 목표 프리셋"/u);
   assert.match(combinedPage, /저장 당시 기댓값/u);
   assert.match(combinedPage, /results\.append\(resultCard\(\), savedTargetPresetCard\(\)\)/u);
-  assert.match(combinedPage, /"%급 ON" : "%급 OFF"/u);
+  const targetUi = await read("../src/shared/potential-form-ui.js");
+  assert.match(targetUi, /switchButton\("%급 표시", Boolean\(available && checked\)/u);
+  assert.match(targetUi, /switchButton\("방무 가치 반영", checked/u);
+  for (const page of [potentialPage, combinedPage]) {
+    assert.match(page, /potentialEquivalenceSwitch\(\s*canShowEquivalence, state\.showEquivalence,/u);
+    assert.match(page, /potentialIgnoreDefenseSwitch\(\s*state\.includePotentialIgnoreDefense,/u);
+  }
   assert.match(combinedPage, /resultLine\("추천 윗잠 목표"/u);
   assert.match(combinedPage, /resultLine\("추천 아랫잠 목표"/u);
   assert.match(combinedPage, /resultLine\("윗잠 목표 달성 확률"/u);

@@ -1,4 +1,4 @@
-import { emptyTargetPrompt } from "./potential-form-ui.js";
+import { emptyTargetPrompt, potentialEquivalenceSwitch, potentialIgnoreDefenseSwitch } from "./potential-form-ui.js";
 import { calculatorStorage, registerResultShare } from "./result-share-state.js";
 import {
   POTENTIAL_GRADES,
@@ -21,8 +21,10 @@ import {
   orderPotentialTargetTypes,
   potentialBossCalculationOptions,
   shouldShowPotentialIgnoreDefense,
+  cachePotentialResults,
+  ignoreDefenseChangesResult,
 } from "./potential-target-ui.js";
-import { chip, field, numberInput, toggleChip } from "./ui.js";
+import { chip, field, numberInput } from "./ui.js";
 import {
   card,
   cardWithHead,
@@ -157,6 +159,7 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
   let tableState = "loading";
   let tableMessage = "윗잠과 에디셔널 확률표를 읽는 중입니다…";
   let loadedKey = "";
+  const calculateCombined = cachePotentialResults(calculateCombinedPotentialExpected);
   let requestId = 0;
   let disposed = false;
 
@@ -407,26 +410,28 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
       state.targets = structuredClone(DEFAULT_TARGETS);
     }), { className: "button--compact", key: "combined-reset-targets" });
     const canShowEquivalence = isBossProfileReady();
-    const equivalenceToggle = toggleChip(
-      canShowEquivalence && state.showEquivalence ? "%급 ON" : "%급 OFF",
-      Boolean(canShowEquivalence && state.showEquivalence),
+    const equivalenceToggle = potentialEquivalenceSwitch(
+      canShowEquivalence, state.showEquivalence,
       () => update(() => {
         if (canShowEquivalence) state.showEquivalence = !state.showEquivalence;
       }),
-      !canShowEquivalence,
     );
-    equivalenceToggle.title = canShowEquivalence
-      ? "%급 계산 결과 표시 전환"
-      : "내 캐릭터 정보를 불러오면 사용할 수 있습니다.";
     const contents = [];
-    if (shouldShowPotentialIgnoreDefense(state.part, state.targets)) {
-      contents.push(chipRow(toggleChip(
-        "방무 가치 반영",
+    let ignoreDefenseToggle = null;
+    if (tableState === "ready" && shouldShowPotentialIgnoreDefense({
+      part: state.part,
+      profile: potentialProfile(),
+      targetSets: [completeTargets()],
+      availableTargetTypes,
+      showEquivalence: state.showEquivalence,
+      changesResult: () => ignoreDefenseChangesResult((enabled) => calculateCurrentResult(enabled).result),
+    })) {
+      ignoreDefenseToggle = potentialIgnoreDefenseSwitch(
         state.includePotentialIgnoreDefense,
         () => update(() => {
           state.includePotentialIgnoreDefense = !state.includePotentialIgnoreDefense;
         }),
-      )));
+      );
     }
     contents.push(targets);
     const equivalence = targetEquivalenceText();
@@ -435,7 +440,7 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
     }
     return cardWithHead(
       "통합 목표 옵션",
-      chipRow(reset, equivalenceToggle),
+      chipRow(reset, equivalenceToggle, ignoreDefenseToggle),
       ...contents,
     );
   }
@@ -496,7 +501,7 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
     return labels.length ? labels.join(" + ") : "별도 목표 없음";
   }
 
-  function calculateCurrentResult() {
+  function calculateCurrentResult(includeDefense = state.includePotentialIgnoreDefense) {
     const targets = completeTargets().map((target) => ({
       targetType: target.type,
       target: Number(target.value),
@@ -510,17 +515,15 @@ export function mountCombinedPotentialSystem({ onSystemChange }) {
       attackType: state.attackType,
       characterLevel: state.characterLevel,
     }, { capability: "potentialEquivalence" });
-    const result = calculateCombinedPotentialExpected({
-      regularTables,
-      additionalTables,
+    const result = calculateCombined({
       targets,
-      ...potentialBossCalculationOptions(profile, state.part, state.includePotentialIgnoreDefense),
+      ...potentialBossCalculationOptions(profile, state.part, includeDefense),
       itemLevel: Math.round(state.itemLevel),
       regularGrade: state.regularGrade,
       additionalGrade: state.additionalGrade,
       regularResetMethod: "meso",
       additionalResetMethod: "meso",
-    });
+    }, { regularTables, additionalTables });
     return { targets, result };
   }
 
