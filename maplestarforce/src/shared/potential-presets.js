@@ -9,11 +9,13 @@ const REGULAR_PRESET_PARTS = {
   3: { name: "보조무기", kind: "weapon" },
   4: { name: "포스실드/소울링", kind: "weapon" },
   5: { name: "방패", kind: "weapon" },
+  13: { name: "벨트", kind: "accessory", statsOnly: true },
   15: { name: "얼굴장식", kind: "accessory" },
   16: { name: "눈장식", kind: "accessory" },
   17: { name: "귀고리", kind: "accessory" },
   18: { name: "반지", kind: "accessory" },
   19: { name: "펜던트", kind: "accessory" },
+  20: { name: "기계심장", kind: "accessory", statsOnly: true },
 };
 const STAT_TARGET_TYPES = [
   "str-percent",
@@ -116,14 +118,18 @@ function getAccessoryPreset({
       )
     : optimalStatTargets;
   const allStatTarget = optimalAllStatTarget;
-  const dropOne = additiveLineTarget(tables, (metrics) => metrics.drop, 1);
-  const dropTwo = additiveLineTarget(tables, (metrics) => metrics.drop, 2);
-  const mesoOne = additiveLineTarget(tables, (metrics) => metrics.meso, 1);
-  const mesoTwo = additiveLineTarget(tables, (metrics) => metrics.meso, 2);
-  if (
-    !statTargets.every(Number.isFinite) ||
-    ![allStatTarget, dropOne, dropTwo, mesoOne, mesoTwo].every(Number.isFinite)
-  ) return null;
+  if (!statTargets.every(Number.isFinite) || !Number.isFinite(allStatTarget)) return null;
+
+  // 드메가 없는 부위에서도 스탯 목표는 독립적으로 사용할 수 있다.
+  const dropMesoValue = (key, lines) => partInfo.statsOnly
+    ? null
+    : additiveLineTarget(tables, (metrics) => metrics[key], lines);
+  const dropOne = dropMesoValue("drop", 1);
+  const dropTwo = dropMesoValue("drop", 2);
+  const mesoOne = dropMesoValue("meso", 1);
+  const mesoTwo = dropMesoValue("meso", 2);
+  const canIncludeDropMeso = [dropOne, dropTwo, mesoOne, mesoTwo].every(Number.isFinite);
+  const includesDropMeso = canIncludeDropMeso && Boolean(includeDropMeso);
 
   const statTargetSets = [
     ...STAT_TARGET_TYPES.map((type, index) => [
@@ -131,23 +137,20 @@ function getAccessoryPreset({
     ]),
     [{ type: "all-stat-percent", value: allStatTarget }],
   ];
-  const dropMesoTargetSets = [
+  const dropMesoTargetSets = includesDropMeso ? [
     [{ type: "drop", value: dropTwo }],
     [{ type: "meso", value: mesoTwo }],
     [
       { type: "drop", value: dropOne },
       { type: "meso", value: mesoOne },
     ],
-  ];
-  const targetSets = [
-    ...statTargetSets,
-    ...(includeDropMeso ? dropMesoTargetSets : []),
-  ];
+  ] : [];
+  const targetSets = [...statTargetSets, ...dropMesoTargetSets];
   const statDescription = [
     `STR·DEX·INT·LUK ${statTargets[0]}%`,
     `올스탯 ${allStatTarget}%`,
   ];
-  if (includeDropMeso) {
+  if (includesDropMeso) {
     statDescription.push(
       `드랍 ${dropTwo}%`,
       `메획 ${mesoTwo}%`,
@@ -159,7 +162,7 @@ function getAccessoryPreset({
     id: [
       `regular-accessory-${part}`,
       includeNearOptimal ? "near-optimal" : "optimal",
-      includeDropMeso ? "drop-meso" : "stats-only",
+      includesDropMeso ? "drop-meso" : "stats-only",
     ].join("-"),
     kind: partInfo.kind,
     name: partInfo.name,
@@ -180,8 +183,8 @@ function getAccessoryPreset({
     includesIgnoreDefense: false,
     canIncludeNearOptimal: true,
     includesNearOptimal: Boolean(includeNearOptimal),
-    canIncludeDropMeso: true,
-    includesDropMeso: Boolean(includeDropMeso),
+    canIncludeDropMeso,
+    includesDropMeso,
   };
 }
 

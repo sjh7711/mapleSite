@@ -119,9 +119,12 @@ export function openPotentialPresetDialog(opener, { initial, prepare, apply, rep
   if (preset.kind === "accessory") {
     option("-3% 포함", "preset-include-near-optimal", "presetIncludeNearOptimal",
       preset.includesNearOptimal, "장신구 STR·DEX·INT·LUK 목표에 정옵션 -3%까지 포함합니다. Lv.250은 30%, Lv.200은 27% 이상입니다.");
-    option("드메 포함", "preset-include-drop-meso", "presetIncludeDropMeso",
-      preset.includesDropMeso, "아이템 드롭률, 메소 획득량, 드롭·메획 혼합 목표를 정옵션 세트에 포함합니다.",
-      { revealType: "drop" });
+    // 숨긴 옵션은 초안에서도 제외해 기존 장신구의 드메 선택을 보존한다.
+    if (preset.canIncludeDropMeso) {
+      option("드메 포함", "preset-include-drop-meso", "presetIncludeDropMeso",
+        preset.includesDropMeso, "아이템 드롭률, 메소 획득량, 드롭·메획 혼합 목표를 정옵션 세트에 포함합니다.",
+        { revealType: "drop" });
+    }
   } else {
     if (preset.canIncludePpyogong) {
       option("뾰공 포함", "preset-include-ppyogong", "presetIncludePpyogong", preset.includesPpyogong,
