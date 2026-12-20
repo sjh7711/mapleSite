@@ -9,6 +9,7 @@ import {
 } from "maple-core/potential";
 import {
   getRegularOptimalPreset,
+  getRegularPresetPart,
   materializePresetTargetSets,
 } from "../src/shared/potential-presets.js";
 
@@ -256,7 +257,7 @@ test("프리셋은 윗잠 레전드리 지원 부위에서만 만들고 UI용 3�
   }), null);
   assert.equal(getRegularOptimalPreset({
     system: "regular",
-    part: 13,
+    part: 12,
     grade: "legendary",
     tables,
   }), null);
@@ -312,14 +313,59 @@ test("얼굴장식부터 펜던트까지 같은 액세서리 정옵션 8세트�
     assert.equal(preset.targetSets.length, 8);
     assert.deepEqual(preset.targetSets, expected);
   }
+});
 
-  for (const part of [13, 14, 20]) {
-    assert.equal(getRegularOptimalPreset({
-      system: "regular",
-      part,
-      grade: "legendary",
-      tables: await potentialTables(part, 120),
-    }), null);
+test("어깨장식은 방어구와 동일하게 장신구 프리셋을 제공하지 않는다", async () => {
+  const options = { system: "regular", part: 14, grade: "legendary" };
+  assert.equal(getRegularPresetPart(options), null);
+  for (const band of [20, 70, 71, 120, 201]) {
+    const tables = await potentialTables(options.part, band);
+    assert.equal(getRegularOptimalPreset({ ...options, tables }), null);
+  }
+});
+
+test("벨트·기계심장은 드메 선택과 관계없이 스탯 5세트만 적용한다", async () => {
+  const parts = [
+    [13, "벨트", [0, 20, 31, 70, 71, 120]],
+    [20, "기계심장", [120]],
+  ];
+  for (const [part, name, bands] of parts) {
+    for (const band of bands) {
+      const tables = await potentialTables(part, band);
+      for (const includeNearOptimal of [false, true]) {
+        const options = { system: "regular", grade: "legendary", part, tables, includeNearOptimal };
+        const preset = getRegularOptimalPreset(options);
+        assert.equal(preset.name, name);
+        assert.equal(preset.kind, "accessory");
+        assert.equal(preset.canIncludeDropMeso, false);
+        assert.equal(preset.includesDropMeso, false);
+        assert.deepEqual(preset, getRegularOptimalPreset({ ...options, includeDropMeso: false }));
+        assert.match(preset.id, /stats-only$/u);
+        assert.doesNotMatch(preset.description, /드랍|메획|null/u);
+        const [stat, all] = band >= 201 ? [33, 24] : band >= 71 ? [30, 21] : band >= 31 ? [21, 14] : [12, 7];
+        assert.deepEqual(potentialPresetPreviewLabels(preset), [
+          ...["STR", "DEX", "INT", "LUK"].map((label) => label + " " + (stat - (includeNearOptimal ? 3 : 0)) + "%"),
+          "올스탯 " + all + "%",
+        ]);
+        const availableTypes = ["str-percent", "dex-percent", "int-percent", "luk-percent", "all-stat-percent"];
+        assert.equal(materializePresetTargetSets(preset, { availableTypes }).length, 5);
+        if (band === 120) assert.ok(calculatePresetProbability(tables, preset, part) > 0);
+      }
+    }
+  }
+});
+
+test("드롭 또는 메소 옵션이 빠진 확률표에서도 스탯 프리셋을 유지한다", async () => {
+  const tables = await ringTables(120);
+  for (const missing of ["drop", "meso"]) {
+    const preset = getRegularOptimalPreset({
+      system: "regular", grade: "legendary", part: 18, includeDropMeso: true,
+      tables: tables.map((line) => line.filter(({ name }) => !parsePotentialOption(name)[missing])),
+    });
+    assert.equal(preset.canIncludeDropMeso, false);
+    assert.equal(preset.includesDropMeso, false);
+    assert.equal(preset.targetSets.length, 5);
+    assert.ok(preset.targetSets.flat().every(({ type }) => type !== "drop" && type !== "meso"));
   }
 });
 
