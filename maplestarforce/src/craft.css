@@ -89,7 +89,7 @@
   font-weight: 700;
   color: var(--text);
 }
-#cf-need { font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.cf-need { font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
 .cf-comparison {
   --branch: 18px;
   --indent: calc(7px + var(--branch));
@@ -144,6 +144,7 @@
 .cf-comparison > .cf-price-list { margin-top: 12px; }
 .cf-price-list { display: grid; gap: var(--price-gap); }
 .cf-price-list + .cf-comparison { margin-top: var(--price-gap); }
+.cf-price > span, .cf th, .cf p { overflow-wrap: anywhere; }
 .cf-price { display: grid; grid-template-columns: minmax(0,1fr) minmax(158px,38%); align-items: center; gap: 8px; }
 .cf-price-list .cf-price input { height: 35px; }
 .cf-price-list .cf-price > span { font-weight: 550; }
@@ -243,7 +244,7 @@
   .cf .cf-alt-fields .cf-input input { padding-right: 28px; }
   .cf-modes b { font-size: 13px; }
   .cf .cf-modes button { font-size: 13px; padding: 7px 8px; column-gap: 6px; }
-  .cf .cf-heading span, .cf-more summary span, #cf-need, #cf-alt-total { font-size: 11px; }
+  .cf .cf-heading span, .cf-more summary span, .cf-need, #cf-alt-total { font-size: 11px; }
   .cf .cf-break-even { padding: 11px; }
   .cf-phases { font-size: 12px; padding: 9px; }
   .cf .cf-alt-fields .cf-input span { font-size: 11px; right: 7px; }

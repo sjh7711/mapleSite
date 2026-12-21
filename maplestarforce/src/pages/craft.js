@@ -2,7 +2,7 @@ import { searchableSelect } from "../shared/searchable-select.js";
 import { filterProducts, groupInput, mesoText } from "../shared/craft-format.js";
 import { renderToolNav } from "../shared/shell.js";
 import { calculatorStorage } from "../shared/result-share-state.js";
-import { greatHeroBase, intermediates, readPrices } from "../shared/craft-catalog.js";
+import { readPrices } from "../shared/craft-catalog.js";
 import { buildCatalog } from "../shared/extra-recipes.js";
 import { publishedSettings, updateKey } from "../shared/published-settings.js";
 import { calculate, MAX_ALTS, methods } from "../shared/craft-cost.js";
@@ -37,7 +37,7 @@ let { names, products, shop } = catalog;
 let prices = readPrices(read(KEY), catalog);
 let slot = 1;
 let id = "small";
-let mode = "buy";
+let modes = {};
 const settings = {
   count: 60, fee: read(FEE_KEY) === 3 ? 3 : 5, main: 500, altCount: 1, active: 0, time: kst(),
   success: 100, fatigue: products[id].fatigue, scissors: true, recover: false,
@@ -54,12 +54,12 @@ function check(key, label) {
 }
 function price(key, label = names[key], showNeed = false) {
   const value = prices[key];
-  return `<label class="cf-price" data-line="${key}"><span>${label}${Object.hasOwn(shop, key) ? badge("상점") : ""}${showNeed ? '<small id="cf-need"></small>' : ""}</span>
+  return `<label class="cf-price" data-line="${key}"><span>${label}${Object.hasOwn(shop, key) ? badge("상점") : ""}${showNeed ? '<small class="cf-need"></small>' : ""}</span>
     <input data-price="${key}" aria-label="${label}" type="text" inputmode="numeric" autocomplete="off"
       value="${value == null ? "" : fmt(value)}" placeholder="시세 입력"></label>`;
 }
 function productPicker() {
-  const options = Object.entries(products).map(([value, p]) => ({ value, label: p.name, group: p.group }));
+  const options = Object.entries(products).map(([value, p]) => ({ value, label: p.name, group: p.intermediateOnly ? "중간재" : p.group }));
   const picker = searchableSelect(options, id, selectProduct, {
     ariaLabel: "제작 품목", placeholder: "품목 검색 또는 선택", filterOptions: filterProducts,
   });
@@ -90,14 +90,57 @@ function planInputs(p) {
     <p>자정에 캐릭터별 피로도 500으로 초기화</p>
   </details>`;
 }
+function sourcingFields(p) {
+  // 실제로 제작할 재료의 하위 선택지만 추가하고, 각 시세는 한 번만 입력받는다.
+  const links = new Set(p.links);
+  for (const key of links) {
+    if (modes[key] && modes[key] !== "buy") products[key].links.forEach(child => links.add(child));
+  }
+  for (const key of Object.keys(modes)) if (!links.has(key)) delete modes[key];
+  const seen = new Set([id, ...links]), sides = new Set();
+  const unique = key => {
+    if (seen.has(key)) return "";
+    seen.add(key);
+    return price(key);
+  };
+  const inputs = product => {
+    if (product.byproduct) sides.add(product.byproduct.key);
+    return Object.keys(product.materials).map(unique).join("") + (product.recipe ? unique(product.recipe) : "");
+  };
+  const basic = inputs(p);
+  const lastAlt = [...links].filter(key => modes[key] === "alt").at(-1);
+  const groups = [...links].map(key => {
+    const raw = inputs(products[key]);
+    return `<div class="cf-comparison" data-source="${key}">
+      ${price(key, names[key], true)}
+      <div class="cf-modes" role="group" aria-label="${names[key]} 조달 방식별 개당 비교">
+        ${Object.entries(methods).map(([method, label]) => `<button data-mode="${method}" aria-pressed="${(modes[key] ?? "buy") === method}">
+          <span>${label}</span><b></b></button>`).join("")}
+      </div>
+      ${key === lastAlt ? `<label class="cf-price cf-alt-fields" id="cf-alt">
+              <span>다른 캐릭터 수<small id="cf-alt-total"></small></span>
+              <span class="cf-input">
+                <input type="number" data-setting="altCount" aria-label="다른 캐릭터 수" aria-describedby="cf-alt-total"
+                  min="1" max="${MAX_ALTS}" required value="${settings.altCount}" inputmode="numeric">
+                <span>명</span>
+              </span>
+            </label>` : ""}
+      ${raw ? `<div class="cf-price-list">${raw}</div>` : ""}
+    </div>`;
+  }).join("");
+  const sideLabel = sides.size === 1 && sides.has("purple") ? "보라 가루" : "부산물";
+  return groups + `<div class="cf-price-list">
+    ${sides.size ? `<div class="cf-powder">${check("recover", sideLabel + " 판매 반영")}</div>
+      <div class="cf-price-list" id="cf-side" ${settings.recover ? "" : "hidden"}>${[...sides].map(unique).join("")}</div>` : ""}
+    ${basic}
+    ${p.scissors ? `<div class="cf-powder">${check("scissors", "판매용 가위 비용 포함")}</div>
+      <div id="cf-scissors" ${settings.scissors ? "" : "hidden"}>${price("scissors")}</div>` : ""}
+  </div>`;
+}
+
 function form() {
   const p = products[id];
-  const mid = p.intermediate;
   const tags = p.duration ? "레시피 24시간" : p.recipe ? "1회용 레시피" : "레시피 없음";
-  const raw = mid ? Object.keys(intermediates[mid]) : [];
-  const basic = Object.keys(p.materials).filter(key => key !== mid && !raw.includes(key)
-    && !(mid && key === "purple") && !(id === "advancedHero" && key === "greatHero"));
-  const baseKeys = Object.keys(greatHeroBase.materials).filter(key => key !== mid);
   const expanded = find("#cf-settings")?.open;
   root.classList.add("cf");
   root.innerHTML = `<section class="cf-card cf-order" aria-label="제작 조건">
@@ -117,35 +160,7 @@ function form() {
             <button data-action="reset" title="전체 품목의 시세 비우기">초기화</button>
             <button data-action="defaults" title="상점 가격만 입력된 최초 상태로 복원">기본값</button>
           </div></div>
-          ${id === "advancedHero" ? `<div class="cf-price-list">
-            ${check("makeBase", "대영웅의 비약 직접 제작 · 본캐")}
-            ${settings.makeBase ? baseKeys.map(key => price(key)).join("") : price("greatHero")}
-          </div>` : ""}
-          ${mid ? `<div class="cf-comparison">
-            ${price(mid, names[mid], true)}
-            <div class="cf-modes" role="group" aria-label="${names[mid]} 조달 방식별 개당 비교">${Object.entries(methods).map(([key, label]) =>
-              `<button data-mode="${key}" aria-pressed="${mode === key}">
-                <span>${label}</span><b></b>
-              </button>`).join("")}</div>
-            <label class="cf-price cf-alt-fields" id="cf-alt" hidden>
-              <span>다른 캐릭터 수<small id="cf-alt-total"></small></span>
-              <span class="cf-input">
-                <input type="number" data-setting="altCount" aria-label="다른 캐릭터 수" aria-describedby="cf-alt-total"
-                  min="1" max="${MAX_ALTS}" required value="${settings.altCount}" inputmode="numeric">
-                <span>명</span>
-              </span>
-            </label>
-            <div class="cf-price-list">
-              ${raw.map(key => price(key)).join("")}
-              <div class="cf-powder">${check("recover", "보라 가루 판매 반영")}</div>
-              <div id="cf-purple" ${settings.recover || p.materials.purple ? "" : "hidden"}>${price("purple")}</div>
-            </div></div>` : ""}
-          <div class="cf-price-list">
-            ${basic.map(key => price(key)).join("")}
-            ${p.recipe ? price(p.recipe) : ""}
-            ${p.scissors ? `<div class="cf-powder">${check("scissors", "판매용 가위 비용 포함")}</div>
-              <div id="cf-scissors" ${settings.scissors ? "" : "hidden"}>${price("scissors")}</div>` : ""}
-          </div>
+          <div id="cf-sourcing">${sourcingFields(p)}</div>
           ${planInputs(p)}
         </section>
         <section class="cf-card" id="cf-presets">${presets()}</section>
@@ -163,9 +178,9 @@ function form() {
       </div>
     </div>
     <details class="cf-notes"><summary>계산 기준 및 출처</summary>
-    <p>입력 수량 이상이 되는 첫 묶음까지 전량 판매합니다. 수익률은 수수료와 비용을 뺀 순이익을 총투입비로 나눈 값입니다. 보라 가루 판매를 켜면 가루 판매액에서도 같은 수수료를 뺍니다.</p>
-    <p>중간재는 성공 90%, 보라 가루 10%로 계산합니다. 확률 재료와 비용은 기댓값, 피로도와 일정은 누적 평균 시도 횟수를 올림한 추정치입니다. 캐릭터는 차례로 작업하며 1회 4.5초를 가정합니다. 교체 시간과 피로회복제는 제외합니다.</p>
-    <p>재료를 모두 준비한 뒤 새 레시피를 가장 적게 쓰는 일정으로 제작합니다. 이미 배운 레시피는 준비 중에도 시간이 지납니다. 1장당 최대 수량은 피로도가 가득 찬 상태에서 모두 성공한 기준입니다.</p>
+    <p>입력 수량 이상이 되는 첫 묶음까지 전량 판매합니다. 수익률은 수수료와 비용을 뺀 순이익을 총투입비로 나눈 값입니다. 부산물 판매를 켜면 부산물 판매액에서도 같은 수수료를 뺍니다.</p>
+    <p>확률 재료와 비용은 기댓값, 피로도와 일정은 누적 평균 시도 횟수를 올림한 추정치입니다. 캐릭터는 차례로 작업하며 1회 4.5초를 가정합니다. 교체 시간과 피로회복제는 제외합니다.</p>
+    <p>재료를 모두 준비한 뒤 24시간 레시피는 자정을 활용해 제작합니다. 이미 배운 레시피는 준비 중에도 시간이 지납니다. 1장당 최대 수량은 피로도가 가득 찬 상태에서 모두 성공한 기준입니다.</p>
     <p>상점은 할인 전 기본가입니다. 보유 재료의 비용을 제외하려면 0을 입력하세요.</p>
     <div>${sources.map(([label, url]) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`).join("")}</div>
     </details>`;
@@ -204,7 +219,7 @@ function summary(r) {
   return `${threshold}
     <div class="cf-money">
       ${stat("총 제작 비용", r.expense)}
-      ${r.credit ? stat("가루 판매 수령액", r.credit) : ""}
+      ${r.credit ? stat("부산물 판매 수령액", r.credit) : ""}
       ${stat("개당 원가", cost / quantity, "", true)}
       ${stat("총 판매액", revenue)}
       ${stat("경매장 수수료 " + settings.fee + "%", revenue - net)}
@@ -216,24 +231,24 @@ function summary(r) {
 
 function materials(r) {
   const p = products[id];
-  const row = (key, amount, total, label = "") => `<tr><th scope="row">${names[key]}${label ? badge(label) : ""}</th>
-    <td>${fmt(amount)}${key === p.recipe ? "장" : "개"}</td><td title="${exact(total)}">${total === null ? blank : mesoText(total)}</td></tr>`;
+  const row = (key, amount, total, label = "", unit = "개") => `<tr><th scope="row">${names[key]}${label ? badge(label) : ""}</th>
+    <td>${fmt(amount)}${unit}</td><td title="${exact(total)}">${total === null ? blank : mesoText(total)}</td></tr>`;
+  const prep = r.stages.filter(stage => !stage.final);
   return `<table><thead><tr><th>재료</th><th>필요 수량</th><th>금액 (메소)</th></tr></thead><tbody>
-    ${r.baseTurns ? row("greatHero", r.baseTurns * greatHeroBase.yield, null, "직접 제작") : ""}
-    ${r.processing ? row(p.intermediate, r.need, null, methods[r.mode]) : ""}
-    ${r.rows.map(line => row(line.key, line.amount, line.total,
-      line.kind === "raw" || (settings.success < 100 && line.kind !== "scissors" && !(p.duration && line.key === p.recipe)) ? "기댓값" : "")).join("")}
+    ${prep.map(s => row(s.key, s.need, null, methods[s.mode])).join("")}
+    ${r.rows.map(line => row(line.key, line.amount, line.total, line.expected ? "기댓값" : "",
+      line.kind === "recipe" ? "장" : "개")).join("")}
     </tbody>
     <tfoot><tr><th scope="row">총원가</th><td colspan="2" title="${exact(r.cost)}">${r.cost === null ? blank : mesoText(r.cost)}</td></tr></tfoot>
     </table>
-    ${r.baseTurns ? `<p>대영웅의 비약 ${fmt(r.baseTurns)}회 제작 · ${fmt(r.attempts)}개 필요 · 피로도 ${fmt(r.baseTurns * greatHeroBase.fatigue)}</p>` : ""}
-    ${r.processing ? `<p>가공 예상 ${fmt(r.processing)}회 · 보라 가루 ${fmt(r.powder)}개${settings.recover ? " 판매" : " 부산물"}</p>` : ""}
+    ${prep.map(s => `<p>${names[s.key]} ${fmt(s.attempts)}회 예상 · ${fmt(s.quantity)}개 제작 · 피로도 ${fmt(s.turns * s.fatigue)}</p>`).join("")}
+    ${Object.entries(r.byproducts).map(([key, amount]) => `<p>${names[key]} ${fmt(amount)}개${settings.recover ? " 판매" : " 부산물"}</p>`).join("")}
     ${p.recipe && !r.recipes ? "<p>이미 배운 레시피 사용 · 추가 구매 없음</p>" : ""}`;
 }
 function phases(r) {
   const { prepDays, craftDays } = r.plan;
   const capacity = r.recipeCapacity ? `<span>레시피 1장당 최대 <b>${fmt(r.recipeCapacity)}개</b></span>` : "";
-  const prep = r.processing || r.baseTurns ? `<span>재료 준비 <b>${fmt(prepDays)}일</b></span>` : "";
+  const prep = prepDays ? `<span>재료 준비 <b>${fmt(prepDays)}일</b></span>` : "";
   return `<div class="cf-phases">${prep}<span>완제품 제작 <b>${fmt(craftDays)}일</b></span>${capacity}</div>`;
 }
 function clockTime(seconds) {
@@ -243,44 +258,49 @@ function clockTime(seconds) {
 }
 function schedule(r) {
   const { plan } = r;
-  const alt = r.mode === "alt";
+  const alt = plan.alt > 0;
   const product = products[id];
   const showOutput = settings.success === 100;
   const overlap = plan.days.some(day => day.processing && day.turns);
   return `<p>완제품 예상 ${fmt(r.attempts)}회 · 본캐 피로도 ${fmt(plan.main)}${alt ? " · 다른 캐릭터 " + settings.altCount + "명 합계 " + fmt(plan.alt) : ""}</p>
     ${overlap ? "<p>재료 준비 마지막 날에 완제품 제작도 시작합니다.</p>" : ""}
-    <div class="cf-scroll"><table><thead><tr><th>날짜</th>${r.processing ? "<th>가공</th>" : ""}${r.baseTurns ? "<th>일반 비약</th>" : ""}
+    <div class="cf-scroll"><table><thead><tr><th>날짜</th>${plan.prepDays ? "<th>가공</th>" : ""}
     <th>제작 시작</th><th>${showOutput ? "완제품" : "제작 시도"}</th><th>본캐</th>
     ${alt ? "<th>다른 캐릭터</th>" : ""}${product.duration ? "<th>새 레시피</th>" : ""}</tr></thead><tbody>
-    ${plan.days.map((day, i) => `<tr><th>${i + 1}일차</th>${r.processing ? `<td>${fmt(day.processing)}회</td>` : ""}
-      ${r.baseTurns ? `<td>${fmt(day.baseTurns ?? 0)}회</td>` : ""}<td>${clockTime(day.craftAt)}</td><td>${showOutput ? fmt(day.turns * product.yield) + "개" : fmt(day.turns) + "회"}</td><td>${day.main}</td>
+    ${plan.days.map((day, i) => `<tr><th>${i + 1}일차</th>${plan.prepDays ? `<td>${fmt(day.processing)}회</td>` : ""}
+      <td>${clockTime(day.craftAt)}</td><td>${showOutput ? fmt(day.turns * product.yield) + "개" : fmt(day.turns) + "회"}</td><td>${day.main}</td>
       ${alt ? `<td>${fmt(day.alt)}</td>` : ""}${product.duration ? `<td>${clockTime(day.recipeAt)}</td>` : ""}</tr>`).join("")}
     </tbody></table></div>`;
 }
 
-function renderComparison(r) {
-  const button = find('[data-mode="' + r.mode + '"]');
-  if (!button) return;
-  button.setAttribute("aria-pressed", String(mode === r.mode));
-  const parts = r.rows.filter(line => line.kind === "raw");
-  const unit = r.mode === "buy" ? prices[products[id].intermediate]
-    : parts.some(line => line.total === null) || r.credit == null ? null :
-      (parts.reduce((sum, line) => sum + line.total, 0) - r.credit) / r.need;
-  button.querySelector("b").textContent = unit == null ? "시세 미입력" : money(unit, true);
+function renderComparisons(input, result) {
+  for (const group of root.querySelectorAll("[data-source]")) {
+    const key = group.dataset.source;
+    group.querySelector(".cf-need").textContent = fmt(result.needs[key]) + "개 필요";
+    for (const button of group.querySelectorAll("[data-mode]")) {
+      const method = button.dataset.mode;
+      const value = button.querySelector("b");
+      try {
+        const unit = method === "buy" ? prices[key] : modes[key] === method ? result.units[key] :
+          calculate({ ...input, modes: { ...modes, [key]: method } }, prices, products).units[key];
+        value.textContent = unit == null ? "시세 미입력" : money(unit, true);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        value.textContent = "계산 범위 초과";
+      }
+    }
+  }
 }
 let latest;
 function update() {
   const p = products[id];
   find("#cf-settings-label").textContent = settings.time + " 시작 · 성공률 " + (settings.success || "—") + "%";
   const [hours, minutes] = settings.time.split(":").map(Number);
-  const input = { ...settings, id, mode, start: hours * 3600 + minutes * 60 };
+  const input = { ...settings, id, modes, start: hours * 3600 + minutes * 60 };
   if (p.scissors) find("#cf-scissors").hidden = !settings.scissors;
-  if (p.intermediate) {
-    find("#cf-purple").hidden = !settings.recover && !p.materials.purple;
-    find("#cf-alt").hidden = mode !== "alt";
+  if (find("#cf-side")) find("#cf-side").hidden = !settings.recover;
+  if (find("#cf-alt")) {
     const field = find('[data-setting="altCount"]');
-    field.disabled = mode !== "alt";
-    if (field.disabled) field.value = settings.altCount;
     find("#cf-alt-total").textContent = field.validity.valid ? "하루 피로도 " + fmt(settings.altCount * 500) : "";
   }
   const invalid = find("input:invalid");
@@ -289,17 +309,13 @@ function update() {
       (invalid.dataset.setting === "count" ? "는 1~99,999개로 입력하세요." :
         invalid.dataset.price ? " · 12자리 이내 정수 메소를 입력하세요." :
         invalid.min ? " 입력 범위 " + invalid.min + " ~ " + invalid.max : " 확인 필요"));
-    const results = (p.intermediate ? Object.keys(methods) : ["buy"]).map(key => calculate({ ...input, mode: key }, prices, products));
-    const r = results.find(result => result.mode === mode);
+    const r = calculate(input, prices, products);
     latest = r;
-    if (p.intermediate) {
-      find("#cf-need").textContent = fmt(r.need) + "개 필요";
-      results.forEach(renderComparison);
-    }
+    renderComparisons(input, r);
     for (const el of root.querySelectorAll("[data-line]")) {
       const key = el.dataset.line;
       const required = r.rows.some(item => item.key === key);
-      const comparison = key !== id && !required && !(key === "purple" && r.processing);
+      const comparison = key !== id && !required && !(settings.recover && r.byproducts[key]);
       el.classList.toggle("cf-compare-only", comparison);
       const input = el.querySelector("input");
       input.placeholder = comparison ? "비교용 시세" : key === id ? "판매가 입력" : "시세 입력";
@@ -316,7 +332,7 @@ function update() {
     if (!(error instanceof RangeError)) throw error;
     latest = null;
     find("#cf-summary").textContent = error.message;
-    for (const el of root.querySelectorAll("#cf-output,#cf-materials,#cf-plan,#cf-days,#cf-need,.cf-modes b")) el.textContent = "";
+    for (const el of root.querySelectorAll("#cf-output,#cf-materials,#cf-plan,#cf-days,.cf-need,.cf-modes b")) el.textContent = "";
   }
 }
 root.addEventListener("toggle", event => {
@@ -363,7 +379,14 @@ root.addEventListener("click", event => {
     find('[data-slot="' + slot + '"]').focus({ preventScroll: true });
   }
   if (data.action) useSlot(data.action);
-  if (data.mode) { mode = data.mode; update(); }
+  if (data.mode) {
+    const key = button.closest("[data-source]").dataset.source;
+    modes[key] = data.mode;
+    const fields = find("#cf-sourcing");
+    fields.innerHTML = sourcingFields(products[id]);
+    fields.querySelector(`[data-source="${key}"] [aria-pressed=true]`).focus({ preventScroll: true });
+    update();
+  }
   if (data.fee) {
     settings.fee = Number(data.fee);
     if (!save(FEE_KEY, settings.fee)) message("브라우저 저장이 차단되었습니다.");
@@ -375,8 +398,8 @@ function selectProduct(next) {
   const focused = document.activeElement;
   const field = focused?.dataset.setting;
   id = next;
-  mode = "buy";
-  Object.assign(settings, { fatigue: products[id].fatigue, active: 0, success: products[id].success ?? 100, scissors: true, makeBase: false });
+  modes = {};
+  Object.assign(settings, { fatigue: products[id].fatigue, active: 0, success: products[id].success ?? 100, scissors: true });
   form();
   if (focused?.id === "cf-product") find("#cf-product").focusAfterRender({ preventScroll: true });
   else if (field) find('[data-setting="' + field + '"]')?.focus({ preventScroll: true });
@@ -405,14 +428,11 @@ root.addEventListener("input", event => {
       }
       if (price) {
         prices[price] = grouped.amount;
+        const material = catalog.aliases[price];
+        if (material) prices[material] = grouped.amount;
         persist();
       } else settings[setting] = grouped.amount;
     }
-  } else if (setting === "makeBase") {
-    settings.makeBase = el.checked;
-    form();
-    find('[data-setting="makeBase"]').focus({ preventScroll: true });
-    return;
   } else if (setting === "altCount") {
     if (el.validity.valid) settings.altCount = el.valueAsNumber;
   } else if (setting) {
@@ -425,15 +445,19 @@ async function loadRecipes() {
   const request = ++recipeRequest;
   const next = await publishedSettings("recipes", buildCatalog);
   if (request !== recipeRequest || JSON.stringify(next) === JSON.stringify(catalog)) return;
-  if (id.startsWith("custom_")) {
-    message("레시피가 변경되었습니다. 새로고침하면 최신 설정을 적용합니다.");
-    return;
-  }
+  const previous = products[id];
   catalog = next;
   ({ names, products, shop } = catalog);
   prices = readPrices(prices, catalog);
-  const picker = find("#cf-picker");
-  picker.lastElementChild.replaceWith(productPicker());
+  if (!products[id]) {
+    selectProduct("small");
+    message("선택한 레시피가 삭제되어 기본 품목을 표시합니다.");
+    return;
+  }
+  if (previous.fatigue !== products[id].fatigue) settings.fatigue = products[id].fatigue;
+  if (previous.success !== products[id].success) settings.success = products[id].success;
+  if (previous.recipe !== products[id].recipe || !products[id].duration) settings.active = 0;
+  form();
 }
 form();
 void loadRecipes();

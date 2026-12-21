@@ -8,7 +8,8 @@
 .cfg .admin-primary { font-weight: 700; }
 .cfg-list button { display: flex; align-items: center; text-align: left; justify-content: space-between; gap: 4px; border-color: transparent; background: transparent; padding: 9px; overflow-wrap: anywhere; }
 .cfg-list small { color: var(--admin-muted); flex: none; }
-.cfg-list [aria-pressed=true] { border-color: var(--admin-accent); color: var(--admin-accent); background: #ffc1070b; font-weight: 700; }
+.cfg-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cfg-tabs [aria-pressed=true], .cfg-list [aria-pressed=true] { border-color: var(--admin-accent); color: var(--admin-accent); background: #ffc1070b; font-weight: 700; }
 .cfg-list button:focus-visible { outline-offset: -3px; }
 .cfg fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
 .cfg select { width: 100%; padding: 9px 6px; color: var(--admin-text); background: #14161d; border: 1px solid var(--admin-line); border-radius: 7px; }
@@ -30,8 +31,11 @@
 .cfg-wide { grid-column: span 2; }
 .cfg-meta label { display: grid; gap: 5px; font-size: 14px; }
 .cfg-meta .cfg-check { grid-column: 1/-1; display: flex; align-items: center; gap: 8px; }
+.cfg-material-title .cfg-check { display: flex; gap: 7px; align-items: center; font-size: 14px; }
+.cfg fieldset[data-side] { margin-top: 12px; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 100px 122px; }
+.cfg [readonly] { color: var(--admin-muted); }
 .cfg-check input { width: 17px; height: 17px; accent-color: var(--admin-accent); margin: 0; }
-.cfg-material { display: grid; grid-template-columns: minmax(0,1fr) 74px 114px 36px; gap: 7px; align-items: center; margin-top: 8px; }
+.cfg-material { display: grid; grid-template-columns: minmax(0,1fr) 67px 104px 129px 36px; gap: 7px; align-items: center; margin-top: 8px; }
 .cfg-material input[type=number] { text-align: right; appearance: textfield; }
 .cfg-material input::-webkit-inner-spin-button { appearance: none; }
 .cfg-material button { padding: 7px; font-size: 17px; }
@@ -48,12 +52,16 @@
   .cfg-line span { grid-column: 1/-1; font-size: 12px; }
   .cfg-meta { grid-template-columns: 1fr 1fr; gap: 9px; }
   .cfg-meta label { min-width: 0; }
-  .cfg-material { grid-template-columns: 1fr 1.35fr 35px; gap: 5px; border-top: 1px solid var(--admin-line); padding-top: 10px; }
+  .cfg-actions button { padding: 8px; font-size: 13px; }
+}
+@media(max-width:640px), (min-width:776px) and (max-width:940px) {
+  .cfg fieldset[data-side] { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .cfg-material { grid-template-columns: minmax(0,1fr) minmax(0,1.35fr) 35px; gap: 5px; border-top: 1px solid var(--admin-line); padding-top: 10px; }
   .cfg-labels { display: none; }
   .cfg-material input:first-child { grid-column: 1/3; }
+  .cfg-material select { grid-column: 1/-1; }
   .cfg-material button { grid-row: 1; grid-column: 3; }
   .cfg-material::before { content: "수량"; font-size: 12px; color: var(--admin-muted); grid-row: 2; grid-column: 1; padding-left: 6px; pointer-events: none; z-index: 1; }
   .cfg-material input:nth-child(2) { grid-row: 2; grid-column: 1; padding-left: 32px; }
   .cfg-material input:nth-child(3) { grid-column: 2/-1; }
-  .cfg-actions button { padding: 8px; font-size: 13px; }
 }
