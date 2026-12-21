@@ -260,6 +260,32 @@ test("운영 시세는 직접 입력한 값만 모으고 기존 관리자 세션
   assert.equal(archived.rows.length,2);
   assert.equal((await (await get("-1",admin)).json()).rows.length,0);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM price_report_samples").first()).n,0);
+  // After pruning, both daily diagnostics and the price line use anonymous snapshots.
+  const history = (query,cookie=admin) => mf.dispatchFetch(host+view+"?"+query, {headers:{Cookie:cookie}});
+  const query = "tool=craft&item=seedOil&days=7&end="+day;
+  assert.equal((await history(query,"")).status,401);
+  assert.equal((await history(query,browser)).status,401);
+  for (const extra of ["days=99","end=999999","tool=constructor","item=dreamy-belt","item="]) {
+    const params = new URLSearchParams(query);
+    const [key,value]=extra.split("=");
+    params.set(key,value);
+    assert.equal((await history(params)).status,400);
+  }
+  const before = day-6;
+  const insert = db.prepare("INSERT INTO price_report_snapshots VALUES(?,?,?)");
+  const legacy={tool:"craft",item:"seedOil",world:"미지정",name:"오일",price:240000,count:13};
+  await db.batch([before-1,before].map(n=>insert.bind(n,past,JSON.stringify([legacy]))));
+  const hist=await history(query);
+  assert.equal(hist.status,200,await hist.clone().text());
+  assert.equal(hist.headers.get("cache-control"),"no-store");
+  assert.deepEqual((await hist.json()).points,[
+    {day:before,price:240000,count:13},{day,price:234567,count:1}]);
+  assert.deepEqual((await (await get(before,admin)).json()).rows,[legacy]);
+  assert.equal(archived.rows.find(r=>r.item==="seedOil").detail.bins[0].count,1);
+  assert.equal(oil.today.price,234567);
+  assert.equal(archived.rows[0].today,undefined);
+  assert.doesNotMatch(JSON.stringify(archived),/actor|secret/);
+
 });
 
 test("계산기 설정은 관리자만 수정하고 동시 변경은 거부하며 공개 조회는 분리한다", async () => {

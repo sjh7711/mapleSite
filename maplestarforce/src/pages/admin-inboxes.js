@@ -272,7 +272,8 @@ function setView(history,view="",status="") {
   reportView.setAttribute("aria-pressed",String(view==="report-history"));
   accountButton.setAttribute("aria-pressed",String(view==="account-blocks"));
   summary.hidden=Boolean(view);
-  for(const field of form.querySelectorAll("label")) field.hidden=Boolean(view);
+  form.hidden = Boolean(view);
+  (view ? document.querySelector(".admin-inbox-top") : form).append(reload);
   list.replaceChildren();
   pageLabel.textContent="";
   currentView.setAttribute("aria-pressed",String(!history && !view));historyButton.setAttribute("aria-pressed",String(history));

@@ -46,3 +46,34 @@ test("최근 24/48/72시간 100/70/40 가중치 및 표본 기준",()=>{
   assert.equal(spike.shift,true);
   assert.deepEqual([spike.status,spike.excluded],["검토",0]);
 });
+
+test("유효 분포와 제외 가격의 합계는 중복 제거 후 표본 수와 일치하며 식별값은 남기지 않는다",()=>{
+  const sample = [100,100,101,102,102,103,103,104,105,1,1000].map((v,i)=>row(v,i,i*DAY/5));
+  const stat = summarize([...sample,{...row(999,0,DAY),hits:4}],now);
+  const { bins, rules, min, q1, median, q3, max, middle } = stat.detail;
+  assert.deepEqual([min,q1,median,q3,max],[100,101,102,103,105]);
+  assert.equal(bins.reduce((n,b)=>n+b.count,0),stat.count);
+  assert.deepEqual([stat.latest,middle,stat.duplicates,stat.excluded],[5,4,4,2]);
+  assert.deepEqual(rules[0].below,[{from:1,to:1,count:1}]);
+  assert.deepEqual(rules[0].above,[{from:1000,to:1000,count:1}]);
+  assert.doesNotMatch(JSON.stringify(stat.detail),/actor|"time"|"hits"/);
+  assert.equal(summarize([row(987654,1)],now).detail.rules[0].enabled,false);
+  assert.deepEqual(summarize(rows(50),now).detail.bins,[{from:100,to:100,count:50}]);
+});
+
+test("정확히 20% 변동한 시점에서 급변을 감지하고 각 기간별로 이상치를 검사한다",()=>{
+  const data = [...rows(10,100).map(x=>({...x,time:now-DAY})),...rows(10,120).map(x=>({...x,actor:"new"+x.actor})),row(999,50),row(5,60,2*DAY)];
+  const stat=summarize(data,now);
+  assert.equal(stat.status,"검토");
+  assert.deepEqual([stat.shift,stat.count,stat.excluded,stat.detail.middle],[true,20,2,10]);
+  assert.deepEqual(stat.detail.rules.map(r=>[r.median,r.below.length,r.above.length]),[[120,0,1],[100,1,0]]);
+  assert.equal(summarize(data.map(r=>r.price===120?{...r,price:119}:r),now).shift,false);
+});
+
+test("표본 분포 크기는 가격 종류와 관계없이 제한되고 최저·최고 가격을 포함한다",()=>{
+  const stat=summarize(rows(501).map((r,i)=>({...r,price:(i+1)*1000000000})),now);
+  assert.equal(stat.detail.bins.length,8);
+  assert.equal(stat.detail.bins.at(-1).to,501000000000);
+  assert.equal(stat.detail.bins.reduce((n,b)=>n+b.count,0),501);
+  assert.equal(stat.status,"검토");
+});

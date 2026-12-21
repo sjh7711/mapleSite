@@ -26,33 +26,84 @@
         <a href="/admin/starforce-prices/#ability">어빌리티 기본값</a>
         <a href="/admin/starforce-prices/#recipes">제작 레시피</a>
       </nav>
-    <section class="heading">
-      <div><p id="time">집계 중</p></div>
-      <div class="tools"><select id="period" aria-label="집계 기간"><option value="live">최근 72시간 · 실시간</option><option value="-1">최근 72시간 · 시간별 저장본</option></select><button id="refresh">새로고침</button></div>
-    </section>
-    <nav aria-label="계산기"><button data-tool="" aria-pressed="true">전체</button><button data-tool="starforce">스타포스</button><button data-tool="craft">제작</button></nav>
-    <div id="stats"></div>
-    <section class="panel">
-      <div class="bar"><h2>품목별 통계 <span id="count"></span></h2>
-      <div class="tools">
-        <input type="search" aria-label="품목 검색" placeholder="품목 검색">
-        <select id="world" aria-label="월드"><option value="">모든 월드</option></select>
-        <select id="level" aria-label="상태"><option value="">모든 상태</option><option>후보</option><option>참고</option><option>검토</option><option>부족</option></select>
-      </div></div>
-      <div class="scroll"><table>
-        <thead><tr><th>품목</th><th>월드</th><th>추정가 (메소)</th><th>유효 표본</th><th id="recent">24시간</th><th>중복</th><th>이상치</th><th>상태</th><th>마지막 입력</th></tr></thead>
-        <tbody></tbody>
-      </table></div>
-      <div id="empty" hidden><strong></strong><p></p></div>
-    </section>
-    <p role="status"></p>
-    <details><summary>집계 기준과 상태</summary>
-      <p>직접 입력한 가격을 계산기와 품목별로 구분합니다. 중복은 같은 브라우저의 마지막 값만 남긴 횟수입니다. 유효 표본은 중복과 이상치를 제외한 건수입니다.</p>
-      <p>최근 72시간의 가중 중앙값을 표시합니다. 최근 24시간부터 하루 단위로 가중치 100%, 70%, 40%를 적용합니다. 일별 기록은 한국 시각 기준 하루 동안의 중앙값입니다.</p>
-      <p>표본 5건부터 사분위 범위로 이상치를 걸러냅니다. 전날까지와 최근 24시간에 각각 5건 이상이고 중앙값 차이가 20% 이상이면 두 기간을 분리해 검사합니다.</p>
-      <p>유효 표본 10건 미만은 부족, 10건 이상은 참고, 30건 이상이며 최근 하루 5건 이상은 후보입니다. 급변하거나 분산이 큰 품목은 검토 대상으로 표시합니다. 계산기 기본값에는 자동 반영되지 않습니다.</p>
-    </details>
+      <section class="heading">
+        <nav class="segments" aria-label="계산기">
+          <button data-tool="" aria-pressed="true">전체</button>
+          <button data-tool="starforce" aria-pressed="false">스타포스</button>
+          <button data-tool="craft" aria-pressed="false">제작</button>
+        </nav>
+        <div class="tools">
+          <select id="period" aria-label="집계 기간">
+            <option value="live">최근 72시간 · 실시간</option>
+            <option value="-1">최근 72시간 · 최근 저장본</option>
+          </select>
+          <button id="refresh">새로고침</button>
+        </div>
+      </section>
+      <div class="caption"><p id="time">시세를 불러오는 중입니다.</p>
+        <button id="guide" class="text-action" aria-haspopup="dialog">집계 기준과 상태 안내</button>
+      </div>
+      <p id="error" role="alert" hidden></p>
+      <div id="stats"></div>
+      <section class="panel" aria-labelledby="items">
+        <div class="bar"><h2 id="items">품목별 통계 <span id="count"></span></h2>
+          <div class="tools">
+            <input id="query" type="search" aria-label="품목 검색" placeholder="품목 검색">
+            <select id="world" aria-label="월드" hidden><option value="">모든 월드</option></select>
+            <select id="level" aria-label="상태"><option value="">모든 상태</option><option>후보</option><option>참고</option><option>검토</option><option>부족</option></select>
+            <select id="order" aria-label="정렬">
+              <option value="count">표본 많은순</option><option value="last">최신 입력순</option>
+              <option value="excluded">이상치 많은순</option><option value="duplicates">중복 많은순</option>
+              <option value="price">높은 가격순</option><option value="name">이름순</option>
+            </select>
+          </div>
+        </div>
+        <div class="scroll"><table id="list">
+          <thead><tr><th>품목</th><th>월드</th><th>추정가 (메소)</th><th>유효 표본</th><th id="recent">24시간</th><th>중복</th><th>이상치</th><th>상태</th><th>마지막 입력</th><th>상세</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <div id="empty" hidden><strong></strong><p></p><button id="reset">필터 초기화</button></div>
+      </section>
+      <p class="foot">품목을 선택하면 시세 추이와 표본 분포를 볼 수 있습니다. 계산기 기본값은 자동으로 변경되지 않습니다.</p>
     </main>
+    <dialog id="detail" aria-labelledby="detail-title">
+      <header class="dialog-head">
+        <div><small id="context"></small><h2 id="detail-title"></h2></div>
+        <button aria-label="닫기" autofocus class="close">×</button>
+      </header>
+      <div class="dialog-body">
+        <section id="snapshot"></section>
+        <section class="box history">
+          <div class="row">
+            <h3>일별 시세 추이</h3>
+            <div class="segments" id="ranges" role="group" aria-label="추이 기간">
+              <button data-days="7">7일</button><button data-days="30">30일</button>
+              <button data-days="90">90일</button><button data-days="365">1년</button>
+            </div>
+          </div>
+          <div id="trend"></div>
+        </section>
+        <div id="analysis"></div>
+        <button id="more" class="text-action" aria-haspopup="dialog">집계 기준과 상태 안내</button>
+      </div>
+    </dialog>
+    <dialog id="instructions" aria-labelledby="guide-title">
+      <header class="dialog-head"><h2 id="guide-title">집계 기준과 상태</h2><button aria-label="닫기" autofocus class="close">×</button></header>
+      <div class="dialog-body">
+        <section id="definitions"></section>
+        <section class="box"><h3>가격 집계</h3>
+          <p>스타포스 노작값과 제작 품목에 직접 입력한 메소 기준입니다. 경매장 실거래가와 차이가 있을 수 있습니다.</p>
+          <p>같은 브라우저에서 같은 품목을 여러 번 입력하면 조회 기간의 마지막 값만 남깁니다. 중복과 이상치를 뺀 건수가 유효 표본입니다.</p>
+          <p>72시간 추정가는 최근 24시간부터 하루 단위로 100%, 70%, 40%를 적용한 가중 중앙값입니다. 일별 가격은 한국 시각 0시부터 하루 동안의 중앙값입니다.</p>
+          <p>저장본은 요청이 있을 때 시간당 한 번 갱신됩니다. 계산기 기본값에는 자동 반영되지 않습니다.</p>
+        </section>
+        <section class="box"><h3>이상치와 검토 기준</h3>
+          <p>중복 제거 후 5건 이상부터 하위 25% 가격과 상위 25% 가격 사이를 기준으로 삼습니다. 양쪽으로 사분위 범위의 1.5배와 중앙값의 5% 중 큰 값을 더 넓혀 그 밖의 가격을 제외합니다.</p>
+          <p>최근 24시간과 이전 48시간의 표본이 각각 5건 이상이고 중앙값이 20% 이상 변하면 급변으로 보고 두 기간을 따로 검사합니다.</p>
+          <p>전체 판정 범위의 폭이 중앙값의 120%를 넘으면 편차가 큰 품목입니다. 이상치 비율은 중복을 뺀 표본 중 제외된 비율입니다.</p>
+        </section>
+      </div>
+    </dialog>
     <script type="module" src="../../src/pages/admin-price-reports.js"></script>
   </body>
 </html>
