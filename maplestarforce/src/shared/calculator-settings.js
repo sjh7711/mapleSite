@@ -1,5 +1,5 @@
 import { originalJob, validatedJob } from "./job-defaults.js";
-import { buildCatalog, isRecipeId } from "./extra-recipes.js";
+import { baseRecipes, buildCatalog, compact, isRecipeId, recipeCopy } from "./extra-recipes.js";
 
 export class SettingsError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -31,15 +31,30 @@ export function updateSettings(current, body) {
       else entries[id] = value;
     } else {
       if (!id && body.value !== null) id = "custom_" + crypto.randomUUID().replaceAll("-", "");
-      else if (!isRecipeId(id) || !Object.hasOwn(entries, id)) throw new RangeError("추가한 품목을 선택해 주세요.");
+      else if (!Object.hasOwn(entries, id) && (!Object.hasOwn(baseRecipes, id) || body.value === null))
+        throw new RangeError("저장할 품목을 선택해 주세요.");
+      const previous = entries[id];
       if (body.value === null) delete entries[id];
       else {
         const value = body.value;
         if (!Array.isArray(value?.materials)) throw new RangeError("재료를 입력해 주세요.");
-        const { name, skill, group, yield: count, success, fatigue, scissors, book, bookName, materials } = value;
-        entries[id] = { name, skill, group, yield: count, success, fatigue, scissors, book,
-          bookName: book === "none" ? "" : bookName,
-          materials: materials.map(row => ({ name: row?.name, amount: row?.amount, price: row?.price ?? null })) };
+        const { name, group, skill, yield: count, fatigue, success, scissors, book, bookName, materials, byproduct } = value;
+        const entry = {
+          name, group, skill, yield: count, fatigue, success, scissors, intermediateOnly: value.intermediateOnly ?? false,
+          byproduct: byproduct == null ? null : { name: byproduct.name, amount: byproduct.amount, chance: byproduct.chance },
+          book, bookName: book === "none" ? "" : bookName,
+          materials: materials.map(row => ({
+            name: row?.name, amount: row?.amount, price: row?.price ?? null, source: row?.source ?? "auto",
+          })),
+        };
+        if (Object.hasOwn(baseRecipes, id) && JSON.stringify(entry) === JSON.stringify(recipeCopy(id))) delete entries[id];
+        else entries[id] = entry;
+      }
+      if (previous && isRecipeId(id) && typeof entries[id]?.name === "string" && previous.name !== entries[id].name) {
+        // 연결된 재료를 조용히 구매 전용으로 바꾸지 않는다.
+        const used = Object.values({ ...baseRecipes, ...entries }).some(item =>
+          Array.isArray(item.materials) && item.materials.some(r => typeof r.name === "string" && compact(r.name) === compact(previous.name)));
+        if (used) throw new RangeError("다른 레시피에서 사용 중입니다. 연결된 재료를 먼저 변경해 주세요.");
       }
       buildCatalog(entries);
     }

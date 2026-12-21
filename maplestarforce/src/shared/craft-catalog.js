@@ -67,5 +67,9 @@ export function readPrices(data, catalog = { names, shop }) {
     if (Number.isSafeInteger(value) && value >= 0 && value <= 999999999999) prices[id] = value;
     if (value === null && (Object.hasOwn(catalog.shop, id) || id.startsWith("mat_"))) prices[id] = null;
   }
+  // 새 제작법이 붙기 전에 입력한 재료 시세도 프리셋과 현재 시세에서 이어 쓴다.
+  for (const [product, material] of Object.entries(catalog.aliases ?? {})) {
+    if (!Object.hasOwn(data ?? {}, product) && Object.hasOwn(prices, material)) prices[product] = prices[material];
+  }
   return prices;
 }
