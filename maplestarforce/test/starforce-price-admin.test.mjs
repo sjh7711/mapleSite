@@ -17,12 +17,15 @@ before(async () => {
     import { onRequest as prices } from './functions/api/starforce-prices.ts';
     import { onRequest as session } from './functions/api/admin/session.ts';
     import { onRequest as admin } from './functions/api/admin/starforce-prices.ts';
+    import { onRequest as published } from './functions/api/calculator-settings.ts';
+    import { onRequest as settings } from './functions/api/admin/calculator-settings.ts';
     import { onRequest as soulPrices } from './functions/api/soul-ether-prices.ts';
     import { onRequest as soulAdmin } from './functions/api/admin/soul-ether-prices.ts';
     import { onRequest as page } from './functions/admin/_middleware.ts';
     export default { fetch(request,env,ctx) {
       const path=new URL(request.url).pathname;
       const fn=path==='/api/price-reports/report'?submitReport:path==='/api/admin/price-reports'?viewReports:
+        path==='/api/calculator-settings'?published:path==='/api/admin/calculator-settings'?settings:
         path==='/api/starforce-prices'?prices:path==='/api/admin/session'?session:
         path==='/api/admin/starforce-prices'?admin:path==='/api/soul-ether-prices'?soulPrices:
         path==='/api/admin/soul-ether-prices'?soulAdmin:page;
@@ -257,4 +260,37 @@ test("운영 시세는 직접 입력한 값만 모으고 기존 관리자 세션
   assert.equal(archived.rows.length,2);
   assert.equal((await (await get("-1",admin)).json()).rows.length,0);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM price_report_samples").first()).n,0);
+});
+
+test("계산기 설정은 관리자만 수정하고 동시 변경은 거부하며 공개 조회는 분리한다", async () => {
+  const url = "/api/admin/calculator-settings?section=recipes";
+  const pub = "/api/calculator-settings?section=recipes";
+  const value = { name: "테스트 비약", group: "비약", skill: "연금술 10", yield: 3, fatigue: 5, success: 100,
+    book: "none", scissors: false, materials: [{ name: "시험 재료", amount: 2, price: null }] };
+  assert.equal((await call(url)).status, 401);
+  assert.equal((await call(pub, { method: "POST" })).status, 405);
+  const before = await (await call("/api/starforce-prices")).json();
+  const first = await Promise.all([call(pub), call("/api/calculator-settings?section=ability")]);
+  for (const response of first) {
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).entries, {});
+  }
+  const cookie = await login();
+  const options = { cookie, method: "POST", body: { revision: 0, id: "", value } };
+  assert.equal((await call(url, { ...options, origin: "https://other.example" })).status, 403);
+  const responses = await Promise.all([call(url, options), call(url, options)]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+  const result = await (await call(pub)).json();
+  assert.equal(Object.values(result.entries)[0].name, value.name);
+  assert.equal(result.revision, 1);
+  const ability = "/api/admin/calculator-settings?section=ability";
+  const { originalJob } = await import("../src/shared/job-defaults.js");
+  const job = originalJob("비숍");
+  job.boss[0].minimum = 16;
+  assert.equal((await call(ability, { ...options, body: { id: "비숍", value: job, revision: 0 } })).status, 200);
+  assert.deepEqual((await (await call("/api/calculator-settings?section=ability")).json()).entries, { "비숍": job });
+  const sql = await readFile(new URL("../migrations/starforce-prices/0003_calculator_settings.sql", import.meta.url), "utf8");
+  await db.batch(sql.split(";").map(s => s.trim()).filter(Boolean).map(q => db.prepare(q)));
+  assert.deepEqual(await (await call(pub)).json(), result);
+  assert.deepEqual(await (await call("/api/starforce-prices")).json(), before);
 });

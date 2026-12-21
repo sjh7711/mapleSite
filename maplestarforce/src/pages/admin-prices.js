@@ -5,8 +5,45 @@ import { foldedPresets, groupPresetsByLevel } from "../shared/starforce-equipmen
 
 const navigation = document.querySelector("#admin-navigation");
 if (navigation) {
-  navigation.hidden = false;
   navigation.querySelector('a[href="/admin/blacksmith-inboxes/"]').hidden = import.meta.env.VITE_STARFORCE_INBOX_ENABLED !== "true";
+  const heading = document.querySelector("h1");
+  const card = document.querySelector(".admin-card");
+  const panels = new Map();
+  const spare = navigation.querySelector('a[aria-current="page"]');
+  spare.href = "#prices";
+  panels.set("#prices", { tab: spare, title: heading.textContent, panel: card });
+  const addPanel = (hash, title, panel) => {
+    const tab = document.createElement("a");
+    tab.href = hash;
+    tab.textContent = title;
+    navigation.append(tab);
+    panel.hidden = true;
+    card.after(panel);
+    panels.set(hash, { tab, title, panel });
+  };
+  addPanel("#ability", "어빌리티 기본값", document.createElement("section"));
+  addPanel("#recipes", "제작 레시피", document.createElement("section"));
+  navigation.hidden = false;
+  const route = async () => {
+    const hash = panels.has(location.hash) ? location.hash : "#prices";
+    for (const [key, { tab, panel }] of panels) {
+      panel.hidden = key !== hash;
+      if (key === hash) tab.setAttribute("aria-current", "page");
+      else tab.removeAttribute("aria-current");
+    }
+    const { title, panel } = panels.get(hash);
+    heading.textContent = title;
+    document.title = "스타포스 데브 | " + title;
+    if (["#ability", "#recipes"].includes(hash) && !panel.childElementCount) {
+      panel.textContent = "설정을 불러오는 중입니다.";
+      try {
+        const { mountEditor } = await import("./admin-settings.js");
+        if (!panel.childElementCount) mountEditor(panel, hash.slice(1));
+      } catch { panel.textContent = "설정을 열지 못했습니다. 페이지를 새로고침해 주세요."; }
+    }
+  };
+  window.addEventListener("hashchange", route);
+  void route();
 }
 
 const message = document.querySelector("#admin-message");
