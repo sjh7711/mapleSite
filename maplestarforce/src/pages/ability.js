@@ -19,7 +19,8 @@ import { abilityRouteCostForChance } from "maple-core/ability-route-reach";
 import {
   ABILITY_JOB_PRESETS,
 } from "../data/ability-job-presets.js";
-import { getAdvancedAbilityBossTargets } from "../data/ability-advanced-boss-presets.js";
+import { originalJob, validatedJob } from "../shared/job-defaults.js";
+import { publishedSettings, updateKey } from "../shared/published-settings.js";
 import {
   cardWithHead,
   chipRow,
@@ -523,27 +524,36 @@ function targetRow(line) {
   return item;
 }
 
+let customJobs = {};
+let settingsRequest = 0;
+async function refreshJobSettings() {
+  const request = ++settingsRequest;
+  const jobs = await publishedSettings("ability", entries => Object.fromEntries(
+    Object.entries(entries).filter(([id]) => JOB_USAGE_BY_ID.has(id)).map(([id, data]) => [id, validatedJob(data)]),
+  ));
+  if (request === settingsRequest) customJobs = jobs;
+}
+
 function applyJobPreset(mode) {
   const job = JOB_USAGE_BY_ID.get(state.job);
   if (!job || !["boss", "boss-legendary", "hunt"].includes(mode)) return;
   state.presetMode = mode;
   state.swapLower = !valueOnlyMethod();
   pendingPresetPlacement = "";
-  const advancedBossTargets = mode === "boss-legendary" || (mode === "boss" && state.method === "advanced")
-    ? getAdvancedAbilityBossTargets(job.id, "advanced", "boss") : null;
-  if (advancedBossTargets) {
-    state.targets = advancedBossTargets;
+  const presets = customJobs[job.id] ?? originalJob(job.id);
+  if (mode === "boss-legendary" || (mode === "boss" && state.method === "advanced")) {
+    state.targets = presets.advanced.map(target => ({ ...target, grade: "legendary", locked: false }));
     if (state.method === "optimal" && state.useAdvanced) pendingPresetPlacement = JSON.stringify(state.targets);
     return;
   }
-  state.targets = job.presets[mode].map((type, line) => {
+  state.targets = presets[mode].map(({ type, minimum: configured }, line) => {
     const grade = line === 0 ? "legendary" : "unique";
     const available = targetOptionsFor(line, state.method, grade);
     const selectedType = available.some((entry) => entry.id === type) ? type : "";
     const values = selectedType
       ? getAbilityTargetValues(selectedType, line, "honor", grade)
       : [];
-    const minimum = values.at(-1) ?? 0;
+    const minimum = values.includes(configured) ? configured : values.at(-1) ?? 0;
     return {
       type: selectedType,
       minimum,
@@ -1749,9 +1759,11 @@ async function refreshHonorPrice() {
   }
 }
 
+void refreshJobSettings();
 render();
 void refreshHonorPrice();
 window.addEventListener("storage", (event) => {
+  if (event.key === updateKey("ability")) void refreshJobSettings();
   if (event.key === PUBLISHED_PRICE_UPDATE_KEY) void refreshHonorPrice();
 });
 window.addEventListener("pagehide", stopOptimalStrategyWorker, { once: true });

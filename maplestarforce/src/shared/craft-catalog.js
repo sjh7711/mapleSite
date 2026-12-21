@@ -8,11 +8,14 @@ export const names = {
   crystal: "최상급 아이템 결정", stone: "현자의 돌", black: "마법의 가루(검정)", purple: "마법의 가루(보라)",
   time: "뒤틀린 시간의 정수", spell: "상급 주문의 정수", magic: "마력 결정", origin: "태초의 정수",
   chaos: "혼돈의 파편", shard: "시간 조각", dream: "꿈의 돌", scissors: "플래티넘 카르마의 가위",
+  greatHero: "대영웅의 비약", hyssopOil: "히솝 꽃 오일", hyssop: "히솝 꽃",
+  twilight: "황혼의 정수", radiant: "영롱한 황혼의 정수",
   wealthRecipe: "재물 획득의 비약 제작 레시피",
 };
 
 export const intermediates = {
   seedOil: { seed: 6, flask: 1 },
+  hyssopOil: { hyssop: 6, flask: 1 },
   flowerOil: { flower: 6, flask: 1 },
   wisdom: { ore: 6, mold: 1 },
 };
@@ -21,6 +24,10 @@ const alchemy = { group: "비약", skill: "연금술 10", fatigue: 5, duration: 
 const meister = { group: "장신구", skill: "장신구 제작 명장", yield: 1, fatigue: 100 };
 const common = { polish: 50, magic: 100, stone: 35 };
 
+export const greatHeroBase = {
+  yield: 2, fatigue: 5, materials: { hyssopOil: 10, bottle: 1, magic: 10, time: 15, twilight: 3 },
+};
+
 export const products = {
   small: { ...alchemy, name: "소형 재물 획득의 비약", yield: 6, recipe: "wealthRecipe",
     materials: { seedOil: 5, crystal: 2, stone: 1, bottle: 1 } },
@@ -28,6 +35,8 @@ export const products = {
     materials: { seedOil: 10, crystal: 3, stone: 1, bottle: 1 } },
   hero: { ...alchemy, name: "전설의 영웅 비약", yield: 3, recipe: "heroRecipe",
     materials: { flowerOil: 10, crystal: 5, stone: 2, bottle: 1 } },
+  advancedHero: { group: "비약", name: "고급 대영웅의 비약", skill: "연금술 명장", yield: 2, fatigue: 10,
+    materials: { greatHero: 1, hyssopOil: 10, spell: 1, radiant: 1 } },
   ...Object.fromEntries(["힘", "민첩", "지능", "행운"].map((stat, i) => {
     const id = ["str", "dex", "int", "luk"][i];
     return [id, { ...alchemy, group: "10단계 물약", name: "10단계 " + stat + "의 물약", yield: 5,
@@ -49,12 +58,14 @@ for (const [id, product] of Object.entries(products)) {
   product.intermediate = Object.keys(product.materials).find(key => key in intermediates);
 }
 
-export function readPrices(data) {
-  const prices = { ...shop };
-  for (const id of Object.keys(names)) {
+export function readPrices(data, catalog = { names, shop }) {
+  const prices = { ...catalog.shop };
+  // 추가 품목을 잠시 불러오지 못해도 개인 시세와 저장 슬롯은 유지한다.
+  const customKeys = Object.keys(data ?? {}).filter(key => /^(?:custom_[a-f0-9]{32}|(?:mat|book)_[^\s]{1,725})$/.test(key));
+  for (const id of [...Object.keys(catalog.names), ...customKeys]) {
     const value = data?.[id];
     if (Number.isSafeInteger(value) && value >= 0 && value <= 999999999999) prices[id] = value;
-    if (value === null && Object.hasOwn(shop, id)) prices[id] = null;
+    if (value === null && (Object.hasOwn(catalog.shop, id) || id.startsWith("mat_"))) prices[id] = null;
   }
   return prices;
 }

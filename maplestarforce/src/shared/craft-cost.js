@@ -1,4 +1,4 @@
-import { intermediates, products } from "./craft-catalog.js";
+import { greatHeroBase, intermediates, products } from "./craft-catalog.js";
 
 const DAY = 86400;
 const LIMIT = 500;
@@ -9,7 +9,7 @@ const SECONDS = 4.5;
 export const MAX_ALTS = 999;
 
 // 가공과 제작은 같은 계정에서 순서대로 진행한다. 날짜는 한국 시각 자정 기준이다.
-function schedule({ turns, processed, fatigue, mode, start, main, altCount, timed, active }) {
+function schedule({ turns, processed, baseTurns, fatigue, mode, start, main, altCount, timed, active }) {
   const days = [];
   let time = start;
   const today = () => {
@@ -38,6 +38,20 @@ function schedule({ turns, processed, fatigue, mode, start, main, altCount, time
       day.processing = n;
       day[worker] += n;
       prepDays++;
+      left -= n;
+    }
+    time = left ? end : time + n * SECONDS;
+  }
+
+  // 일반 대영웅의 비약은 2개씩 만들며 남은 한 병도 제작 비용에 포함한다.
+  for (let left = baseTurns; left > 0;) {
+    const end = midnight();
+    const n = Math.min(left, Math.floor(available("main") / greatHeroBase.fatigue), slots(end));
+    if (n) {
+      const day = today();
+      if (!day.processing) prepDays++;
+      day.baseTurns = n;
+      day.main += n * greatHeroBase.fatigue;
       left -= n;
     }
     time = left ? end : time + n * SECONDS;
@@ -93,14 +107,15 @@ function schedule({ turns, processed, fatigue, mode, start, main, altCount, time
     if (remaining) time = end + DAY;
   }
   return { days, recipes, prepDays, craftDays, processed,
-    main: turns * fatigue + (worker === "main" ? processed : 0),
+    main: turns * fatigue + baseTurns * greatHeroBase.fatigue + (worker === "main" ? processed : 0),
     alt: worker === "alt" ? processed : 0 };
 }
 
-export function calculate(input, prices) {
+export function calculate(input, prices, catalog = products) {
   const { id, count, fee = 5, main = LIMIT, altCount = 1, start = 0,
-    active = 0, success = 100, scissors = true, recover = false } = input;
-  const p = products[id];
+    active = 0, scissors = true, recover = false } = input;
+  const p = catalog[id];
+  const success = input.success ?? p?.success ?? 100;
   if (!p) throw new RangeError("품목을 선택해 주세요.");
   const mode = p.intermediate ? input.mode ?? "buy" : "buy";
   const fatigue = input.fatigue ?? p.fatigue;
@@ -117,9 +132,17 @@ export function calculate(input, prices) {
   const turns = ceil(attempts);
   if (turns * fatigue > 5000000) throw new RangeError("제작 기간이 1만 일을 초과합니다. 수량을 줄여 주세요.");
   const mid = p.intermediate;
-  const need = mid ? p.materials[mid] * attempts : 0;
+  const amounts = Object.fromEntries(Object.entries(p.materials).map(([key, n]) => [key, n * attempts]));
+  const baseTurns = id === "advancedHero" && input.makeBase ? ceil(amounts.greatHero / greatHeroBase.yield) : 0;
+  if (baseTurns) {
+    delete amounts.greatHero;
+    for (const [key, n] of Object.entries(greatHeroBase.materials)) amounts[key] = (amounts[key] ?? 0) + n * baseTurns;
+  }
+  const need = mid ? amounts[mid] : 0;
   const processing = mode === "buy" ? 0 : need / 0.9;
-  const plan = schedule({ turns, processed: ceil(processing), fatigue, mode, start,
+  if (ceil(processing) > 5000000 || turns * fatigue + baseTurns * greatHeroBase.fatigue > 5000000)
+    throw new RangeError("가공량이 너무 큽니다. 제작 수량을 줄여 주세요.");
+  const plan = schedule({ turns, processed: ceil(processing), baseTurns, fatigue, mode, start,
     main, altCount, timed: !!p.duration, active });
   const recipeCapacity = p.duration ? 2 * Math.floor(LIMIT / fatigue) * p.yield : p.recipe ? p.yield : 0;
   const recipes = !p.recipe ? 0 : p.duration ? plan.recipes : attempts;
@@ -128,10 +151,10 @@ export function calculate(input, prices) {
     const unit = prices[key];
     rows.push({ key, amount, kind, total: unit == null ? null : unit * amount });
   }
-  for (const [key, perTurn] of Object.entries(p.materials)) {
+  for (const [key, required] of Object.entries(amounts)) {
     if (key === mid && processing) {
       for (const [raw, amount] of Object.entries(intermediates[mid])) add(raw, processing * amount, "raw");
-    } else add(key, perTurn * attempts);
+    } else add(key, required);
   }
   if (recipes) add(p.recipe, recipes, "recipe");
   if (p.scissors && scissors) add("scissors", quantity, "scissors");
@@ -151,7 +174,7 @@ export function calculate(input, prices) {
   if ([expense, credit, revenue].some(n => n > Number.MAX_SAFE_INTEGER)) {
     throw new RangeError("금액이 너무 큽니다. 수량 또는 시세를 확인해 주세요.");
   }
-  return { mode, batches, quantity, attempts, need, processing, powder, plan, recipes, recipeCapacity, rows, missing,
+  return { mode, batches, quantity, attempts, need, baseTurns, processing, powder, plan, recipes, recipeCapacity, rows, missing,
     expense, credit, cost, revenue, net, profit, breakEven,
     roi: profit === null || !expense ? null : profit * 100 / expense };
 }

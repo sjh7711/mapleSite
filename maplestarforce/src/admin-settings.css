@@ -1,0 +1,59 @@
+.cfg { display: grid; grid-template-columns: 210px minmax(0,1fr); gap: 14px; align-items: start; }
+.cfg[hidden], .cfg [hidden] { display: none; }
+.cfg .admin-card { min-width: 0; padding: 18px; }
+.cfg .cfg-browser { display: grid; gap: 10px; padding: 12px; position: sticky; top: 12px; }
+.cfg-list { display: grid; gap: 4px; max-height: min(655px,65vh); overflow: auto; scrollbar-width: thin; }
+.cfg button, .cfg select, .cfg input { font: inherit; font-size: 14px; line-height: 1.45; min-width: 0; }
+.cfg button { padding: 9px 12px; }
+.cfg .admin-primary { font-weight: 700; }
+.cfg-list button { display: flex; align-items: center; text-align: left; justify-content: space-between; gap: 4px; border-color: transparent; background: transparent; padding: 9px; overflow-wrap: anywhere; }
+.cfg-list small { color: var(--admin-muted); flex: none; }
+.cfg-list [aria-pressed=true] { border-color: var(--admin-accent); color: var(--admin-accent); background: #ffc1070b; font-weight: 700; }
+.cfg-list button:focus-visible { outline-offset: -3px; }
+.cfg fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
+.cfg select { width: 100%; padding: 9px 6px; color: var(--admin-text); background: #14161d; border: 1px solid var(--admin-line); border-radius: 7px; }
+.cfg select:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 1px; }
+.cfg h2 { font-size: 19px; margin: 0; overflow-wrap: anywhere; }
+.cfg h3 { font-size: 15px; margin: 0; }
+.cfg-heading, .cfg-material-title, .cfg-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; }
+.cfg-heading { margin-bottom: 16px; }
+.cfg-heading > button, .cfg-material-title > button { font-size: 13px; padding: 6px 10px; }
+.cfg-mode { display: grid; gap: 7px; }
+.cfg-mode + .cfg-mode, .cfg-material-title { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--admin-line); }
+.cfg-line { display: grid; grid-template-columns: 96px minmax(0,1fr) 86px; gap: 8px; align-items: center; }
+.cfg-line span, .cfg-muted, .cfg-labels, .cfg .admin-message { color: var(--admin-muted); font-size: 13px; }
+.cfg-line [data-grade=legendary] { color: #9bdcb8; }
+.cfg-line [data-grade=unique] { color: #f1c77c; }
+.cfg-actions { margin-top: 12px; justify-content: flex-end; }
+.cfg-actions button:first-child:not([hidden]), .cfg-actions [data-do=default] { margin-right: auto; }
+.cfg-meta { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0,1fr)); }
+.cfg-wide { grid-column: span 2; }
+.cfg-meta label { display: grid; gap: 5px; font-size: 14px; }
+.cfg-meta .cfg-check { grid-column: 1/-1; display: flex; align-items: center; gap: 8px; }
+.cfg-check input { width: 17px; height: 17px; accent-color: var(--admin-accent); margin: 0; }
+.cfg-material { display: grid; grid-template-columns: minmax(0,1fr) 74px 114px 36px; gap: 7px; align-items: center; margin-top: 8px; }
+.cfg-material input[type=number] { text-align: right; appearance: textfield; }
+.cfg-material input::-webkit-inner-spin-button { appearance: none; }
+.cfg-material button { padding: 7px; font-size: 17px; }
+.cfg-muted { margin: 10px 0 0; }
+@media(max-width:775px) {
+  .cfg { grid-template-columns: minmax(0,1fr); }
+  .cfg .cfg-browser { position: static; }
+  .cfg-list { display: flex; flex-wrap: wrap; max-height: 132px; }
+  .cfg-list button { font-size: 13px; padding: 7px 9px; background: #14161d; }
+}
+@media(max-width:540px) {
+  .cfg .admin-card { padding: 12px; }
+  .cfg-line { grid-template-columns: minmax(0,1fr) 72px; gap: 4px; }
+  .cfg-line span { grid-column: 1/-1; font-size: 12px; }
+  .cfg-meta { grid-template-columns: 1fr 1fr; gap: 9px; }
+  .cfg-meta label { min-width: 0; }
+  .cfg-material { grid-template-columns: 1fr 1.35fr 35px; gap: 5px; border-top: 1px solid var(--admin-line); padding-top: 10px; }
+  .cfg-labels { display: none; }
+  .cfg-material input:first-child { grid-column: 1/3; }
+  .cfg-material button { grid-row: 1; grid-column: 3; }
+  .cfg-material::before { content: "수량"; font-size: 12px; color: var(--admin-muted); grid-row: 2; grid-column: 1; padding-left: 6px; pointer-events: none; z-index: 1; }
+  .cfg-material input:nth-child(2) { grid-row: 2; grid-column: 1; padding-left: 32px; }
+  .cfg-material input:nth-child(3) { grid-column: 2/-1; }
+  .cfg-actions button { padding: 8px; font-size: 13px; }
+}
