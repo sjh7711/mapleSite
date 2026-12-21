@@ -90,7 +90,10 @@ async function aggregate(db:D1Database, now:number, since:number) {
   }
   return Array.from(groups.values(), rows => {
     const { tool,item } = rows[0];
-    return { tool,item,world:"미지정",...priceItems[tool].get(item),...summarize(rows,now) };
+    // A partial KST day is distinct from the rolling, weighted 72-hour price.
+    const today = now-since === 3*DAY ? summarize(rows.filter(x => dayOf(x.time) === dayOf(now)),now) : null;
+    return { tool,item,world:"미지정",...priceItems[tool].get(item),...summarize(rows,now),
+      today: today ? { day:dayOf(now), price:today.price, count:today.count } : undefined };
   });
 }
 
@@ -132,4 +135,22 @@ export async function dashboard(db:D1Database, date:string) {
   if (date === "live") return {time:now,rows:await aggregate(db,now,now-3*DAY),dates};
   const row = await db.prepare("SELECT time,data FROM price_report_snapshots WHERE day=?").bind(Number(date)).first<{time:number;data:string}>();
   return {time:row?.time ?? null, rows:row ? JSON.parse(row.data) : [], dates};
+}
+
+// Filter inside D1 so a chart never transfers other items or full daily histograms.
+export async function priceHistory(db:D1Database, params:URLSearchParams) {
+  const tool = params.get("tool"), item = params.get("item");
+  const days = Number(params.get("days")), end = Number(params.get("end"));
+  if ((tool !== "starforce" && tool !== "craft") || !item || !priceItems[tool].has(item)
+      || ![7,30,90,365].includes(days) || !Number.isInteger(end) || end < 1 || end > dayOf(Date.now())) {
+    throw new AdminError(400,"품목과 조회 기간을 확인해 주세요.");
+  }
+  await state(db);
+  const {results} = await db.prepare(`SELECT s.day AS day,
+    json_extract(r.value,'$.price') AS price, json_extract(r.value,'$.count') AS count
+    FROM price_report_snapshots AS s, json_each(s.data) AS r
+    WHERE s.day BETWEEN ? AND ? AND s.day >= 0
+    AND json_extract(r.value,'$.tool') = ? AND json_extract(r.value,'$.item') = ?
+    ORDER BY s.day`).bind(end-days+1,end,tool,item).all();
+  return { points: results };
 }

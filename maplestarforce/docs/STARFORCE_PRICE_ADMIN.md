@@ -38,3 +38,11 @@
 - 계산기는 페이지를 열 때와 같은 브라우저에서 관리자가 저장할 때 설정을 읽는다. 편집 중인 추가 품목은 새로고침 시 갱신한다. 네트워크 오류 시 이전 설정 또는 내장값을 사용한다.
 - Pages에서 처음 설정 조회 시 기존 STARFORCE_CONFIG에 설정 테이블과 누락된 두 항목을 자동 생성한다. 수동 적용 시 `migrations/starforce-prices/0003_calculator_settings.sql`을 사용한다. 이 파일은 기존 설정을 보존하며 여러 번 실행할 수 있다. 로컬 VM은 미리보기 빌드와 정적 릴리스 교체 후 `starforce-prices-local.service` 재시작 시 같은 SQL을 로컬 DB에 적용한다.
 - 공개 읽기 경로는 Pages에서 `/api/calculator-settings`, VM에서 `/starforce/api/price-reports/calculator-settings`이다. 관리자 읽기·저장 경로는 Pages에서 `/api/admin/calculator-settings`, VM에서 `/starforce/admin/price-reports/calculator-settings`이다. 쿼리 `section`은 `ability` 또는 `recipes`이며 POST 본문은 `revision`, `id`, `value`로 구성한다. 새 레시피는 빈 ID로 요청한다. 수정 충돌 시 409를 반환한다.
+
+## 시세 통계 상세 조회
+
+- 관리자 로그인 후 `/admin/price-reports/`에서 품목 행을 선택한다. 그래프는 선택한 집계일을 끝으로 7일, 30일, 90일 또는 365일 동안의 한국 시각 기준 일별 중앙값과 유효 표본 수를 표시한다. 기록이 없는 날은 연결하지 않는다.
+- 실시간·시간별 저장본의 대표 가격은 72시간 가중 중앙값이다. 그래프의 오늘 값은 0시부터 집계 시점까지의 중앙값이며 진행 중으로 표시된다. 일별 저장본에는 완료된 날짜만 포함된다.
+- 관리자 API `/api/admin/price-reports`에 `tool`, `item`, `days`, `end`를 함께 주면 해당 품목의 일별 가격과 유효 건수만 반환한다. end는 기존 일별 조회와 동일한 한국 날짜 번호다.
+- 유효 표본의 사분위수 및 가격대별 건수와 이상치의 상·하한별 가격대 및 건수는 식별값 없이 집계한다. 급변 품목은 최근 24시간과 이전 48시간을 나누어 판정한다. 각 분포는 최대 8개 구간이다. 원본 보관 기간은 그대로 96시간이며 기존 일별 저장본은 다시 쓰지 않는다.
+- 상세 분포가 없는 이전 저장본에서도 가격 추이와 집계 건수는 확인할 수 있다. 상태별 판정 근거는 화면의 집계 기준과 상태 안내에서 확인한다. 이 화면은 관리자 기본값을 변경하지 않는다.
