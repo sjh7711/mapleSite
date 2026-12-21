@@ -1,5 +1,6 @@
 .cf {
   --well: color-mix(in srgb, var(--bg) 88%, var(--card));
+  --price-gap: 7px;
   --up: #56dfae;
   --down: #ff8885;
   display: grid;
@@ -141,7 +142,8 @@
 }
 #cf-alt-total { color: var(--muted); font-size: 13px; font-weight: 500; }
 .cf-comparison > .cf-price-list { margin-top: 12px; }
-.cf-price-list { display: grid; gap: 7px; }
+.cf-price-list { display: grid; gap: var(--price-gap); }
+.cf-price-list + .cf-comparison { margin-top: var(--price-gap); }
 .cf-price { display: grid; grid-template-columns: minmax(0,1fr) minmax(158px,38%); align-items: center; gap: 8px; }
 .cf-price-list .cf-price input { height: 35px; }
 .cf-price-list .cf-price > span { font-weight: 550; }
