@@ -38,6 +38,7 @@ let prices = readPrices(read(KEY), catalog);
 let slot = 1;
 let id = "small";
 let modes = {};
+const learned = new Set();
 const settings = {
   count: 60, fee: read(FEE_KEY) === 3 ? 3 : 5, main: 500, altCount: 1, active: 0, time: kst(),
   success: 100, fatigue: products[id].fatigue, scissors: true, recover: false,
@@ -105,7 +106,14 @@ function sourcingFields(p) {
   };
   const inputs = product => {
     if (product.byproduct) sides.add(product.byproduct.key);
-    return Object.keys(product.materials).map(unique).join("") + (product.recipe ? unique(product.recipe) : "");
+    const costs = Object.keys(product.materials).map(unique).join("");
+    const book = product.recipe;
+    if (!book) return costs;
+    if (!product.permanent || seen.has(book)) return costs + unique(book);
+    const owns = learned.has(book);
+    const label = product === p ? "영구 레시피 이미 배움" : "본캐 영구 레시피 이미 배움";
+    return costs + `<label class="cf-check"><input type="checkbox" data-learned="${book}" ${owns ? "checked" : ""}>${label}</label>
+      <div data-book-price="${book}" ${owns && product === p ? "hidden" : ""}>${unique(book)}</div>`;
   };
   const basic = inputs(p);
   const lastAlt = [...links].filter(key => modes[key] === "alt").at(-1);
@@ -140,7 +148,7 @@ function sourcingFields(p) {
 
 function form() {
   const p = products[id];
-  const tags = p.duration ? "레시피 24시간" : p.recipe ? "1회용 레시피" : "레시피 없음";
+  const tags = p.permanent ? "영구 레시피" : p.duration ? "레시피 24시간" : p.recipe ? "1회용 레시피" : "레시피 없음";
   const expanded = find("#cf-settings")?.open;
   root.classList.add("cf");
   root.innerHTML = `<section class="cf-card cf-order" aria-label="제작 조건">
@@ -194,10 +202,17 @@ const sources = [
   ["재획비", "https://maplescanner.com/info/wealth-potion"],
   ["오일·광물", "https://maple.inven.co.kr/dataninfo/recipe/"],
   ["고급 대영웅의 비약", "https://maplescanner.com/craft/etc"],
-  ["명장 비약·히솝 꽃 오일", "https://maplescanner.com/info/boss-potion"],
+  ["고급 보스 킬러·히솝 꽃 오일", "https://maplescanner.com/info/boss-potion"],
   ["전설의 영웅", "https://vortexgaming.io/postdetail/482956"],
   ["10단계 물약", "https://1-start.tistory.com/148"],
-  ["물약 패치", "https://maplestory.nexon.com/News/Update/726"],
+  ["꽃 오일 변경", "https://maplestory.nexon.com/News/Update/726"],
+  ["보라 가루 변경", "https://maplestory.nexon.com/news/update/802"],
+  ["향상된 물약 레시피", "https://www.inven.co.kr/board/maple/2304/29820"],
+  ["힘", "https://maple.inven.co.kr/dataninfo/item/detail.php?code=2004019&retype=5"],
+  ["민첩", "https://maple.inven.co.kr/dataninfo/item/detail.php?code=2004039&retype=5"],
+  ["지능", "https://maple.inven.co.kr/dataninfo/item/detail.php?code=2004059&retype=5"],
+  ["행운", "https://maple.inven.co.kr/dataninfo/item/detail.php?code=2004079"],
+  ["리튬", "https://maple.inven.co.kr/dataninfo/item/detail.php?code=4011008"],
   ["도미네이터", "https://1-start.tistory.com/242"],
   ["마이스터링·숫돌", "https://mesonomi.com/tools/meister"],
   ["이어링", "https://stoogb.tistory.com/218"],
@@ -296,7 +311,7 @@ function update() {
   const p = products[id];
   find("#cf-settings-label").textContent = settings.time + " 시작 · 성공률 " + (settings.success || "—") + "%";
   const [hours, minutes] = settings.time.split(":").map(Number);
-  const input = { ...settings, id, modes, start: hours * 3600 + minutes * 60 };
+  const input = { ...settings, id, modes, learned, start: hours * 3600 + minutes * 60 };
   if (p.scissors) find("#cf-scissors").hidden = !settings.scissors;
   if (find("#cf-side")) find("#cf-side").hidden = !settings.recover;
   if (find("#cf-alt")) {
@@ -325,8 +340,9 @@ function update() {
       (r.quantity > settings.count ? " (+" + fmt(r.quantity - settings.count) + "개)" : "");
     find("#cf-summary").innerHTML = summary(r);
     find("#cf-materials").innerHTML = materials(r) + phases(r);
+    const books = r.stages.reduce((total, stage) => total + stage.recipes, 0);
     find("#cf-days").textContent = "총 " + fmt(r.plan.days.length) + "일 · 피로도 " + fmt(r.plan.main + r.plan.alt) +
-      (p.recipe ? " · 레시피 " + fmt(r.recipes) + "장" : "");
+      (books || p.recipe ? " · 레시피 " + fmt(books) + "장" : "");
     find("#cf-plan").innerHTML = find("#cf-schedule").open ? schedule(r) : "";
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
@@ -415,8 +431,16 @@ root.addEventListener("beforeinput", event => {
 });
 root.addEventListener("input", event => {
   const el = event.target;
-  const { price, setting } = el.dataset;
-  if (price || setting === "count") {
+  const { price, setting, learned: book } = el.dataset;
+  if (book) {
+    if (el.checked) learned.add(book);
+    else learned.delete(book);
+    if (products[id].recipe === book) {
+      const field = find(`[data-book-price="${book}"]`);
+      field.hidden = el.checked;
+      field.querySelector("input").disabled = el.checked;
+    }
+  } else if (price || setting === "count") {
     if (event.isComposing) return;
     const grouped = groupInput(el.value, el.selectionStart);
     const valid = grouped && (price || (grouped.amount >= 1 && grouped.amount <= 99999));

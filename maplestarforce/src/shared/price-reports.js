@@ -11,7 +11,7 @@ export const priceItems = {
     return [p.id, { name: group ? group.name + " · " + p.name : p.name, kind: "스페어" }];
   })),
   craft: new Map(Object.entries(names).filter(([key]) => !Object.hasOwn(shop,key) && key !== "scissors")
-    .map(([key, name]) => [key, { name, kind: Object.hasOwn(products,key) ? "완제품" : recipes.has(key) ? "레시피" : "재료" }])),
+    .map(([key, name]) => [key, { name, kind: Object.hasOwn(products,key) && !products[key].intermediateOnly ? "완제품" : recipes.has(key) ? "레시피" : "재료" }])),
 };
 export function validPrice(tool, item, amount) {
   return Object.hasOwn(priceItems,tool) && priceItems[tool].has(item) &&

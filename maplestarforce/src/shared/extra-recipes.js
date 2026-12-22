@@ -1,6 +1,6 @@
-import { names, products, intermediates, greatHeroBase, shop } from "./craft-catalog.js";
+import { names, products, intermediates, bossPotionBase, shop } from "./craft-catalog.js";
 
-export const bookTypes = { none: "불필요", once: "1회용", day: "24시간" };
+export const bookTypes = { none: "불필요", once: "1회용", day: "24시간", permanent: "영구 습득" };
 export const compact = text => text.normalize("NFC").replace(/\s/g, "").toLowerCase();
 const known = new Map(Object.entries(names).map(([id, name]) => [compact(name), id]));
 const books = new Set(Object.values(products).map(p => p.recipe).filter(Boolean));
@@ -27,11 +27,13 @@ function integer(value, max, field, min = 1) {
 export const baseRecipes = {
   ...products,
   ...Object.fromEntries(Object.entries(intermediates).map(([id, materials]) => [id, {
-    name: names[id], group: "중간재", skill: id === "wisdom" ? "채광" : "약초채집",
+    name: names[id], group: "중간재", skill: materials.mold ? "채광" : "약초채집",
     yield: 1, fatigue: 1, success: 90, materials, intermediateOnly: true,
     byproduct: { name: names.purple, amount: 1, chance: 10 },
   }])),
-  greatHero: { ...greatHeroBase, name: names.greatHero, group: "중간재", skill: "연금술 명장", intermediateOnly: true },
+  ...Object.fromEntries(["greatHero", "bossKiller"].map(id => [id, {
+    ...bossPotionBase, name: names[id], group: "중간재", skill: "연금술 장인", intermediateOnly: true,
+  }])),
 };
 
 export function recipeCopy(id) {
@@ -40,7 +42,7 @@ export function recipeCopy(id) {
     name: p.name, group: p.group, skill: p.skill, yield: p.yield, fatigue: p.fatigue,
     success: p.success ?? 100, scissors: !!p.scissors, intermediateOnly: !!p.intermediateOnly,
     byproduct: p.byproduct ? { ...p.byproduct } : null,
-    book: p.duration ? "day" : p.recipe ? "once" : "none", bookName: names[p.recipe] ?? "",
+    book: p.permanent ? "permanent" : p.duration ? "day" : p.recipe ? "once" : "none", bookName: names[p.recipe] ?? "",
     materials: Object.entries(p.materials).map(([key, amount]) =>
       ({ name: names[key], amount, price: shop[key] ?? null, source: "auto" })),
   };
@@ -94,6 +96,7 @@ export function buildCatalog(recipes) {
       product.recipe = key;
       catalog.names[key] ??= name;
       if (item.book === "day") product.duration = 24;
+      if (item.book === "permanent") product.permanent = true;
     }
     if (!Array.isArray(item.materials) || !item.materials.length || item.materials.length > 24)
       throw new RangeError("재료를 1~24개 등록해 주세요.");
