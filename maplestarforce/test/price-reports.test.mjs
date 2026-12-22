@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { priceItems, toMeso, validPrice } from "../src/shared/price-reports.js";
 import { summarize, dayOf, DAY, HOUR } from "../functions/_lib/price-statistics.js";
-import { validate } from "../functions/_lib/price-report-validation.js";
+import { validate } from "../tools/price-reports/samples.mjs";
 
 const now = Date.UTC(2026,11,16,10);
 const report = (price=3580000) => ({tool:"craft",values:[{item:"seedOil",price}]});

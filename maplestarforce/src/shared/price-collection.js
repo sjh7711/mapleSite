@@ -1,6 +1,24 @@
 import { publicApiPath } from "./public-api-path.js";
 import { priceItems, toMeso, validPrice } from "./price-reports.js";
 
+// A first-party, expiring random id works without cross-site cookies.
+// It is unrelated to settings, logins and browser or device attributes.
+let ephemeral;
+function priceClient() {
+  const now = Date.now();
+  const key = "maplestarforce:price-client:v1";
+  const week = 7 * 86400000;
+  const fresh = () => ({ id:crypto.randomUUID().replaceAll("-",""), expires:now+week });
+  try {
+    const data = localStorage.getItem(key);
+    const saved = data && JSON.parse(data);
+    if (/^[a-f0-9]{32}$/.test(saved?.id) && saved.expires > now && saved.expires <= now+week) return saved.id;
+  } catch { /* Storage may be disabled. */ }
+  if (!ephemeral || ephemeral.expires <= now) ephemeral = fresh();
+  try { localStorage.setItem(key, JSON.stringify(ephemeral)); } catch { /* Tab only. */ }
+  return ephemeral.id;
+}
+
 export function collectPrices(tool) {
   const pending = new Map();
   const edits = new WeakMap();
@@ -11,13 +29,18 @@ export function collectPrices(tool) {
   }
   async function flush() {
     clearTimeout(timer);
+    timer = undefined;
     const values = [...pending].map(([item, price]) => ({ item, price }));
     pending.clear();
     if (!values.length || !normalView()) return;
     try {
-      await fetch(publicApiPath("price-reports/report"), {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tool, values }), credentials: "same-origin",
+      const direct = location.origin === "https://starforce.pages.dev";
+      const url = direct ? "https://maple.hoegifarm.duckdns.org/starforce-prices/api/report" : publicApiPath("price-reports/report");
+      // text/plain keeps the best-effort pagehide POST free of a preflight.
+      await fetch(url, {
+        method: "POST", headers: { "Content-Type": direct ? "text/plain;charset=UTF-8" : "application/json" },
+        body: JSON.stringify(direct ? {client:priceClient(),tool,values} : {tool,values}),
+        credentials: direct ? "omit" : "same-origin", redirect:"error",
         referrerPolicy: "no-referrer", keepalive: true,
       });
     } catch { /* 통계 전송 실패 시 입력값을 따로 저장하거나 재시도하지 않는다. */ }
@@ -55,8 +78,9 @@ export function collectPrices(tool) {
     pending.delete(item);
     if (!el.validity.valid || !validPrice(tool,item,price)) return;
     pending.set(item,price);
-    clearTimeout(timer);
-    timer = setTimeout(flush, 1200);
+    // Fixed window from the first confirmation, even while the user keeps editing.
+    if (pending.size >= 48) void flush();
+    else timer ??= setTimeout(flush, 10_000);
   }
   document.addEventListener("blur", e => {
     commit(e.target);
