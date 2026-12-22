@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { priceItems, toMeso, validPrice } from "../src/shared/price-reports.js";
 import { summarize, dayOf, DAY, HOUR } from "../functions/_lib/price-statistics.js";
-import { validate } from "../functions/_lib/price-report-validation.js";
+import { validate } from "../tools/price-reports/samples.mjs";
 
 const now = Date.UTC(2026,11,16,10);
 const report = (price=3580000) => ({tool:"craft",values:[{item:"seedOil",price}]});
@@ -20,6 +20,22 @@ test("억과 메소 단위 정규화, 상점과 가위 및 임의 레벨 제외"
   assert(validPrice("starforce","dreamy-belt",3500000000));
   assert(!validPrice("starforce","seedOil",1));
 });
+test("자석펫 경매장 다섯 품목만 묶음·마리·개당 메소 단위로 받는다", () => {
+  const values = [
+    ["wonderBerryAuctionBundleEokPrice","27.01"], ["wonderBlackEokPrice","17"],
+    ["lunaSweetEokPrice","18"], ["lunaDreamEokPrice","0.325"], ["lunaKeyEokPrice","10"]
+  ].map(([item, value]) => ({ item, price: toMeso("pet", value) }));
+  assert.deepEqual(values.map(v=>v.price), [2701000000,1700000000,1800000000,32500000,1000000000]);
+  assert(validate({ tool:"pet", values }));
+  assert.equal(priceItems.pet.size,5);
+  assert(!validate({ tool:"pet", values:[values[0],values[0]] }));
+  for (const item of ["cashWonPerEok","mesoMarketMaplePointsPerEok","lunaCrystalMaplePoints",
+    "wonderBerryBundleMaplePoints","auctionFeeRate","wonderBlackEventIncreasePercent","seedOil"]) {
+    assert(!validate({ tool:"pet", values:[{item,price:12345}] }));
+  }
+  for (const price of [0,-1,1.5,1e14+1]) assert(!validPrice("pet","lunaSweetEokPrice",price));
+});
+
 test("가격 외 정보, 초과 수량, 닉네임 등 추가 필드, 잘못된 가격 거절",()=>{
   assert(validate(report()));
   for(const body of [{...report(),consent:false},{...report(),nickname:"x"},{...report(),world:"x"},

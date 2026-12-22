@@ -81,7 +81,7 @@ async function start() {
       const production = import.meta.env.PROD && import.meta.env.MODE === "production" && location.origin === "https://starforce.pages.dev";
       const localPreview = import.meta.env.MODE === "preview" && location.pathname.startsWith("/starforce/");
       if ((production || localPreview) &&
-          (tool === "starforce" || tool === "craft") && !status.shared) {
+          (tool === "starforce" || tool === "craft" || tool === "pet") && !status.shared) {
         import("./price-collection.js").then(module => module.collectPrices(tool))
           .catch(() => console.warn("시세 통계를 초기화할 수 없습니다."));
       }

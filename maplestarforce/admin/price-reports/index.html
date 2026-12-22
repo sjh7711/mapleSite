@@ -31,6 +31,7 @@
           <button data-tool="" aria-pressed="true">전체</button>
           <button data-tool="starforce" aria-pressed="false">스타포스</button>
           <button data-tool="craft" aria-pressed="false">제작</button>
+          <button data-tool="pet" aria-pressed="false">자석펫</button>
         </nav>
         <div class="tools">
           <select id="period" aria-label="집계 기간">
@@ -92,7 +93,7 @@
       <div class="dialog-body">
         <section id="definitions"></section>
         <section class="box"><h3>가격 집계</h3>
-          <p>스타포스 노작값과 제작 품목에 직접 입력한 메소 기준입니다. 경매장 실거래가와 차이가 있을 수 있습니다.</p>
+          <p>스타포스 노작값, 제작 품목, 자석펫 경매장 품목에 직접 입력한 메소 기준입니다. 경매장 실거래가와 차이가 있을 수 있습니다.</p>
           <p>같은 브라우저에서 같은 품목을 여러 번 입력하면 조회 기간의 마지막 값만 남깁니다. 중복과 이상치를 뺀 건수가 유효 표본입니다.</p>
           <p>72시간 추정가는 최근 24시간부터 하루 단위로 100%, 70%, 40%를 적용한 가중 중앙값입니다. 일별 가격은 한국 시각 0시부터 하루 동안의 중앙값입니다.</p>
           <p>저장본은 요청이 있을 때 시간당 한 번 갱신됩니다. 계산기 기본값에는 자동 반영되지 않습니다.</p>

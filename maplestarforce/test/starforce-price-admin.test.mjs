@@ -33,7 +33,22 @@ before(async () => {
     }};` }, bundle: true, write: false, format: "esm", platform: "browser" });
   mf = new Miniflare(convertV4MiniflareOptions({ name: "admin-tests", modules: true, script: bundle.outputFiles[0].text,
     compatibilityDate: "2026-08-28", d1Databases: ["STARFORCE_CONFIG"],
-    bindings: { STARFORCE_ADMIN_PASSWORD_HASH: createHash("sha256").update(password).digest("hex") } }));
+    outboundService: async req => {
+      const url = new URL(req.url);
+      if (url.href==="https://maple.hoegifarm.duckdns.org/starforce-prices/internal/import") {
+        const scoped=createHash("sha256").update("price-reports-import-v1/"+"b".repeat(64)).digest("hex");
+        const rows=await req.json();
+        if (req.headers.get("Authorization")!=="Bearer "+scoped || req.headers.has("cookie") ||
+          rows.length!==1 || rows[0].item!=="seedOil" || req.method!=="POST") return new Response(null,{status:403});
+        return new Response(null,{status:204});
+      }
+      const expected = createHash("sha256").update("price-reports-read-v1/"+"b".repeat(64)).digest("hex");
+      if (url.origin!=="https://maple.hoegifarm.duckdns.org" || url.pathname!=="/starforce-prices/internal/data" ||
+          req.headers.get("Authorization")!=="Bearer "+expected || req.headers.has("Cookie") ||
+          req.headers.has("X-Inbox-Bridge") || url.searchParams.has("other")) return new Response(null,{status:403});
+      return Response.json({query:[...url.searchParams]});
+    },
+    bindings: { INBOX_VM_TOKEN:"b".repeat(64), STARFORCE_ADMIN_PASSWORD_HASH: createHash("sha256").update(password).digest("hex") } }));
   db = await mf.getD1Database("STARFORCE_CONFIG");
   for (const file of ["0001_initial.sql", "0002_soul_ether_prices.sql"]) {
     const sql = await readFile(new URL(`../migrations/starforce-prices/${file}`, import.meta.url), "utf8");
@@ -216,76 +231,27 @@ test("환불 기본가는 인증된 관리자가 저장하며 기존 스페어�
   assert.deepEqual((await admin.json()).addOptionFlamePrices, document.addOptionFlamePrices);
 });
 
-test("운영 시세는 직접 입력한 값만 모으고 기존 관리자 세션으로만 조회한다",async()=>{
-  // All requests are dispatched inside the local Miniflare fixture.
-  const host = "https://starforce.pages.dev";
-  const report = "/api/price-reports/report", view = "/api/admin/price-reports";
-  const post = (body,cookie="",origin=host) => mf.dispatchFetch(host+report,{
-    method:"POST", headers:{"Content-Type":"application/json", Origin:origin, Cookie:cookie},
-    body:JSON.stringify(body)
+test("시세 전송은 D1에 쓰지 않고 인증된 관리자만 VM 통계를 조회한다",async()=>{
+  const host="https://starforce.pages.dev";
+  const legacy=await mf.dispatchFetch(host+"/api/price-reports/report",{
+    method:"POST",headers:{Origin:host,"Content-Type":"application/json"},
+    body:JSON.stringify({tool:"pet",values:[{item:"lunaSweetEokPrice",price:900000000}]})
   });
-  const get = (date,cookie="") => mf.dispatchFetch(host+view+"?date="+date, {headers:{Cookie:cookie}});
-  const body = price => ({tool:"craft",values:[{item:"seedOil",price}]});
-  assert.equal((await get("live")).status,401);
-  assert.equal((await call(report,{method:"POST",body:body(3)})).status,404);
-  assert.equal((await post(body(10),"",base)).status,403);
-  assert.equal((await post({...body(10),character:"name"})).status,400);
-  assert.equal((await post(body(0))).status,400);
-  const saved = await post(body(123456));
-  assert.equal(saved.status,200,await saved.clone().text());
-  const raw = saved.headers.get("set-cookie");
-  assert.match(raw,/Secure; HttpOnly; SameSite=Strict/);
-  const browser = raw.split(";")[0];
-  assert.equal((await post(body(234567),browser)).status,200);
-  assert.equal((await post({tool:"starforce",values:[{item:"dreamy-belt",price:3500000000}]},browser)).status,200);
-  assert.equal((await get("live",browser)).status,401);
-  const admin = await login();
-  const res = await get("live",admin);
-  assert.equal(res.status,200,await res.clone().text());
-  assert.equal(res.headers.get("cache-control"),"no-store");
-  const stats = await res.json();
-  assert.equal(stats.rows.length,2);
-  const oil = stats.rows.find(row=>row.item==="seedOil");
-  assert.deepEqual([oil.price,oil.count,oil.duplicates],[234567,1,1]);
-  assert(!JSON.stringify(stats).includes("actor"));
-  assert.equal((await get("bad",admin)).status,400);
-  const past = Date.now()-5*86400000;
-  const day = Math.floor((past+32400000)/86400000);
-  await db.batch([
-    db.prepare("UPDATE price_report_samples SET time=?,day=?").bind(past,day),
-    db.prepare("UPDATE price_report_state SET updated=0,lease=0")
-  ]);
-  const archived = await (await get(day,admin)).json();
-  assert.deepEqual(archived.dates,[day]);
-  assert.equal(archived.rows.length,2);
-  assert.equal((await (await get("-1",admin)).json()).rows.length,0);
-  assert.equal((await db.prepare("SELECT count(*) AS n FROM price_report_samples").first()).n,0);
-  // After pruning, both daily diagnostics and the price line use anonymous snapshots.
-  const history = (query,cookie=admin) => mf.dispatchFetch(host+view+"?"+query, {headers:{Cookie:cookie}});
-  const query = "tool=craft&item=seedOil&days=7&end="+day;
-  assert.equal((await history(query,"")).status,401);
-  assert.equal((await history(query,browser)).status,401);
-  for (const extra of ["days=99","end=999999","tool=constructor","item=dreamy-belt","item="]) {
-    const params = new URLSearchParams(query);
-    const [key,value]=extra.split("=");
-    params.set(key,value);
-    assert.equal((await history(params)).status,400);
-  }
-  const before = day-6;
-  const insert = db.prepare("INSERT INTO price_report_snapshots VALUES(?,?,?)");
-  const legacy={tool:"craft",item:"seedOil",world:"미지정",name:"오일",price:240000,count:13};
-  await db.batch([before-1,before].map(n=>insert.bind(n,past,JSON.stringify([legacy]))));
-  const hist=await history(query);
-  assert.equal(hist.status,200,await hist.clone().text());
-  assert.equal(hist.headers.get("cache-control"),"no-store");
-  assert.deepEqual((await hist.json()).points,[
-    {day:before,price:240000,count:13},{day,price:234567,count:1}]);
-  assert.deepEqual((await (await get(before,admin)).json()).rows,[legacy]);
-  assert.equal(archived.rows.find(r=>r.item==="seedOil").detail.bins[0].count,1);
-  assert.equal(oil.today.price,234567);
-  assert.equal(archived.rows[0].today,undefined);
-  assert.doesNotMatch(JSON.stringify(archived),/actor|secret/);
-
+  assert.equal(legacy.status,410);
+  const endpoint="/api/admin/price-reports";
+  const get=(query,cookie="")=>mf.dispatchFetch(host+endpoint+"?"+query,{headers:{Cookie:cookie}});
+  assert.equal((await get("date=live")).status,401);
+  const cookie=await login();
+  assert.equal((await call(endpoint,{cookie})).status,404);
+  const live=await get("date=live&other=1",cookie);
+  assert.equal(live.status,200);
+  assert.equal(live.headers.get("cache-control"),"no-store");
+  assert.deepEqual((await live.json()).query,[["date","live"]]);
+  const query="tool=pet&item=lunaSweetEokPrice&days=30&end=20000";
+  const hist=await get(query,cookie);
+  assert.equal(hist.status,200);
+  assert.deepEqual((await hist.json()).query,[...new URLSearchParams(query)]);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'price_report_%'").first()).n,0);
 });
 
 test("계산기 설정은 관리자만 수정하고 동시 변경은 거부하며 공개 조회는 분리한다", async () => {
@@ -319,4 +285,24 @@ test("계산기 설정은 관리자만 수정하고 동시 변경은 거부하�
   await db.batch(sql.split(";").map(s => s.trim()).filter(Boolean).map(q => db.prepare(q)));
   assert.deepEqual(await (await call(pub)).json(), result);
   assert.deepEqual(await (await call("/api/starforce-prices")).json(), before);
+});
+
+test("이전 요청은 관리자 세션과 같은 출처를 요구하며 표본은 고정된 VM으로만 전송한다",async()=>{
+  const host="https://starforce.pages.dev";
+  const move=(cookie,origin=host)=>mf.dispatchFetch(host+"/api/admin/price-reports",{method:"POST",
+    headers:{Origin:origin,Cookie:cookie,"X-Price-Transfer":"d1-v1"}});
+  assert.equal((await move("")).status,401);
+  const cookie=await login();
+  if(Date.now()>=Date.UTC(2026,11,24)) {
+    assert.equal((await move(cookie)).status,405);
+    return;
+  }
+  assert.equal((await move(cookie,"https://wrong.test")).status,403);
+  await db.prepare("CREATE TABLE price_report_samples(day,tool,item,actor,time,price,hits)").run();
+  try {
+    await db.prepare("INSERT INTO price_report_samples VALUES(1,'craft','seedOil','fixture',?,2000,1)").bind(Date.now()).run();
+    const res=await move(cookie);
+    assert.equal(res.status,200);
+    assert.deepEqual(await res.json(),{rows:1,after:1,done:true});
+  } finally {await db.prepare("DROP TABLE price_report_samples").run();}
 });

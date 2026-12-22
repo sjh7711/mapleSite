@@ -979,14 +979,6 @@
   word-break: keep-all;
 }
 
-.page--pet .pet-result-basis {
-  display: block;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 0.7rem;
-  line-height: 1.4;
-}
-
 .page--pet .pet-reach-control {
   margin-bottom: 10px;
   transition:
@@ -1048,7 +1040,7 @@
 }
 
 .page--pet .pet-purchase-guide-slot .pet-purchase-threshold__grid {
-  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
 }
 
 .page--pet .pet-purchase-threshold__title {
@@ -1117,6 +1109,11 @@
   font-weight: 700;
   line-height: 1.4;
   white-space: nowrap;
+}
+
+.page--pet .pet-purchase-decision__badge--restricted {
+  color: var(--muted);
+  border-color: currentColor;
 }
 
 .page--pet .pet-purchase-decision__line strong {
