@@ -10,7 +10,8 @@ const SECONDS = 4.5;
 export const MAX_ALTS = 999;
 
 // 가공과 제작은 같은 계정에서 순서대로 진행한다. 날짜는 한국 시각 자정 기준이다.
-function schedule(stages, { start, main, altCount, active }) {
+function schedule(stages, { start, main, altCount, active, learned }) {
+  const learnedBy = new Map();
   const days = [];
   let time = start;
   let used = [];
@@ -31,7 +32,11 @@ function schedule(stages, { start, main, altCount, active }) {
     const workers = mode === "alt" ? altCount : 1;
     const daily = Math.floor(LIMIT / fatigue);
     let remaining = turns;
-    stage.recipes = product.recipe && !product.duration ? stage.attempts : 0;
+    stage.recipes = product.recipe && !product.duration && !product.permanent ? stage.attempts : 0;
+    // 영구 제작법은 실제로 작업한 캐릭터마다 처음에만 한 장 쓴다.
+    if (product.permanent && !learnedBy.has(product.recipe)) {
+      learnedBy.set(product.recipe, new Set(learned.has(product.recipe) ? ["main0"] : []));
+    }
     const capacity = i => {
       const day = today();
       const free = mode === "alt" ? LIMIT - (used[i] ?? 0) : (time < DAY ? main : LIMIT) - day.main;
@@ -39,6 +44,15 @@ function schedule(stages, { start, main, altCount, active }) {
     };
     function craft(i, n) {
       const day = today();
+      if (product.permanent) {
+        const known = learnedBy.get(product.recipe);
+        const worker = mode + i;
+        if (!known.has(worker)) {
+          known.add(worker);
+          stage.recipes++;
+          if (final) day.recipes++;
+        }
+      }
       if (final) {
         day.craftAt ??= time % DAY;
         day.turns += n;
@@ -158,9 +172,9 @@ export function calculate(input, prices, catalog = defaults) {
     || !Number.isInteger(fatigue) || !within(fatigue, 1, LIMIT) || !within(success, 10, 100)
     || ![3, 5].includes(fee)) throw new RangeError("입력 범위를 확인해 주세요.");
   const { needs, stages } = production(id, catalog, modes, count, success, fatigue);
-  const plan = schedule(stages, { start, main, altCount, active });
+  const plan = schedule(stages, { start, main, altCount, active, learned: input.learned ?? new Set() });
   const { batches, quantity, attempts, recipes } = stages.at(-1);
-  const recipeCapacity = p.duration ? 2 * Math.floor(LIMIT / fatigue) * p.yield : p.recipe ? p.yield : 0;
+  const recipeCapacity = p.duration ? 2 * Math.floor(LIMIT / fatigue) * p.yield : p.recipe && !p.permanent ? p.yield : 0;
   const purchases = new Map(), byproducts = {}, units = {};
   const ratio = (100 - fee) / 100;
   let credit = 0;
@@ -171,7 +185,7 @@ export function calculate(input, prices, catalog = defaults) {
       if (!amount) return;
       const entry = purchases.get(code) ?? { key: code, amount: 0, kind, expected: false };
       entry.amount += amount;
-      entry.expected ||= (stage.attempts !== stage.batches || !Number.isInteger(stage.need)) && kind !== "scissors" && !(kind === "recipe" && product.duration);
+      entry.expected ||= (stage.attempts !== stage.batches || !Number.isInteger(stage.need)) && kind !== "scissors" && !(kind === "recipe" && (product.duration || product.permanent));
       purchases.set(code, entry);
       subtotal += amount * (prices[code] ?? NaN);
     }

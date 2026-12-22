@@ -8,6 +8,7 @@ export const names = {
   crystal: "최상급 아이템 결정", stone: "현자의 돌", black: "마법의 가루(검정)", purple: "마법의 가루(보라)",
   time: "뒤틀린 시간의 정수", spell: "상급 주문의 정수", magic: "마력 결정", origin: "태초의 정수",
   chaos: "혼돈의 파편", shard: "시간 조각", dream: "꿈의 돌", scissors: "플래티넘 카르마의 가위",
+  lithium: "리튬", lithiumOre: "리튬의 원석", bossKiller: "보스 킬러의 비약",
   greatHero: "대영웅의 비약", hyssopOil: "히솝 꽃 오일", hyssop: "히솝 꽃",
   twilight: "황혼의 정수", radiant: "영롱한 황혼의 정수",
   wealthRecipe: "재물 획득의 비약 제작 레시피",
@@ -18,15 +19,25 @@ export const intermediates = {
   hyssopOil: { hyssop: 6, flask: 1 },
   flowerOil: { flower: 6, flask: 1 },
   wisdom: { ore: 6, mold: 1 },
+  lithium: { lithiumOre: 6, mold: 1 },
 };
 
 const alchemy = { group: "비약", skill: "연금술 10", fatigue: 5, duration: 24 };
 const meister = { group: "장신구", skill: "장신구 제작 명장", yield: 1, fatigue: 100 };
 const common = { polish: 50, magic: 100, stone: 35 };
 
-export const greatHeroBase = {
+export const bossPotionBase = {
   yield: 2, fatigue: 5, materials: { hyssopOil: 10, bottle: 1, magic: 10, time: 15, twilight: 3 },
 };
+
+const advancedPotion = (name, base) => ({
+  group: "비약", name, skill: "연금술 명장", yield: 2, fatigue: 10,
+  materials: { [base]: 1, hyssopOil: 10, spell: 1, radiant: 1 },
+});
+const stats = [
+  ["str", "힘", "wisdom"], ["dex", "민첩", "lithium"],
+  ["int", "지능", "wisdom"], ["luk", "행운", "lithium"],
+];
 
 export const products = {
   small: { ...alchemy, name: "소형 재물 획득의 비약", yield: 6, recipe: "wealthRecipe",
@@ -35,12 +46,13 @@ export const products = {
     materials: { seedOil: 10, crystal: 3, stone: 1, bottle: 1 } },
   hero: { ...alchemy, name: "전설의 영웅 비약", yield: 3, recipe: "heroRecipe",
     materials: { flowerOil: 10, crystal: 5, stone: 2, bottle: 1 } },
-  advancedHero: { group: "비약", name: "고급 대영웅의 비약", skill: "연금술 명장", yield: 2, fatigue: 10,
-    materials: { greatHero: 1, hyssopOil: 10, spell: 1, radiant: 1 } },
-  ...Object.fromEntries(["힘", "민첩", "지능", "행운"].map((stat, i) => {
-    const id = ["str", "dex", "int", "luk"][i];
-    return [id, { ...alchemy, group: "10단계 물약", name: "10단계 " + stat + "의 물약", yield: 5,
-      recipe: id + "Recipe", materials: { flowerOil: 3, black: 3, bottle: 5 } }];
+  advancedHero: advancedPotion("고급 대영웅의 비약", "greatHero"),
+  advancedBossKiller: advancedPotion("고급 보스 킬러의 비약", "bossKiller"),
+  ...Object.fromEntries(stats.map(([base, stat, mineral]) => {
+    const id = "enhanced" + base[0].toUpperCase() + base.slice(1);
+    return [id, { group: "향상된 10단계 물약", name: "향상된 10단계 " + stat + "의 물약",
+      skill: "연금술 10", yield: 5, fatigue: 5, recipe: id + "Recipe", permanent: true,
+      materials: { [base]: 5, [mineral]: 1 } }];
   })),
   dominator: { group: "장신구", name: "도미네이터 펜던트", skill: "장신구 제작 10", yield: 1, fatigue: 5,
     recipe: "dominatorRecipe", scissors: true,
@@ -50,6 +62,11 @@ export const products = {
   shoulder: { ...meister, name: "마이스터 숄더", materials: { time: 700, dream: 50, spell: 100, ...common } },
   whetstone: { group: "기타", name: "마법의 숫돌", skill: "장비 제작 장인", yield: 1, fatigue: 10,
     materials: { crystal: 10, spell: 10, time: 10 } },
+  // 일반 물약의 기존 시세와 레시피 키는 그대로 중간재에 사용한다.
+  ...Object.fromEntries(stats.map(([id, stat]) => [id, {
+    ...alchemy, group: "중간재", intermediateOnly: true, name: "10단계 " + stat + "의 물약",
+    yield: 5, recipe: id + "Recipe", materials: { flowerOil: 3, purple: 3, bottle: 5 },
+  }])),
 };
 
 for (const [id, product] of Object.entries(products)) {
