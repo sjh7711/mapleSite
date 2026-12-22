@@ -7,6 +7,6 @@
   },
   "include": [
     "starforce-admin-env.d.ts", "_lib/starforce-admin.ts", "_lib/starforce-prices.ts", "_lib/soul-ether-prices.ts", "api/soul-ether-prices.ts", "api/calculator-settings.ts",
-    "api/admin/**/*.ts", "api/starforce-prices.ts", "admin/**/*.ts", "api/blacksmith-inboxes/**/*.ts", "api/internal/blacksmith-verify.ts", "_lib/inbox-vm-env.d.ts"
+    "api/admin/**/*.ts", "api/price-reports/**/*.ts", "api/starforce-prices.ts", "admin/**/*.ts", "api/blacksmith-inboxes/**/*.ts", "api/internal/blacksmith-verify.ts", "_lib/inbox-vm-env.d.ts"
   ]
 }

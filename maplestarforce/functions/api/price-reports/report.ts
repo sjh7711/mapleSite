@@ -10,8 +10,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
     limit(request,"submit",100);
     const data = await readAdminJson(request,8192) as Report;
     if (!validate(data)) return adminJson({ok:false},400);
-    const cookie = await record(request,db,data);
-    waitUntil(refresh(db).catch(() => console.warn("시세 통계 갱신 실패")));
+    const {cookie, refreshDue} = await record(request,db,data);
+    if (refreshDue) waitUntil(refresh(db).catch(() => console.warn("시세 통계 갱신 실패")));
     return adminJson({accepted:data.values.length},200,cookie ? {"Set-Cookie":cookie} : {});
   } catch (error) { return adminFailure(error); }
 };

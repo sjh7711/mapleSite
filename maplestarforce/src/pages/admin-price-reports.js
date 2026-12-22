@@ -1,4 +1,4 @@
-import { get, node, fmt, money, exact, clock, dateLabel, badge, flags, api } from "./price-report-view.js";
+import { toolLabel, get, node, fmt, money, exact, clock, dateLabel, badge, flags, api } from "./price-report-view.js";
 import { openDetail, showGuide } from "./price-report-detail.js";
 
 const period = get("#period"), world = get("#world"), level = get("#level");
@@ -35,7 +35,7 @@ function itemRow(row) {
   trigger.setAttribute("aria-haspopup","dialog");
   trigger.setAttribute("aria-label",row.name+" 시세 상세");
   trigger.className = "item-name";
-  label.append(trigger,node("small",(row.tool === "craft" ? "제작" : "스타포스") + " · " + row.kind));
+  label.append(trigger,node("small",toolLabel[row.tool] + " · " + row.kind));
   const price = node("td",money(row.price));
   price.title = exact(row.price);
   if (flags(row).length) price.append(node("small",flags(row).join(" · ")));

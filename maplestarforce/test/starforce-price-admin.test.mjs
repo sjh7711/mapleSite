@@ -238,13 +238,21 @@ test("운영 시세는 직접 입력한 값만 모으고 기존 관리자 세션
   const browser = raw.split(";")[0];
   assert.equal((await post(body(234567),browser)).status,200);
   assert.equal((await post({tool:"starforce",values:[{item:"dreamy-belt",price:3500000000}]},browser)).status,200);
+  const pet = price => ({ tool:"pet",values:[{item:"lunaSweetEokPrice",price},{item:"lunaDreamEokPrice",price:32500000}] });
+  assert.equal((await post({tool:"pet",values:[{item:"cashWonPerEok",price:1600}]},browser)).status,400);
+  assert.equal((await post(pet(1700000000),browser)).status,200);
+  assert.equal((await post(pet(1800000000),browser)).status,200);
+  const stored = await db.prepare("SELECT price,hits FROM price_report_samples WHERE tool='pet' AND item='lunaSweetEokPrice'").first();
+  assert.deepEqual(stored,{ price:1800000000, hits:2 });
   assert.equal((await get("live",browser)).status,401);
   const admin = await login();
   const res = await get("live",admin);
   assert.equal(res.status,200,await res.clone().text());
   assert.equal(res.headers.get("cache-control"),"no-store");
   const stats = await res.json();
-  assert.equal(stats.rows.length,2);
+  assert.equal(stats.rows.length,4);
+  const sweet = stats.rows.find(r => r.tool==="pet" && r.item==="lunaSweetEokPrice");
+  assert.deepEqual([sweet.name,sweet.count,sweet.price,sweet.duplicates],["루나 스윗",1,1800000000,1]);
   const oil = stats.rows.find(row=>row.item==="seedOil");
   assert.deepEqual([oil.price,oil.count,oil.duplicates],[234567,1,1]);
   assert(!JSON.stringify(stats).includes("actor"));
@@ -257,11 +265,13 @@ test("운영 시세는 직접 입력한 값만 모으고 기존 관리자 세션
   ]);
   const archived = await (await get(day,admin)).json();
   assert.deepEqual(archived.dates,[day]);
-  assert.equal(archived.rows.length,2);
+  assert.equal(archived.rows.length,4);
   assert.equal((await (await get("-1",admin)).json()).rows.length,0);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM price_report_samples").first()).n,0);
   // After pruning, both daily diagnostics and the price line use anonymous snapshots.
   const history = (query,cookie=admin) => mf.dispatchFetch(host+view+"?"+query, {headers:{Cookie:cookie}});
+  const petHistory=await history("tool=pet&item=lunaSweetEokPrice&days=7&end="+day);
+  assert.deepEqual((await petHistory.json()).points,[{day,price:1800000000,count:1}]);
   const query = "tool=craft&item=seedOil&days=7&end="+day;
   assert.equal((await history(query,"")).status,401);
   assert.equal((await history(query,browser)).status,401);
@@ -285,6 +295,22 @@ test("운영 시세는 직접 입력한 값만 모으고 기존 관리자 세션
   assert.equal(oil.today.price,234567);
   assert.equal(archived.rows[0].today,undefined);
   assert.doesNotMatch(JSON.stringify(archived),/actor|secret/);
+
+  // More than one aggregate page. A live request that refreshes the
+  // snapshot must include the last page exactly once in both views.
+  const current = Date.now();
+  const today = Math.floor((current+32400000)/86400000);
+  await db.batch([
+    db.prepare(`WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<4001)
+      INSERT INTO price_report_samples SELECT ?, 'pet', 'wonderBlackEokPrice',
+        'test-' || i, ?, 1700000000, 1 FROM ids`).bind(today,current),
+    db.prepare("UPDATE price_report_state SET updated=0,lease=0"),
+  ]);
+  for (const period of ["live","-1"]) {
+    const {rows} = await (await get(period,admin)).json();
+    assert.equal(rows.length,1);
+    assert.deepEqual([rows[0].item,rows[0].count,rows[0].duplicates],["wonderBlackEokPrice",4001,0]);
+  }
 
 });
 

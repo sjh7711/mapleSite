@@ -42,6 +42,14 @@
 - Pages에서 처음 설정 조회 시 기존 STARFORCE_CONFIG에 설정 테이블과 누락된 두 항목을 자동 생성한다. 수동 적용 시 `migrations/starforce-prices/0003_calculator_settings.sql`을 사용한다. 이 파일은 기존 설정을 보존하며 여러 번 실행할 수 있다. 로컬 VM은 미리보기 빌드와 정적 릴리스 교체 후 `starforce-prices-local.service` 재시작 시 같은 SQL을 로컬 DB에 적용한다.
 - 공개 읽기 경로는 Pages에서 `/api/calculator-settings`, VM에서 `/starforce/api/price-reports/calculator-settings`이다. 관리자 읽기·저장 경로는 Pages에서 `/api/admin/calculator-settings`, VM에서 `/starforce/admin/price-reports/calculator-settings`이다. 쿼리 `section`은 `ability` 또는 `recipes`이며 POST 본문은 `revision`, `id`, `value`로 구성한다. 새 레시피는 빈 ID로 요청한다. 수정 충돌 시 409를 반환한다.
 
+## 시세 수집과 저장
+
+- 자석펫은 경매장 원더베리 11개 묶음, 원더 블랙, 루나 스윗, 루나 드림, 루나 크리스탈 키만 억 단위에서 메소로 환산한다. 현금·메이플포인트 환율과 구매가, 수수료는 수집하지 않는다.
+- 직접 변경한 유효 가격은 Enter 또는 포커스 이동으로 확정한다. 마지막 확정 후 1.2초간 모아 품목별 최종값만 보내며 페이지를 떠날 때는 즉시 전송을 시도한다. 전송 실패 시 재시도하지 않는다.
+- 운영은 STARFORCE_CONFIG의 price_report_samples에 일괄 저장한 뒤 응답한다. 한국 날짜·계산기·품목·브라우저별로 한 행을 유지한다. 다시 입력하면 마지막 값과 입력 횟수를 갱신하므로 갱신도 쓰기 비용이 든다.
+- 집계는 해당 시간대 첫 요청이 실행한다. 접수 시 백그라운드로 처리하며 집계 실패 시 최대 1분간 재시도를 제한한다. 일별 집계는 한국 날짜가 바뀐 뒤 첫 갱신에서 누락된 날까지 처리한다. 실시간 조회가 시간별 집계를 실행했다면 그 결과를 재사용한다.
+- 운영 용량은 Cloudflare의 계정 전체 D1 일별 읽기·쓰기 행 수와 starforce-settings의 쿼리 시간, Pages Functions의 CPU 시간·오류를 함께 확인한다. 무료 요금제에서 하루 10만 행 쓰기와 500만 행 읽기를 공유하며, 인덱스와 만료 삭제도 사용량에 포함된다. [D1 요금 및 집계 기준](https://developers.cloudflare.com/d1/platform/pricing/)
+
 ## 시세 통계 상세 조회
 
 - 관리자 로그인 후 `/admin/price-reports/`에서 품목 행을 선택한다. 그래프는 선택한 집계일을 끝으로 7일, 30일, 90일 또는 365일 동안의 한국 시각 기준 일별 중앙값과 유효 표본 수를 표시한다. 기록이 없는 날은 연결하지 않는다.

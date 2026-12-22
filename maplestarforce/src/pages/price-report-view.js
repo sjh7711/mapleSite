@@ -1,3 +1,4 @@
+export const toolLabel = { starforce: "스타포스", craft: "제작", pet: "자석펫" };
 export const get = selector => document.querySelector(selector);
 export function node(tag, text, cls) {
   const el = document.createElement(tag);

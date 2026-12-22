@@ -303,7 +303,8 @@ test("자석펫 결과는 평균으로 시작하고 확률 입력 시 목표 확
   assert.doesNotMatch(source, /성공 즉시 중단 시 평균 지출/);
   assert.doesNotMatch(source, /성공 즉시 중단 시[^\n]*평균/);
   assert.doesNotMatch(source, /당첨선|경로분/);
-  assert.match(source, /최종합성 .*회 이내/);
+  assert.doesNotMatch(source, /pet-result-basis|메포 비용은 메소마켓|원화 시세를 입력하기 전까지/);
+  assert.doesNotMatch(source, /chanceLimitLabel|percentileFailure|이후 미획득|묶음 이내/);
   assert.doesNotMatch(source, /전체의 \$\{formatProbability\(projection\.actualChance\)\}가 이 시점까지 획득/);
   assert.doesNotMatch(
     source,
@@ -311,18 +312,16 @@ test("자석펫 결과는 평균으로 시작하고 확률 입력 시 목표 확
   );
   assert.match(
     chanceResultSource,
-    /view\.projection\.mode === "bundles"[\s\S]*view\.projection\.bundles[\s\S]*view\.projection\.routes/,
+    /view\.projection\.mode === "bundles"[\s\S]*view\.projection\.purchaseBundles/,
   );
   assert.match(chanceResultSource, /view\.projection\.preparation/);
   assert.match(
     chanceResultSource,
     /const chanceRequest = calculateChanceView\([\s\S]*const chanceView = chanceRequest\.result[\s\S]*percentileCompletion: chanceView\.percentileCompletion/,
   );
-  assert.match(source, /% · \$\{recoveryEntered \? "회수 반영 " : ""\}예상 총지출/);
-  assert.match(
-    source,
-    /result-hero__label[\s\S]*예상 총지출[\s\S]*formatResultCost\(heroValue\)[\s\S]*chanceLimitLabel[\s\S]*이후 미획득/,
-  );
+  assert.match(source, /상위 \$\{formatReachChancePercent\(state\.targetChancePercent\)\}/);
+  assert.match(source, /평균\(상위 \$\{formatReachChancePercent\(meanEstimate\.chance \* 100\)\}\)/);
+  assert.match(source, /"예상 총지출"[\s\S]*result-hero__label[\s\S]*formatResultCost\(heroValue\)/);
   assert.match(source, /function formatResultCost\(mesoEquivalent\)/);
   assert.match(
     source,
@@ -357,7 +356,7 @@ test("평균·목표 확률 묶음 결과와 블랙·스윗 경매장 비교를 
   assert.doesNotMatch(source, /\$\{metricPrefix\} 개봉 원더베리/);
   assert.match(source, /\$\{metricPrefix\} 뽑은 원더 블랙/);
   assert.match(source, /평균 남는 원더 블랙/);
-  assert.match(source, /실제 구매 평균 비용/);
+  assert.match(source, /실제 구매 비용/);
   assert.match(source, /남은 교가 원더 블랙 판매/);
   assert.match(source, /남은 교불 원더 블랙 보관/);
   assert.doesNotMatch(source, /남는 교불 원더 블랙은 회수액 없이 보관 수량만 표시/);
@@ -404,6 +403,7 @@ test("평균·목표 확률 묶음 결과와 블랙·스윗 경매장 비교를 
   assert.match(source, /cashThresholds\.auctionWonderBerryBundleWonderBlackMeso/);
   assert.match(source, /auctionThresholds\.auctionWonderBerryBundleLunaSweetMeso/);
   assert.match(source, /cashThresholds\.auctionWonderBerryBundleLunaSweetMeso/);
+  assert.match(source, /outputTradeability === "tradeable" && entry\.route\.tradeability === "untradeable"[\s\S]*?"베이스 불가"/);
   assert.match(source, /베이스·재료 추천/);
   assert.match(source, /베이스 추천/);
   assert.match(source, /재료 추천/);
@@ -654,7 +654,7 @@ test("경매장 시세 비교를 비용 설정의 경매장 입력 바로 아래
   );
   assert.match(
     css,
-    /\.pet-purchase-guide-slot \.pet-purchase-threshold__grid\s*\{[\s\S]*repeat\(auto-fit, minmax\(245px, 1fr\)\)/,
+    /\.pet-purchase-guide-slot \.pet-purchase-threshold__grid\s*\{[\s\S]*repeat\(auto-fit, minmax\(min\(100%, 245px\), 1fr\)\)/,
   );
   assert.match(
     css,

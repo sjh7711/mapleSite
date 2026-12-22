@@ -1,3 +1,4 @@
+import { formatReachChancePercent } from "../shared/reach-control.js";
 import { createPetMeanChanceRequest } from "../shared/pet-mean-chance-request.js";
 import { calculatorStorage, registerResultShare } from "../shared/result-share-state.js";
 import {
@@ -279,16 +280,6 @@ function formatProbability(value, digits = 4) {
   })}%`;
 }
 
-function formatTargetChance(value) {
-  return Number(value).toLocaleString("ko-KR", {
-    maximumFractionDigits: 2,
-  });
-}
-
-function formatFinalSynthesisLimit(count) {
-  return `최종합성 ${count.toLocaleString("ko-KR")}회 이내`;
-}
-
 function petReachChanceControl(result, meanEstimate) {
   let viewFrame = 0;
   let calculationTimer = 0;
@@ -451,7 +442,7 @@ function targetCard() {
 
 function costCard() {
   const price = (label, key, extra = {}) => field(label, num(key, {
-    min: "0", step: "0.1", allowEmpty: true, placeholder: "경매장 시세", ...extra,
+    min: "0", stepFor: () => Number(extra.step ?? 0.1), allowEmpty: true, placeholder: "경매장 시세",
   }));
   const exchangeRates = row(
     field("메소마켓 1억 메소 (메포)", num("mesoMarketMaplePointsPerEok", { min: "1", step: "1" })),
@@ -671,7 +662,15 @@ function purchaseDecision({
     },
   ];
   const values = element("div", "pet-purchase-decision__values");
-  const lines = routes.map((route) => purchaseRouteLine(route));
+  const lines = routes.map((entry) => {
+    const line = purchaseRouteLine(entry);
+    if (outputTradeability === "tradeable" && entry.route.tradeability === "untradeable") {
+      const badge = element("small", "pet-purchase-decision__badge pet-purchase-decision__badge--restricted", "베이스 불가");
+      badge.title = "교가로 완성하려면 교환 가능한 펫을 베이스로 사용해야 합니다.";
+      line.querySelector(".pet-purchase-decision__route-name").append(badge);
+    }
+    return line;
+  });
   values.append(...lines);
   const status = element("p", "pet-purchase-decision__status");
   status.setAttribute("aria-live", "polite");
@@ -966,7 +965,6 @@ function calculateResultContext() {
     cashBundleWon,
     cashMarketResult,
     cashTradeableBundleSelected,
-    cashWonPerEok,
     commonOptions: resultOptions,
     standardOptions: { ...commonOptions, costConversionBasis: "maple-point" },
     directPurchasePlan,
@@ -1219,7 +1217,6 @@ function resultCard() {
     cashBundleWon,
     cashMarketResult,
     cashTradeableBundleSelected,
-    cashWonPerEok,
     hasCashRate,
     mesoMarketResult,
     result: baseResult,
@@ -1261,14 +1258,6 @@ function resultCard() {
     ? percentileCompletion?.procurement ?? null
     : bundlePurchase?.procurement ?? null;
   const metricPrefix = view.chanceMode ? "예상" : "평균";
-  const chanceLimitLabel = view.chanceMode
-    ? view.projection.mode === "bundles"
-      ? `원더베리 ${(view.projection.completionBundles ?? view.projection.bundles).toLocaleString("ko-KR")}묶음 이내`
-      : formatFinalSynthesisLimit(view.projection.routes)
-    : "";
-  const percentileFailure = view.chanceMode
-    ? Math.max(0, 1 - view.projection.actualChance)
-    : 0;
   const recoveryEntered = activeCosts.recoveryMesoEquivalent > 0;
   const berryMaplePoints =
     activeCosts.berryMaplePoints ?? activeCosts.berryCash;
@@ -1297,43 +1286,17 @@ function resultCard() {
     : activeCosts.grossMesoEquivalent;
   const hero = element("div", "result-hero result-hero--pet");
   const heroHead = element("div", "pet-result-hero__head");
+  const rank = view.chanceMode
+    ? `상위 ${formatReachChancePercent(state.targetChancePercent)}`
+    : meanEstimate?.chance == null
+      ? "평균"
+      : `평균(상위 ${formatReachChancePercent(meanEstimate.chance * 100)})`;
+  const costLabel = view.chanceMode ? "예상 총지출" : bundlePurchase ? "실제 구매 비용" : "환산 비용";
   heroHead.append(
-    element(
-      "span",
-      "result-hero__label",
-      view.chanceMode
-        ? `${formatTargetChance(state.targetChancePercent)}% · ${recoveryEntered ? "회수 반영 " : ""}예상 총지출`
-        : bundlePurchase
-          ? recoveryEntered
-            ? `자석펫 ${result.targetCount}마리 · 회수 반영 실제 구매 평균 비용`
-            : `자석펫 ${result.targetCount}마리 · 실제 구매 평균 비용`
-          : recoveryEntered
-            ? `자석펫 ${result.targetCount}마리 · 회수 반영 평균 비용`
-            : `자석펫 ${result.targetCount}마리 · 평균 환산 비용`,
-    ),
+    element("span", "result-hero__label", `${rank} · ${recoveryEntered ? "회수 반영 " : ""}${costLabel}`),
     resultUnitControl(),
   );
-  hero.append(
-    heroHead,
-    element(
-      "strong",
-      "",
-      formatResultCost(heroValue),
-    ),
-    element(
-      "span",
-      "pet-result-basis",
-      view.chanceMode
-        ? `${chanceLimitLabel} · 이후 미획득 ${formatProbability(percentileFailure)}`
-        : state.resultUnit === "won"
-          ? hasCashRate
-            ? `1억 메소 ${cashWonPerEok.toLocaleString("ko-KR")}원 기준`
-            : "원화 시세를 입력하기 전까지 메소로 표시합니다."
-          : state.resultUnit === "maple-point"
-            ? `1억 메소 ${Number(state.mesoMarketMaplePointsPerEok).toLocaleString("ko-KR")}메포 기준`
-            : `메포 비용은 메소마켓 1억 ${Number(state.mesoMarketMaplePointsPerEok).toLocaleString("ko-KR")}메포로 환산`,
-    ),
-  );
+  hero.append(heroHead, element("strong", "", formatResultCost(heroValue)));
 
   if (state.resultUnit === "won" && !hasCashRate) {
     const rateLink = element("button", "button button--quiet pet-rate-link", "원으로 보려면 1억 메소 시세 입력");

@@ -1,4 +1,4 @@
-import { get, node, fmt, money, exact, clock, dateLabel, badge, flags, api } from "./price-report-view.js";
+import { toolLabel, get, node, fmt, money, exact, clock, dateLabel, badge, flags, api } from "./price-report-view.js";
 import { drawTrend } from "./price-report-trend.js";
 
 const modal = get("#detail"), guide = get("#instructions"), trend = get("#trend");
@@ -154,7 +154,7 @@ async function loadTrend(row,end,days) {
 export function openDetail(row,key,time) {
   const daily = Number(key)>=0;
   const end = daily ? Number(key) : Math.floor((time+32400000)/86400000);
-  const title = (row.tool==="craft"?"제작":"스타포스")+" · "+row.kind;
+  const title = toolLabel[row.tool]+" · "+row.kind;
   const period = daily ? dateLabel(end) : clock(time)+(key==="live"?" 실시간":" 저장본");
   get("#context").textContent = title+" · "+period;
   get("#detail-title").textContent = row.name;

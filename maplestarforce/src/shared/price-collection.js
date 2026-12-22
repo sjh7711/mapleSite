@@ -24,7 +24,8 @@ export function collectPrices(tool) {
   }
 
   // 한 칸에서 확정한 변경만 전송한다. 자동 복원, 복사, 가격 동기화는 입력으로 세지 않는다.
-  const keyOf = el => tool === "craft" ? el.dataset.price : el.dataset.pricePresetId;
+  const field = { craft: "price", starforce: "pricePresetId", pet: "key" }[tool];
+  const keyOf = el => el.dataset[field];
   const amount = el => toMeso(tool, el.value);
   function eligible(el) {
     return el instanceof HTMLInputElement && !el.readOnly && !el.disabled &&
@@ -40,7 +41,7 @@ export function collectPrices(tool) {
   }
   document.addEventListener("input", mark, true);
   document.addEventListener("keydown", e => {
-    if (tool === "starforce" && ["ArrowUp","ArrowDown"].includes(e.key)) mark(e);
+    if ((tool === "starforce" || tool === "pet") && ["ArrowUp","ArrowDown"].includes(e.key)) mark(e);
     if (e.key === "Enter" && !e.isComposing && e.isTrusted) commit(e.target);
   },true);
   function commit(el) {
