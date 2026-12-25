@@ -749,6 +749,27 @@
   font-weight: 700;
 }
 
+.page--ability .ability-order-costs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0 8px;
+  font-size: .8rem;
+  color: var(--muted);
+}
+
+.page--ability .ability-order-costs span {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--surface-soft, var(--bg));
+}
+
+.page--ability .ability-order-costs [data-recommended="true"] {
+  color: var(--accent);
+}
+
 .page--ability .ability-order-summary ol {
   display: grid;
   gap: 7px;

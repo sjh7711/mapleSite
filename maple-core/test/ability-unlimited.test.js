@@ -1,3 +1,4 @@
+import { calculateAbilityRouteReach } from "../src/ability-route-reach.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateAbilityExpected, calculateAbilityOptimalStrategy, getAbilityChaosStageUnlimitedAverage } from "../src/ability.js";
@@ -125,4 +126,33 @@ test("유효옵 우선 진행은 아랫줄 두 개를 잠그고 남은 종류를
     assert.ok(pair.full.actionBands[0].actions.includes("direct"));
   }
   assert.ok(Number.isFinite(result.expectedTotalMeso) && result.expectedCirculators.abyss > 0);
+});
+
+test("두 줄과 세 줄은 같은 시세와 목표로 처음부터 비교하고 저렴한 경로를 시뮬레이션한다", () => {
+  for (const [types, values, lines] of [
+    [["cooldown-skip", "boss-damage", "critical"], [20, 20, 30], 2],
+    [["passive-level", "boss-damage", "abnormal-damage"], [1, 20, 10], 3],
+  ]) {
+    const options = { ...base, honorPricePer5000: 1_000_000, useAdvanced: true,
+      swapLower: true, comparePlacements: true, flexiblePlacement: true, allowAbyss: true,
+      abyssPrice: 220_000_000, compareAcquisition: true,
+      targets: types.map((type, i) => ({ type, grade: "legendary", minimum: values[i] })) };
+    const result = calculateAbilityOptimalStrategy(options);
+    const guide = result.steps[0].economicGuide;
+    const { two, three } = guide.acquisitionCosts;
+    assert.equal(guide.acquisitionLines, lines);
+    assert.ok(lines === 2 ? two < three : three < two);
+    assert.ok(Math.abs(result.expectedTotalMeso - Math.min(two, three)) < 1);
+    for (const pair of guide.pairs) {
+      assert.equal(Boolean(pair.lowerOnly), lines === 2);
+      if (lines !== 2) continue;
+      const model = pair.lowerOnly;
+      assert.ok(model.states.every(s => s.repeatProbability > 0 && s.repeatProbability < s.probability));
+      assert.ok(model.states.every((s, i) => s.mask !== 6 || model.actionBands[0].actions[i] === "direct"));
+      assert.ok(model.actionBands[0].actions.includes("roll"));
+      assert.ok(!model.actionBands[0].actions.includes("acquire"));
+    }
+    const reach = calculateAbilityRouteReach(result, options, { trials: 20000, seed: 1528 });
+    assert.ok(Math.abs(reach.mean - result.expectedTotalMeso) < 5 * reach.standardError);
+  }
 });

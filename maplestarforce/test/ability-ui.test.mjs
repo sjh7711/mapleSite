@@ -69,7 +69,7 @@ test("최적 전략은 잠금 후에도 보유량 설정을 유지하고 선택�
   assert.doesNotMatch(source, /"심서큘 보유량"|"심서큘 제한 가정"|"심서큘 무제한 가정"|"무제한 기준"/u);
   assert.match(css, /\.ability-strategy-prices \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/u);
   assert.match(source, /unlimitedCirculators: unlimitedAbyss/u);
-  assert.match(source, /acquireBeforeTuning: unlimitedAbyss/u);
+  assert.match(source, /compareAcquisition: unlimitedAbyss/u);
   assert.match(source, /includePractical: !unlimitedAbyss/u);
   assert.doesNotMatch(source, /ability-route-chance-range|includeRouteComparison/u);
   assert.doesNotMatch(worker, /calculateAbilityRouteReach/u);

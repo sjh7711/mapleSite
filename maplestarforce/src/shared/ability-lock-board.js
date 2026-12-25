@@ -176,7 +176,7 @@ function appendStageRow(board, button, grade, row, stage) {
   const quick = row.quickLock && value === null;
   const status = done ? "달성" : locked ? "잠금 중" : !editable ? "대기"
     : quick ? "추천 잠금" : tuning ? "수치 변경" : value !== null ? "수치 수정"
-    : priority ? "우선 확보" : "수치 입력";
+    : row.optional ? "있으면 입력" : priority ? "우선 확보" : "수치 입력";
   const action = element("span", "ability-option__action", status);
   const text = element("strong", "ability-option", name);
   if (value !== null) {
@@ -224,7 +224,7 @@ function appendStageRow(board, button, grade, row, stage) {
     choice.setAttribute("aria-pressed", String(value === v));
     options.append(choice);
   }
-  if (value !== null && !tuning && stage.kind !== "reference") {
+  if (value !== null && !tuning && (stage.kind !== "reference" || row.canClear)) {
     options.append(stageAction("입력 취소", () => row.select(null), `clear-${line}`));
   }
   board.append(panel);
@@ -285,14 +285,26 @@ function strategyOrder(state, result, rows, acquiring, exhausted) {
   return order;
 }
 
-function orderDetails(lines) {
+function orderDetails(lines, stage) {
   const details = element("details", "compact-details ability-order-summary");
   details.dataset.detailsKey = "ability-order";
   const summary = element("summary", "", "전체 순서 요약");
   summary.dataset.key = "ability-order-summary";
   const list = element("ol");
   for (const line of lines) list.append(element("li", "", line));
-  details.append(summary, list);
+  details.append(summary);
+  if (stage?.acquisitionCosts) {
+    const costs = element("div", "ability-order-costs");
+    costs.setAttribute("aria-label", "시작 기준 평균 비용 비교");
+    for (const [n, amount] of [[2, stage.acquisitionCosts.two], [3, stage.acquisitionCosts.three]]) {
+      const route = element("span", "", `${n}줄 확보`);
+      route.dataset.recommended = String(n === stage.acquisitionLines);
+      route.append(element("strong", "", formatMeso(amount)));
+      costs.append(route);
+    }
+    details.append(costs);
+  }
+  details.append(list);
   return details;
 }
 
@@ -397,6 +409,6 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
       stageAction("그대로 넘어가기", () => onAccept(kept, stage?.firstType), "skip"));
     board.append(actions);
   }
-  board.append(orderDetails(stage?.order ?? strategyOrder(state, result, rows, acquiring, exhausted)));
+  board.append(orderDetails(stage?.order ?? strategyOrder(state, result, rows, acquiring, exhausted), stage));
   return board;
 }
