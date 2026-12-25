@@ -167,29 +167,6 @@ function stageAction(label, onClick, key) {
   return button;
 }
 
-function chaosInventory(stage) {
-  const inventory = element("div", "ability-lock-board__stage ability-chaos-stock");
-  const label = element("label", "", "남은 서큘레이터");
-  const input = element("input");
-  input.type = "number";
-  input.inputMode = "numeric";
-  input.min = "0";
-  input.max = String(stage.maximum);
-  input.value = String(stage.remaining);
-  input.dataset.key = "ability-board-remaining";
-  input.addEventListener("input", () => {
-    if (!input.value) return;
-    stage.setRemaining(Number(input.value));
-    if (input.isConnected) input.value = String(stage.remaining);
-  });
-  input.addEventListener("blur", () => { if (!input.value) input.value = String(stage.remaining); });
-  label.append(input);
-  const use = stageAction("1개 사용", () => stage.setRemaining(stage.remaining - 1), "use-chaos");
-  use.disabled = stage.remaining === 0;
-  inventory.append(label, use);
-  return inventory;
-}
-
 function appendStageRow(board, button, grade, row, stage) {
   const { editable, locked, priority, value, line, unit, name } = row;
   const done = stage.kind === "done";
@@ -357,7 +334,6 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
     nav.append(element("strong", "", `${stage.index + 1}단계 · ${stage.title}`));
     if (stage.previous) nav.append(stageAction("이전 단계", stage.previous, "previous"));
     board.append(nav);
-    if (stage.setRemaining) board.append(chaosInventory(stage));
   }
   for (const row of rows) {
     const { line, goal, locked, recommended, interim } = row;
