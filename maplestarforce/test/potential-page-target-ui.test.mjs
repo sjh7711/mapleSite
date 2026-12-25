@@ -23,7 +23,9 @@ import {
   mergePotentialTargets,
   migratePotentialTargetChanceDefault,
   normalizePotentialTargetChance,
-  orderAdditionalFirstLineOptions,
+  orderFirstLineOptions,
+  orderPrimeAttackTargets,
+  primeAttackPriority,
   orderPotentialTargetTypes,
   cachePotentialResults,
   ignoreDefenseChangesResult,
@@ -161,7 +163,7 @@ test("프에큐 현재 첫 줄을 화에큐와 같은 옵션 종류 순서로 �
     getAvailablePotentialTargetTypes([names.map((name) => ({ name }))], { system: "additional" }),
     { system: "additional" },
   );
-  assert.deepEqual(orderAdditionalFirstLineOptions(names, targetTypes), [
+  assert.deepEqual(orderFirstLineOptions(names, targetTypes, "additional"), [
     "공격력 +9%", "스킬 재사용 대기시간 -1초", "STR +8%", "STR +6%", "DEX +8%",
     "올스탯 +6%", "마력 +12", "최대 MP +8%",
   ]);
@@ -796,4 +798,29 @@ test("장착 장비 환산은 목표 설정과 독립적으로 방무를 적용�
   });
   assert.equal(grade(true, true), grade(true, false));
   assert.notEqual(grade(true, true), grade(false, true));
+});
+
+test("윗잠 레전 프큐 무기·엠블렘·보조무기의 첫 줄과 목표 선택지 우선순위", async () => {
+  const setup = { system: "regular", grade: "legendary", resetMethod: "prime", mainStat: "DEX" };
+  for (const part of [1, 2, 3]) {
+    const priority = primeAttackPriority({ ...setup, part });
+    const tables = await potentialTables(`regular-legendary-${part}-120.json`);
+    const names = tables[0].map(o => o.name);
+    const first = orderFirstLineOptions(names, priority, "regular");
+    assert.deepEqual(first.slice(0, part === 2 ? 9 : 11), [
+      "공격력 +12%", "마력 +12%",
+      ...(part === 2 ? [] : ["보스 몬스터 데미지 +35%", "보스 몬스터 데미지 +40%"]),
+      "몬스터 방어율 무시 +35%", "몬스터 방어율 무시 +40%", "데미지 +12%", "크리티컬 확률 +12%",
+      "DEX +12%", "올스탯 +9%", "STR +12%",
+    ]);
+    assert.deepEqual([...first].sort(), [...names].sort());
+    const types = ["boss-attack-equivalent","str-percent","all-stat-percent","dex-percent","critical-rate",
+      "damage","ignore-defense",...(part===2 ? [] : ["boss-damage"]),"magic-power-percent","attack-power-percent"];
+    assert.deepEqual(orderPrimeAttackTargets(types, priority), ["attack-power-percent","magic-power-percent",
+      ...(part===2 ? [] : ["boss-damage"]),"ignore-defense","damage","critical-rate",
+      "dex-percent","all-stat-percent","str-percent","boss-attack-equivalent"]);
+  }
+  for (const other of [{system:"additional"},{grade:"unique"},{part:6},{resetMethod:"meso"}]) {
+    assert.equal(primeAttackPriority({ ...setup, part:1, ...other }), null);
+  }
 });

@@ -49,7 +49,7 @@ export function potentialEquivalenceSwitch(available, checked, onClick) {
 }
 
 export function potentialIgnoreDefenseSwitch(checked, onClick) {
-  const button = switchButton("방무 가치 반영", checked, onClick, { key: "include-ignore-defense" });
+  const button = switchButton("방무 포함", checked, onClick, { key: "include-ignore-defense" });
   button.title = "모든 옵션 세트에 적용됩니다.";
   return button;
 }
