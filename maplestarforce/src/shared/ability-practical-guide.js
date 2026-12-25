@@ -236,7 +236,7 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
       stage.hint = choice.mask === 7 ? "세 목표를 완성했습니다." : `남은 목표는 ${method}으로 맞추세요.`;
       nextState = toFinish(structuredClone(f), pair);
       if (lowerOnly && nextState.kept === 6) {
-        stage.hint = `아랫줄 두 개를 잠그고 첫 줄 ${first.name} ${first.minimum}${first.unit}을 고급 재설정으로 맞추세요.`;
+        stage.hint = `아랫줄 두 개를 잠그고 첫 줄 ${first.name} ${first.minimum}${first.unit}까지 고급 재설정을 돌리세요.`;
         stage.nextLabel = "잠금 후 다음";
       }
     } else {
@@ -248,7 +248,7 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
         stage.hint = "서큘레이터를 사용한 뒤 바뀐 수치를 선택하세요.";
       } else {
         stage.hint = lowerOnly
-          ? `${item}로 아랫줄 두 개를 맞추세요. 첫 줄에 ${first.name}도 떴다면 수치를 입력하세요.`
+          ? `${item}로 아랫줄 두 개를 맞추세요. 첫 줄에 ${first.name} 옵션도 떴다면 수치를 입력하세요.`
           : `${item}을 돌린 뒤 기존 수치와 새 수치를 비교하세요.`;
         const displayOrder = guide.targets.map(t => pair.targets.findIndex(p => p.type === t.type))
           .filter(i => !lowerOnly || i !== 0);
