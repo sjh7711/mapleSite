@@ -15,8 +15,7 @@
 .hexa-settings select[name="target"] { width: min(100%, max(8rem, 100% / 3)); }
 .hexa-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .hexa-levels .field { min-width: 0; }
-.hexa-settings .hexa-event { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.hexa-settings .hexa-event input { flex: none; width: 16px; min-height: 0; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); }
+.hexa-settings .hexa-event { margin-top: 8px; }
 .hexa-settings .hexa-error { color: var(--danger, #f29a9a); }
 
 .hexa-summary {

@@ -8,13 +8,12 @@ import {
   calculateAbilityAbyssAttemptsForChance,
   calculateAbilityAbyssChanceWithin,
   chooseAbilityAbyssResult,
-  chooseAbilityEconomicAction,
-  chooseFlexibleAbilityStart,
   getAbilityOption,
   getAbilityTargetOptions,
   getAbilityTargetValues,
   recommendedAbilityStrategy,
 } from "maple-core/ability";
+import { abilityLockBoard, lowerAbilityValues, remainingAbilityTargets } from "../shared/ability-lock-board.js";
 import { abilityRouteCostForChance } from "maple-core/ability-route-reach";
 import {
   ABILITY_JOB_PRESETS,
@@ -41,11 +40,11 @@ import {
   searchableSelect,
 } from "../shared/calculator-ui.js";
 import { renderToolNav } from "../shared/shell.js";
-import { chip, field, numberInput, toggleChip } from "../shared/ui.js";
+import { chip, field, numberInput, switchButton, toggleChip } from "../shared/ui.js";
 import { formatHonorAmount } from "../shared/korean-large-number.js";
 import { DEFAULT_ABILITY_HONOR_PRICE_MAN, fetchPublishedAbilityHonorPrice, PUBLISHED_PRICE_UPDATE_KEY } from "../shared/ability-price-defaults.js";
 
-import { abilityChaosStageAverageMetric, abilityPracticalGuide, circulatorStageAverageMetric } from "../shared/ability-practical-guide.js";
+import { abilityPracticalGuide } from "../shared/ability-practical-guide.js";
 
 const STORAGE_KEY = "maplestarforce:ability:v2";
 const MAN_PER_EOK = 10_000;
@@ -128,7 +127,8 @@ const defaults = {
 function safeLoad() {
   try {
     const saved = JSON.parse(calculatorStorage.getItem(STORAGE_KEY));
-    const useAdvanced = isSharedResult() ? saved?.useAdvanced === true : defaults.useAdvanced;
+    const savedLocks = Array.isArray(saved?.targets) && saved.targets.some(t => t?.type && t.locked);
+    const useAdvanced = isSharedResult() || savedLocks ? saved?.useAdvanced === true : defaults.useAdvanced;
     const normalCirculatorCount = normalizeCirculatorCount(saved?.normalCirculatorCount ??
       (normalizeCirculatorCount(saved?.blackCount) + normalizeCirculatorCount(saved?.chaosCount)));
     const legacyAbyssCount = normalizeCirculatorCount(saved?.advancedCirculatorCount ?? saved?.abyssCount);
@@ -191,15 +191,28 @@ state.targets = Array.from({ length: 3 }, (_, line) => {
   const minimum = values.includes(Number(target?.minimum))
     ? Number(target.minimum)
     : values.at(-1) ?? 0;
-  return {
+  const normalized = {
     type,
     minimum,
     grade: inferTargetGrade(type, line, targetMethod, minimum, grade),
-    locked: ["honor", "advanced"].includes(state.method) && Boolean(type) && Boolean(target?.locked),
+    locked: supportsLocks() && Boolean(type) && Boolean(target?.locked),
   };
+  if (normalized.locked && target.acceptedValue != null) {
+    if (lowerAbilityValues(normalized, line, state.useAdvanced).includes(target.acceptedValue)) {
+      normalized.acceptedValue = target.acceptedValue;
+    } else normalized.locked = false;
+  }
+  if (normalized.locked && target.keepCurrent === true && normalized.acceptedValue == null) normalized.keepCurrent = true;
+  return normalized;
 });
+clearInactiveAcceptances();
 safeSave(state);
 let pendingPresetPlacement = "";
+// A guide milestone is local to the displayed plan. Only achieved goals are saved.
+let acquiredLine = null;
+let singleExhausted = false;
+let guideSession = null;
+let beforeSkip = null;
 
 renderToolNav(document.querySelector("#toolnav"), "ability");
 const root = document.querySelector("#tool");
@@ -301,8 +314,55 @@ function averageEquivalentTargetChancePercent(probability) {
   return Number(((calculateGeometricMeanChance(probability) ?? 0) * 100).toFixed(2));
 }
 
+function clearInactiveAcceptances() {
+  for (const target of state.targets) if (!target.locked) {
+    delete target.acceptedValue;
+    delete target.keepCurrent;
+  }
+  if (!state.useAdvanced || !state.targets.some(t => t.acceptedValue != null)
+      || !state.targets.some(t => t.type === state.acceptedFirstType && t.grade === "legendary")) {
+    delete state.acceptedFirstType;
+  }
+}
+
+function acceptValues(accepted, firstType) {
+  beforeSkip = { targets: structuredClone(state.targets), firstType: state.acceptedFirstType,
+    guideSession, acquiredLine, singleExhausted };
+  for (const [line, value] of accepted) {
+    const target = state.targets[line];
+    target.locked = true;
+    // Single-option routes track the type only, so don't invent a value.
+    if (value == null) target.keepCurrent = true;
+    else if (value < target.minimum) target.acceptedValue = value;
+  }
+  if (firstType && firstType !== state.targets[0].type) state.acceptedFirstType = firstType;
+  guideSession = null;
+  acquiredLine = null;
+  singleExhausted = false;
+  safeSave(state);
+  render();
+}
+
+function undoAcceptance() {
+  const previous = beforeSkip;
+  beforeSkip = null;
+  state.targets = previous.targets;
+  if (previous.firstType) state.acceptedFirstType = previous.firstType;
+  else delete state.acceptedFirstType;
+  guideSession = previous.guideSession;
+  acquiredLine = previous.acquiredLine;
+  singleExhausted = previous.singleExhausted;
+  safeSave(state);
+  render();
+}
+
 function update(mutator) {
+  acquiredLine = null;
+  singleExhausted = false;
+  guideSession = null;
+  beforeSkip = null;
   mutator();
+  clearInactiveAcceptances();
   safeSave(state);
   render();
 }
@@ -320,6 +380,14 @@ function valueOnlyMethod(method = state.method) {
 
 function probabilityMethod(method = state.method) {
   return method === "optimal" ? (state.useAdvanced ? "advanced" : "honor") : method;
+}
+
+function supportsLocks() {
+  return Boolean(ABILITY_RESET_METHODS[probabilityMethod()]?.locks);
+}
+
+function hasLocks() {
+  return state.targets.some(target => target.locked);
 }
 
 function lowerLegendaryMethod(method = state.method) {
@@ -415,6 +483,15 @@ function sortedTargetOptions(line, grade) {
   });
 }
 
+function toggleTargetLock(line) {
+  if (!supportsLocks() || !state.targets[line]?.type) return;
+  update(() => {
+    state.presetMode = "";
+    pendingPresetPlacement = "";
+    state.targets[line].locked = !state.targets[line].locked;
+  });
+}
+
 function targetRow(line) {
   const target = state.targets[line];
   const isValueOnly = valueOnlyMethod();
@@ -476,6 +553,7 @@ function targetRow(line) {
     (next) => update(() => {
       state.presetMode = "";
       const [selectedGrade, selectedValue] = String(next).includes(":") ? String(next).split(":") : [target.grade, next];
+      state.targets[line].locked = false;
       state.targets[line].minimum = Number(selectedValue);
       state.targets[line].grade = inferTargetGrade(
         target.type,
@@ -496,13 +574,15 @@ function targetRow(line) {
   const lock = toggleChip(
     "잠금",
     target.locked,
-    () => update(() => {
-      state.presetMode = "";
-      state.targets[line].locked = !state.targets[line].locked;
-    }),
-    !["honor", "advanced"].includes(state.method) || !target.type,
+    () => toggleTargetLock(line),
+    !supportsLocks() || !target.type,
+    { key: `ability-lock-${line}` },
   );
   lock.classList.add("ability-lock");
+  lock.title = target.acceptedValue != null
+    ? `${target.acceptedValue}${optionInfo?.unit ?? ""} 유지 · 잠금 해제`
+    : target.keepCurrent ? "현재 수치 유지 · 잠금 해제"
+    : target.locked ? "잠금 해제" : "이미 달성한 줄을 잠그고 남은 비용 계산";
   lock.setAttribute("aria-label", `${LINE_NAMES[line]} 옵션 잠금`);
 
   const item = element("div", "ability-target-row");
@@ -510,13 +590,6 @@ function targetRow(line) {
   const label = element("strong", "ability-target-row__label", LINE_NAMES[line]);
   if (isValueOnly) {
     item.append(label, type, minimum);
-  } else if (state.method === "optimal") {
-    item.append(
-      label,
-      type,
-      minimum,
-      element("span", "ability-lock-strategy", "자동 잠금"),
-    );
   } else {
     item.append(label, type, minimum, lock);
   }
@@ -607,7 +680,7 @@ function normalizeMethodTargets() {
   pendingPresetPlacement = "";
   state.presetMode = "";
   state.targets.forEach((target, line) => {
-    if (!["honor", "advanced"].includes(state.method) ||
+    if (!supportsLocks() ||
         (method !== "advanced" && line > 0 && target.grade === "legendary")) target.locked = false;
     target.grade = line === 0 ? "legendary"
       : lowerLegendaryMethod(method) && target.grade === "legendary"
@@ -645,13 +718,16 @@ function setupCard() {
   methods.setAttribute("role", "group");
   methods.setAttribute("aria-label", "재설정 방식");
 
-  const useOptimal = toggleChip("최적 전략 사용", isOptimal, () => selectMethod(isOptimal ? family : "optimal", family),
-    false, { key: "ability-use-optimal" });
+  const useOptimal = switchButton("최적 전략", isOptimal, () => selectMethod(isOptimal ? family : "optimal", family),
+    { key: "ability-use-optimal" });
   const circulatorMethod = family === "honor" ? "black" : "abyss";
-  const useCirculator = toggleChip("서큘레이터 사용", isOptimal ? state.useCirculator : state.method === circulatorMethod, () => {
+  const locked = hasLocks();
+  const circulatorEnabled = isOptimal ? state.useCirculator : !locked && state.method === circulatorMethod;
+  const useCirculator = switchButton("서큘레이터 사용", circulatorEnabled, () => {
     if (isOptimal) update(() => { state.useCirculator = !state.useCirculator; });
     else selectMethod(state.method === circulatorMethod ? family : circulatorMethod, family);
-  }, false, { key: "ability-use-circulator" });
+  }, { key: "ability-use-circulator", disabled: !isOptimal && locked });
+  if (!isOptimal && locked) useCirculator.title = "잠금을 모두 해제하면 서큘레이터를 사용할 수 있습니다.";
   const options = element("div", isOptimal ? "ability-strategy-options" : "ability-reset-options");
   const toggleRow = chipRow(useOptimal, useCirculator);
   toggleRow.classList.add("ability-reset-toggles");
@@ -667,7 +743,7 @@ function setupCard() {
     honorPrice.title = "명성치 5,000당 가격";
     inputs.append(field("명훈 가격 (만 메소)", honorPrice));
 
-    if (state.useCirculator && !state.useAdvanced) {
+    if (circulatorEnabled && !state.useAdvanced) {
       const count = numberInput(state.normalCirculatorCount, (value) => update(() => {
         state.normalCirculatorCount = normalizeCirculatorCount(value);
       }), { min: 0, max: 9999, step: 1, inputMode: "numeric" });
@@ -675,7 +751,7 @@ function setupCard() {
       inputs.append(field("서큘 보유량", count));
     }
 
-    if (state.useAdvanced && state.useCirculator) {
+    if (state.useAdvanced && circulatorEnabled) {
       const priceMan = Number((state.abyssPriceEok * MAN_PER_EOK).toFixed(4));
       const abyssPrice = numberInput(priceMan, (next) => update(() => {
         state.abyssPriceEok = Number.isFinite(next) ? Math.max(0, next) / MAN_PER_EOK : defaults.abyssPriceEok;
@@ -705,20 +781,20 @@ function setupCard() {
 function targetsCard() {
   const reset = resetAction("목표 초기화", () => update(resetTargets));
   const lowerLocked = state.targets.slice(1).some((target) => target.locked);
-  const order = toggleChip(
+  const order = switchButton(
     "2·3번째 줄 순서 무관",
-    state.swapLower,
+    state.swapLower && !lowerLocked && !valueOnlyMethod(),
     () => update(() => { state.swapLower = !state.swapLower; }),
-    lowerLocked || valueOnlyMethod(),
+    { key: "ability-swap-lower", disabled: lowerLocked || valueOnlyMethod() },
   );
-  order.classList.add("ability-order");
-  const halfHonor = toggleChip(
+  const halfHonor = switchButton(
     "어빌 반값 선데이",
     state.halfHonor,
     () => update(() => { state.halfHonor = !state.halfHonor; }),
-    !["honor", "advanced", "optimal"].includes(state.method),
+    { key: "ability-half-honor", disabled: !["honor", "advanced", "optimal"].includes(state.method) },
   );
-  halfHonor.classList.add("ability-order");
+  const targetSwitches = chipRow(order, halfHonor);
+  targetSwitches.classList.add("ability-order");
   const controls = element("div", "ability-target-list");
   controls.append(...[0, 1, 2].map(targetRow));
   const section = cardWithHead(
@@ -726,7 +802,7 @@ function targetsCard() {
     reset,
     jobPresetPanel(),
     controls,
-    chipRow(order, halfHonor),
+    targetSwitches,
   );
   section.classList.add("ability-target-card");
   return section;
@@ -751,57 +827,6 @@ function formatOdds(probability) {
   if (!Number.isFinite(probability) || probability <= 0) return "1 / ∞ · 0%";
   const odds = (1 / probability).toLocaleString("ko-KR", { maximumFractionDigits: 1 });
   return `1 / ${odds} · ${formatProbability(probability, 8)}`;
-}
-
-function placementRecommendationStep(result) {
-  const recommendation = result.placementRecommendation;
-  const shortNames = {
-    "passive-level": "패시브", "boss-damage": "보공", "abnormal-damage": "상태 이상",
-    "cooldown-skip": "재사용", "buff-duration": "벞지", critical: "크확",
-    attack: "공격력", magic: "마력", "max-hp-percent": "최대 HP",
-    "item-drop": "아획", "meso-drop": "메획", "attack-speed": "공속",
-    "normal-damage": "일반 몬스터 데미지",
-  };
-  const describePlacement = (targets) => targets.map((target) => {
-    const option = getAbilityOption(target.type);
-    return `${shortNames[target.type] ?? option?.label ?? target.type} ${target.minimum}${option?.unit ?? ""}`;
-  }).join(" → ");
-  const item = element("li", "ability-strategy-step ability-placement-recommendation");
-  const head = element("div", "ability-strategy-step__head");
-  head.append(element("strong", "", "1. 목표 배치 변경 추천"));
-  item.append(
-    head,
-    element("p", "", `입력 배치: ${describePlacement(recommendation.currentTargets)}`),
-    element("p", "ability-placement-recommended", `추천 배치: ${describePlacement(recommendation.recommendedTargets)}`),
-    element("p", "", `첫째 → 둘째 → 셋째 줄 순서입니다. 평균 ${formatMeso(recommendation.expectedCostSaved)}를 절약할 수 있습니다.`),
-    element("small", "ability-placement-cost", `명성치 ${formatHonor(recommendation.currentExpectedHonor)} → ${formatHonor(result.expectedHonor)}`),
-    element("small", "ability-placement-cost", `메소 ${formatMeso(recommendation.currentExpectedMeso)} → ${formatMeso(result.expectedMeso)}${recommendation.mesoSaved < -1 ? " (증가)" : ""}`),
-    element("p", "", "계산 결과와 아래 진행 순서는 추천 배치 기준입니다."),
-  );
-  return item;
-}
-
-function appendStrategyInstructions(item, step) {
-  if (step.priority?.length) {
-    const priority = element(step.lockGuideMode === "conditions" ? "ul" : "ol", "ability-strategy-priority");
-    step.priority.forEach((target, index) => {
-      const line = element("li", "", target);
-      if (step.lockNotes?.[index]) line.append(element("small", "ability-strategy-priority__note", step.lockNotes[index]));
-      priority.append(line);
-    });
-    if (step.fallbackPriority?.length) item.append(element("strong", "ability-strategy-priority__label", "미서큘 성공 시"));
-    item.append(priority);
-  }
-  if (step.fallbackPriority?.length) {
-    const fallback = element(step.fallbackLockGuideMode === "conditions" ? "ul" : "ol", "ability-strategy-priority");
-    step.fallbackPriority.forEach((target, index) => {
-      const line = element("li", "", target);
-      if (step.fallbackLockNotes?.[index]) line.append(element("small", "ability-strategy-priority__note", step.fallbackLockNotes[index]));
-      fallback.append(line);
-    });
-    item.append(element("strong", "ability-strategy-priority__label", "미서큘 소진 시"), fallback);
-  }
-  if (step.after) item.append(element("p", step.lockRules ? "ability-strategy-lock-note" : "", step.after));
 }
 
 function abyssResultGuide(guide) {
@@ -835,22 +860,17 @@ function abyssResultGuide(guide) {
     const vector = guide.stateValues?.[index];
     return vector ? vector[0] * state.honorPriceMan * 10000 / 5000 + vector[1] + vector[7] * state.abyssPriceEok * 100000000 : NaN;
   };
-  const after = element("div", "ability-flexible-action");
   const actions = element("div", "ability-abyss-guide__actions");
   const isValid = (values) => guide.states.some((entry) => entry.values.every((v, i) => v === values[i]));
   const buttons = [];
-  if (guide.onContinue || guide.onSelected) {
-    for (const [key, label, values] of [["old", "기존 결과 유지", oldValues], ["new", "새 결과 적용", newValues]]) {
-      const button = chip(label, false, () => {
-        if (!isValid(values)) return;
-        if (guide.onContinue) guide.onContinue([...values], remaining);
-        else guide.onSelected([...values], remaining, after);
-      }, !isValid(values));
-      button.removeAttribute("aria-pressed");
-      button.dataset.guideChoice = key;
-      buttons.push({ button, values });
-      actions.append(button);
-    }
+  for (const [key, label, values] of [["old", "기존 결과 유지", oldValues], ["new", "새 결과 적용", newValues]]) {
+    const button = chip(label, false, () => {
+      if (isValid(values)) guide.onContinue([...values], remaining);
+    }, !isValid(values));
+    button.removeAttribute("aria-pressed");
+    button.dataset.guideChoice = key;
+    buttons.push({ button, values });
+    actions.append(button);
   }
   result.setAttribute("aria-live", "polite");
   function paint() {
@@ -865,15 +885,7 @@ function abyssResultGuide(guide) {
     }
     const choice = chooseAbilityAbyssResult(guide, oldValues, newValues, remaining);
     if (!choice) return;
-    let text = choice.apply ? "새 결과를 적용하세요." : "기존 결과를 유지하세요.";
-    const selectedValues = choice.apply ? newValues : oldValues;
-    const selectedIndex = guide.states.findIndex((s) => s.values.every((v, i) => v === selectedValues[i]));
-    const ending = guide.unlimited ? guide.actionBands?.[0]?.actions[selectedIndex] === "direct" : remaining === 0;
-    if (!guide.onSelected && !guide.onContinue && ending && choice.completedMask !== 7) {
-      const labels = guide.targets.filter((_, i) => choice.keepMask & (1 << i)).map((target) => getAbilityOption(target.type).label);
-      text += labels.length ? ` ${labels.join("·")} 옵션을 잠그고 아래 순서로 진행하세요.` : " 잠금 없이 아래 순서로 진행하세요.";
-    }
-    result.textContent = text;
+    result.textContent = choice.apply ? "새 결과를 적용하세요." : "기존 결과를 유지하세요.";
     result.dataset.apply = String(choice.apply);
     if (showCosts) {
       if (Number.isFinite(oldCost) && Number.isFinite(newCost)) {
@@ -902,7 +914,8 @@ function abyssResultGuide(guide) {
     ["옵션", "기존", "새 결과"].forEach((label) => headings.append(element("span", "", label)));
     details.append(headings);
   }
-  guide.targets.forEach((target, line) => {
+  (guide.displayOrder ?? [0, 1, 2]).forEach(line => {
+    const target = guide.targets[line];
     const row = element("div", "ability-abyss-guide__line");
     const label = element("strong", "", guide.shortLabels?.[line] ?? guide.labels[line]);
     label.title = guide.labels[line];
@@ -911,6 +924,10 @@ function abyssResultGuide(guide) {
     const unit = getAbilityOption(target.type).unit ?? "";
     const fields = element("div", "ability-abyss-guide__values");
     for (const [name, label, selected] of [["old", "기존 결과", oldValues], ["new", "새 결과", newValues]]) {
+      if (guide.displayOrder && name === "old") {
+        row.append(element("span", "", `${selected[line]}${unit}`));
+        continue;
+      }
       const control = searchableSelect(values.map((value) => ({ value: String(value), label: `${value}${unit}` })), selected[line] === null ? "" : String(selected[line]), (value) => {
         selected[line] = Number(value);
         paint();
@@ -922,533 +939,9 @@ function abyssResultGuide(guide) {
     details.append(row);
   });
   if (showCosts) details.append(costs);
-  details.append(result, reason, actions, after);
+  details.append(result, reason, actions);
   paint();
   return details;
-}
-
-function strategyBranchGuide(branches, index) {
-  const section = element("div", "ability-strategy-branches");
-  const body = element("div", "ability-strategy-branches__body");
-  const select = searchableSelect(branches.map((branch, i) => ({ value: String(i), label: branch.label })), "", (value) => {
-    const branch = branches[Number(value)];
-    body.replaceChildren();
-    if (branch.description) body.append(element("p", "ability-strategy-lock-note", branch.description));
-    branch.steps.forEach((step) => {
-      if (branch.steps.length > 1 && step.title) body.append(element("strong", "", step.title));
-      if (step.description) body.append(element("p", "", step.description));
-      appendStrategyInstructions(body, step);
-    });
-  }, { key: `abyss-fallback-${index}`, ariaLabel: "완성된 목표 수치", placeholder: "완성된 목표 선택" });
-  section.append(field("목표 수치에 도달한 옵션", select), body);
-  return section;
-}
-
-function flexibleAbilityGuide(guide) {
-  const section = element("div", "ability-flexible-guide");
-  const rulesBody = element("div", "ability-strategy-branches__body");
-  const states = [{ label: "잠금 없음", rules: guide.start }, ...guide.one];
-  function paintRules(index) {
-    const rules = states[index].rules;
-    const list = element("ul", "ability-strategy-priority");
-    const locked = states[index].mask ?? 0;
-    if (rules.length && rules.every((rule) => rule.keep === rule.found)) {
-      const names = rules.filter((rule) => {
-        const newBits = rule.found & ~locked;
-        return newBits && (newBits & (newBits - 1)) === 0;
-      }).map((rule) => rule.label.replace(/^아랫줄에 /u, ""));
-      list.append(element("li", "", `아랫줄에서 ${names.join(" 또는 ")} 중 먼저 나온 옵션을 잠그세요.`));
-    } else {
-      for (const rule of rules) {
-        const item = element("li", "", rule.label);
-        item.append(element("small", "ability-strategy-priority__note", rule.description));
-        list.append(item);
-      }
-    }
-    rulesBody.replaceChildren(list);
-  }
-  section.append(field("현재 잠근 아랫줄", searchableSelect(states.map((s, i) => ({ value: String(i), label: s.label })), "0",
-    (value) => paintRules(Number(value)), { key: "flexible-locked", matchInOrder: true, ariaLabel: "현재 잠근 아랫줄" })), rulesBody);
-  paintRules(0);
-
-  const pairBody = element("div", "ability-strategy-branches__body");
-  function paintPair(pair) {
-    pairBody.replaceChildren();
-    const values = [null, null, null];
-    let firstType = "";
-    const firstValue = element("div");
-    const actionBody = element("div", "ability-flexible-action");
-    actionBody.setAttribute("aria-live", "polite");
-    function paintAction() {
-      actionBody.replaceChildren();
-      const choice = chooseFlexibleAbilityStart(pair, firstType, values);
-      if (!choice) return;
-      const target = pair.targets[0];
-      const name = pair.names[0];
-      const showContinuation = (mask) => {
-        const continuation = pair.continuations[mask];
-        if (continuation.description) actionBody.append(element("p", "", continuation.description));
-        appendStrategyInstructions(actionBody, continuation);
-      };
-      if (choice.mode === "direct") {
-        if (choice.mask === 7) actionBody.append(element("p", "", "입력한 수치가 목표를 충족합니다."));
-        else {
-          actionBody.append(element("strong", "", "심서큘 없이 고급 재설정으로 진행"));
-          showContinuation(choice.mask);
-        }
-        return;
-      }
-      const pairFirst = choice.mode === "pair";
-      const title = pairFirst ? "심서큘로 아래 두 줄 수치 먼저 맞추기"
-        : choice.mode === "first-then-full" ? `첫 줄 ${name} 확보 후 심서큘 사용` : "심서큘로 목표 수치 맞추기";
-      actionBody.append(element("strong", "", title));
-      if (choice.mode === "first-then-full") {
-        actionBody.append(element("p", "", `아래 두 줄을 잠그고 고급 재설정으로 첫 줄 ${name} 옵션을 뽑으세요. 수치는 낮아도 됩니다. 실패하면 기존 결과를 유지하세요.`));
-      }
-      actionBody.append(element("p", "", `심서큘은 최대 ${pair.count.toLocaleString("ko-KR")}개 사용합니다. 세 줄 수치가 함께 바뀌므로 아래 도우미로 기존·새 결과를 비교하세요.`));
-      const entry = pair.firstOptions.find((o) => o.type === firstType);
-      const model = pairFirst ? pair.profiles[entry.profile] : pair.full;
-      const actualTargets = pairFirst ? [{ ...pair.targets[0], type: firstType }, ...pair.targets.slice(1)] : pair.targets;
-      const resultGuide = {
-        ...model,
-        states: pairFirst ? model.states.map((s) => ({ ...s, values: [entry.values[s.values[0]][0], ...s.values.slice(1)] })) : model.states,
-        targets: actualTargets, keepMasks: pair.keepMasks, maximumUses: pair.count,
-        labels: pairFirst ? [`첫 번째 줄 ${getAbilityOption(firstType).label}`, ...pair.labels.slice(1)] : pair.labels,
-      };
-      actionBody.append(abyssResultGuide(resultGuide));
-      if (pairFirst) actionBody.append(element("p", "", "아래 두 줄이 목표 수치에 도달하면 심서큘을 멈추고, 아래에서 완성한 옵션을 선택하세요. 보유량을 소진한 경우에도 같은 방식으로 이어갑니다."));
-      else actionBody.append(element("p", "", "보유량을 소진했다면 목표 수치에 도달한 옵션을 선택하세요."));
-      const masks = pairFirst ? [0, 2, 4, 6] : [0, 1, 2, 3, 4, 5, 6];
-      actionBody.append(strategyBranchGuide(masks.map((mask) => ({
-        label: mask ? pair.targets.filter((_, i) => mask & (1 << i)).map((t) => getAbilityOption(t.type).label).join(" + ") : "목표 수치에 도달한 줄 없음",
-        steps: [pair.continuations[mask]],
-        description: pair.continuations[mask].description,
-      })), `flexible-${pair.pairMask}`));
-    }
-    const firstOptions = [...pair.firstOptions].sort((a, b) => Number(b.type === pair.targets[0].type) - Number(a.type === pair.targets[0].type));
-    pairBody.append(element("p", "", `남은 첫 줄 목표: ${pair.labels[0]}`));
-    pairBody.append(field("현재 첫 줄 옵션", searchableSelect(firstOptions.map((o) => ({ value: o.type, label: o.label })), "", (value) => {
-      firstType = value;
-      values[0] = null;
-      const entry = pair.firstOptions.find((o) => o.type === value);
-      const unit = getAbilityOption(value).unit ?? "";
-      firstValue.replaceChildren(field("현재 첫 줄 수치", searchableSelect(entry.values.map(([v]) => ({ value: String(v), label: `${v}${unit}` })), "", (selected) => {
-        values[0] = Number(selected); paintAction();
-      }, { key: "flexible-first-value", ariaLabel: "현재 첫 줄 수치", placeholder: "수치 선택" })));
-      paintAction();
-    }, { key: "flexible-first-type", matchInOrder: true, ariaLabel: "현재 첫 줄 옵션", placeholder: "옵션 선택" })), firstValue);
-    pair.targets.slice(1).forEach((target, index) => {
-      const available = [...new Set(pair.lowerStates.map((s) => s.values[index]))].sort((a, b) => b - a);
-      pairBody.append(field(`${getAbilityOption(target.type).label} 현재 수치`, searchableSelect(available.map((v) => ({ value: String(v), label: String(v) })), "", (value) => {
-        values[index + 1] = Number(value); paintAction();
-      }, { key: `flexible-lower-${index}`, ariaLabel: `${getAbilityOption(target.type).label} 현재 수치`, placeholder: "수치 선택" })));
-    });
-    pairBody.append(actionBody);
-  }
-  section.append(element("h4", "", "두 줄 확보 후"), field("확보한 아랫줄 두 개", searchableSelect(guide.pairs.map((p, i) => ({ value: String(i), label: p.label })), "", (value) => paintPair(guide.pairs[Number(value)]),
-    { key: "flexible-pair", matchInOrder: true, ariaLabel: "확보한 아랫줄 두 개", placeholder: "두 줄 선택" })), pairBody);
-  return section;
-}
-
-// This view follows the fixed policy evaluated by the core: one table for
-// the whole inventory, retain the old tuple on ties, inspect only at milestones.
-function practicalAbilityPairGuide(pair, guide, onPhase, initialValues) {
-  const body = element("div", "ability-practical-guide");
-  const action = element("div", "ability-flexible-action");
-  const methodName = guide.method === "advanced" ? "고급 재설정" : "명성치 재설정";
-  const itemName = guide.itemMethod === "black" ? "블서큘" : "심서큘";
-  const allFirst = pair.practical.mode === "all";
-  const goal = (i) => `${pair.names[i]} ${pair.targets[i].minimum}${getAbilityOption(pair.targets[i].type).unit ?? ""}`;
-  const names = (mask) => mask === 7 ? "세 목표 모두" : mask === 0 ? "없음"
-    : pair.names.filter((_, i) => mask & (1 << i)).join(" + ");
-  function button(label, key, fn) {
-    const control = chip(label, false, fn);
-    control.removeAttribute("aria-pressed"); control.dataset.practicalAction = key;
-    return control;
-  }
-  function heading(title) {
-    action.replaceChildren(element("small", "ability-guide-action-label", "지금 할 일"), element("strong", "", title));
-  }
-  function finish() {
-    onPhase(2);
-    heading(`${methodName}으로 마무리`);
-    action.append(element("p", "", "현재 목표 수치에 도달한 옵션을 한 번만 선택하세요."));
-    const continuation = element("div", "ability-practical-finish");
-    action.append(field("완성한 목표", searchableSelect(
-      Array.from({ length: 8 }, (_, mask) => ({ value: String(mask), label: names(mask) })), "", (value) => {
-        const mask = Number(value), keep = pair.keepMasks[mask];
-        continuation.replaceChildren();
-        if (mask === 7) {
-          continuation.append(element("strong", "", "세 목표를 모두 완성했습니다."));
-          return;
-        }
-        continuation.append(element("strong", "", keep ? `${names(keep)} 잠금 유지` : "잠금 없이 진행"));
-        appendStrategyInstructions(continuation, pair.continuations[mask]);
-      }, { key: "practical-completed", matchInOrder: true, ariaLabel: "완성한 목표", placeholder: "완성한 조합 선택" })), continuation);
-    if (pair.count) action.append(button("← 서큘레이터 안내", "back-roll", roll));
-  }
-  function roll() {
-    onPhase(1);
-    heading(`${itemName} 최대 ${pair.count.toLocaleString("ko-KR")}개 사용`);
-    action.append(element("p", "", allFirst
-      ? "세 목표가 완성되거나 보유량을 소진할 때까지 아래 기준을 유지하세요."
-      : "아랫줄 두 목표가 완성되거나 보유량을 소진할 때까지 아래 기준을 유지하세요."));
-    const table = element("table", "ability-practical-priority");
-    const caption = element("caption", "", "유지할 결과 우선순위");
-    const head = element("thead"), headRow = element("tr");
-    headRow.append(element("th", "", "순위"), element("th", "", "목표 수치에 도달한 옵션"));
-    headRow.children[0].scope = "col"; headRow.children[1].scope = "col";
-    head.append(headRow);
-    const rows = element("tbody");
-    const possible = new Set(pair.full.states.map((s) => s.mask & pair.practical.focusMask));
-    pair.practical.maskOrder.filter((mask) => possible.has(mask)).forEach((mask, i) => {
-      const row = element("tr"); row.dataset.mask = String(mask);
-      row.append(element("td", "", String(i + 1)), element("td", "", names(mask)));
-      rows.append(row);
-    });
-    table.append(caption, head, rows);
-    action.append(table,
-      element("p", "", "기존 결과와 새 결과 중 표에서 더 위에 있는 조합을 선택하세요. 같은 조합이면 기존 결과를 유지하세요."));
-    if (!allFirst) action.append(element("small", "", "이 단계에서는 첫 줄의 수치와 관계없이 아랫줄 조합으로만 선택합니다."));
-    action.append(button("목표 달성·보유량 소진 후 →", "finish", finish));
-  }
-  const targets = element("div", "ability-practical-targets");
-  pair.targets.forEach((target, i) => targets.append(element("small", "", `${i === 0 ? "첫 줄" : "아랫줄"} · ${goal(i)} (${ABILITY_GRADES[target.grade].label})`)));
-  body.append(targets, action);
-  if (!pair.count || (!allFirst && pair.targets.slice(1).every((target, i) => initialValues[i + 1] >= target.minimum))) finish();
-  else if (allFirst) {
-    onPhase(1);
-    heading(`첫 줄 ${pair.names[0]} 종류 확보`);
-    action.append(element("p", "", `아랫줄 두 옵션을 잠그고 ${methodName}하세요. 첫 줄 ${pair.names[0]}은 낮은 수치도 가능합니다.`));
-    if (guide.method === "advanced") action.append(element("small", "", "다른 종류가 나오면 기존 결과를 유지하세요."));
-    action.append(button(`${pair.names[0]}이 있으면 다음 →`, "roll", roll));
-  } else roll();
-  return body;
-}
-
-function economicAbilityGuide(guide, heading) {
-  if (guide.practical || guide.reference) return abilityPracticalGuide(guide, heading, abyssResultGuide);
-  const section = element("div", "ability-flexible-guide ability-economic-guide");
-  const methodName = guide.method === "advanced" ? "고급 재설정" : "명성치 재설정";
-  const itemName = guide.itemMethod === "black" ? "블서큘" : "심서큘";
-  const bits = (mask) => [0, 1, 2].filter((i) => mask & (1 << i));
-  const name = (i, value) => `${guide.names[i]} ${value}${guide.units[i]} (${ABILITY_GRADES[guide.targets[i].grade].label})`;
-  const states = [{ ...guide.start, label: "아직 잠근 줄 없음" }, ...guide.one.map((s) => ({
-    ...s, label: `${name(s.targetIndex, s.value)} 잠금`,
-  }))];
-  const stageField = element("div");
-  const rulesBody = element("div", "ability-strategy-branches__body");
-  const pairBody = element("div", "ability-strategy-branches__body");
-  const pairField = element("div");
-  const setupBody = element("div", "ability-guide-setup");
-  const progress = element("ol", "ability-guide-progress");
-  (guide.practical ? ["아랫줄 확보", "서큘레이터", "마무리"] : ["아랫줄 선택", "첫 줄 확인", "지금 할 일"]).forEach((label, i) => {
-    progress.append(element("li", "", `${i + 1}. ${label}`));
-  });
-  const back = chip("← 아랫줄 선택 안내", false, () => paintRules(states.indexOf(current)));
-  back.removeAttribute("aria-pressed");
-  back.dataset.guideBack = "";
-  const currentDetails = element("details", "ability-guide-current");
-  const currentSummary = element("summary", "");
-  currentDetails.append(currentSummary, stageField);
-  let current = states[0];
-  function phase(index) {
-    [...progress.children].forEach((step, i) => {
-      step.dataset.active = String(i === index);
-      if (i === index) step.setAttribute("aria-current", "step");
-      else step.removeAttribute("aria-current");
-    });
-  }
-  rulesBody.setAttribute("aria-live", "polite");
-  function paintRules(index) {
-    current = states[index];
-    showPair(null);
-    currentSummary.textContent = current.mask ? `잠금 상태 변경 · ${name(current.targetIndex, current.value)}` : "이미 잠근 옵션이 있다면 선택";
-    currentDetails.open = false;
-    stageField.replaceChildren(field("현재 잠근 옵션", searchableSelect(
-      states.map((s, i) => ({ value: String(i), label: s.label })), String(index),
-      (value) => paintRules(Number(value)), { key: "economic-locked", matchInOrder: true, ariaLabel: "현재 잠근 옵션" })));
-    const list = element("ul", "ability-strategy-priority");
-    const rejected = [];
-    // Group the initial guidance by value; the shared pair picker below checks
-    // the exact decision when both lower targets are present.
-    for (const i of [0, 1, 2]) {
-      const single = current.decisions.filter((d) => (d.found & ~current.mask) === (1 << i));
-      const accepted = single.filter((d) => d.keep & (1 << i));
-      const skipped = [...new Set(single.filter((d) => !(d.keep & (1 << i))).map((d) => d.values[i]))].sort((a, b) => a - b);
-      if (current.mask && skipped.length) rejected.push(`${guide.names[i]} ${skipped.join("·")}${guide.units[i]} (${ABILITY_GRADES[guide.targets[i].grade].label})`);
-      if (!accepted.length) continue;
-      const values = [...new Set(accepted.map((d) => d.values[i]))].sort((a, b) => a - b);
-      const valueLabel = guide.practical && values.length > 2 && values.every((v, n) => !n || v === values[n - 1] + 1)
-        ? `${values[0]}~${values.at(-1)}` : values.join("·");
-      const label = `${guide.names[i]} ${valueLabel}${guide.units[i]} (${ABILITY_GRADES[guide.targets[i].grade].label})`;
-      const row = element("li", "", `${current.mask ? "남은 아랫줄" : "2·3번째 줄"}에 ${label} → ${current.mask ? "추가 " : ""}잠금`);
-      const pair = current.mask ? guide.pairs.find((p) => p.pairMask === (current.mask | (1 << i))) : null;
-      if (pair) {
-        const target = pair.targets[0];
-        row.append(element("small", "ability-strategy-priority__note", `이 조합의 첫 줄 목표: ${pair.names[0]} ${target.minimum}${getAbilityOption(target.type).unit ?? ""}`));
-      }
-      const actions = element("div", "ability-guide-next");
-      const advance = (value) => {
-          if (!current.mask) {
-            const next = states.findIndex((s) => s.targetIndex === i && s.value === value);
-            if (next >= 0) paintRules(next);
-          } else if (pair) {
-            showPair(guide.pairs.indexOf(pair), { [current.targetIndex]: current.value, [i]: value });
-            pairField.scrollIntoView({ block: "nearest", behavior: "smooth" });
-          }
-      };
-      if (guide.practical) {
-        const button = chip(`${guide.names[i]} 나왔어요 →`, false, () => {
-          if (values.length === 1) { advance(values[0]); return; }
-          actions.replaceChildren(field("나온 수치", searchableSelect(values.map((v) => ({ value: String(v), label: `${v}${guide.units[i]}` })), "",
-            (value) => advance(Number(value)), { key: `practical-lock-value-${i}`, ariaLabel: `${guide.names[i]} 나온 수치`, placeholder: "수치 선택" })));
-        });
-        button.removeAttribute("aria-pressed"); button.dataset.practicalFound = guide.targets[i].type;
-        actions.append(button);
-      } else values.forEach((value) => {
-        const button = chip(`${guide.names[i]} ${value}${guide.units[i]} 잠근 뒤 →`, false, () => advance(value));
-        button.dataset.guideLock = guide.targets[i].type;
-        button.dataset.guideValue = String(value);
-        button.removeAttribute("aria-pressed");
-        actions.append(button);
-      });
-      row.append(actions);
-      list.append(row);
-    }
-    rulesBody.replaceChildren(
-      element("strong", "ability-guide-stage", current.mask ? `${name(current.targetIndex, current.value)} 잠근 뒤` : "잠금 없이 시작"),
-      element("p", "", current.mask
-        ? `해당 줄의 잠금을 유지하고 ${methodName}을 계속하세요. 남은 아랫줄에서 다음 중 먼저 나온 옵션을 잠그세요.`
-        : "두 번째·세 번째 줄에 다음 조건의 옵션이 나오면 해당 줄을 잠그세요."),
-      list,
-      element("p", "", rejected.length ? `${rejected.join(" / ")}는 잠그지 않고 계속 재설정하세요.`
-        : "위 조건에 없는 옵션은 잠그지 않고 계속 재설정하세요."),
-    );
-  }
-  setupBody.append(currentDetails, rulesBody);
-  section.append(progress, setupBody, back);
-  paintRules(0);
-
-  function showPair(index, knownValues = {}) {
-    setupBody.hidden = index !== null;
-    back.hidden = index === null;
-    phase(0);
-    pairField.replaceChildren(field("먼저 나온 아랫줄 목표 두 개", searchableSelect(
-      guide.pairs.map((p, i) => ({ value: String(i), label: p.label, hidden: (p.pairMask & current.mask) !== current.mask })), index === null ? "" : String(index),
-      (value) => showPair(Number(value)), { key: "economic-pair", matchInOrder: true, ariaLabel: "먼저 나온 아랫줄 목표 두 개", placeholder: "두 옵션 선택" })));
-    if (index === null) pairBody.replaceChildren();
-    else paintPair(guide.pairs[index], { ...knownValues, ...(current.mask ? { [current.targetIndex]: current.value } : {}) });
-  }
-  function paintPair(pair, knownValues = {}) {
-    pairBody.replaceChildren();
-    const values = [null, ...pair.targets.slice(1).map((t) => knownValues[guide.targets.findIndex((goal) => goal.type === t.type)] ?? null)];
-    let firstMode = "", firstType = "", remaining = pair.count;
-    let remainingInput;
-    const firstValue = element("div"), actionBody = element("div", "ability-flexible-action");
-    const lockBody = element("div", "ability-flexible-action");
-    const nextBody = element("div", "ability-strategy-branches__body");
-    const firstButtons = chipRow();
-    const firstFields = element("div", "ability-guide-fields");
-    const otherDetails = element("details", "ability-guide-current");
-    const otherSummary = element("summary", "");
-    const otherFields = element("div", "ability-guide-fields");
-    otherDetails.append(otherSummary, otherFields);
-    const targetEntry = pair.firstOptions.find((entry) => entry.type === pair.targets[0].type);
-    const otherEntries = pair.firstOptions.filter((entry) => entry !== targetEntry);
-    lockBody.setAttribute("aria-live", "polite");
-    actionBody.setAttribute("aria-live", "polite");
-    function paintLocks() {
-      lockBody.replaceChildren();
-      lockBody.hidden = false;
-      phase(0);
-      // Hide downstream actions until the selected pair is worth retaining.
-      nextBody.hidden = true;
-      if (values.slice(1).some((value) => value === null)) {
-        lockBody.append(element("p", "", "두 옵션의 현재 수치를 선택하세요."));
-        return;
-      }
-      const foundValues = Object.fromEntries(pair.targets.slice(1).map((target, i) => [
-        guide.targets.findIndex((goal) => goal.type === target.type), values[i + 1],
-      ]));
-      const rule = current.decisions.find((d) => d.found === pair.pairMask &&
-        Object.entries(d.values).every(([i, value]) => foundValues[i] === value));
-      if (!rule) return;
-      if (rule.keep === pair.pairMask) {
-        lockBody.append(element("p", "ability-strategy-lock-note", pair.practical ? "아랫줄 두 옵션 잠금" : "두 옵션 잠금 → 첫 줄을 확인하세요."));
-        nextBody.hidden = false;
-        if (pair.practical) nextBody.replaceChildren(practicalAbilityPairGuide(pair, guide, phase, values));
-        else paintAction();
-        return;
-      }
-      if (!rule.keep) {
-        lockBody.append(element("p", "ability-strategy-lock-note", "두 옵션 모두 잠그지 않고 계속 재설정하세요."));
-        return;
-      }
-      const kept = bits(rule.keep)[0], value = foundValues[kept];
-      const skipped = bits(pair.pairMask & ~rule.keep).map((i) => guide.names[i]).join("·");
-      lockBody.append(element("p", "ability-strategy-lock-note", `${name(kept, value)}${current.mask ? " 잠금을 유지하세요." : "만 잠그세요."} ${skipped}은 잠그지 않고 계속 재설정하세요.`));
-      const button = chip(`${guide.names[kept]} ${value}${guide.units[kept]} 잠근 뒤 →`, false, () => {
-        const next = states.findIndex((s) => s.targetIndex === kept && s.value === value);
-        if (next >= 0) paintRules(next);
-      });
-      button.removeAttribute("aria-pressed");
-      lockBody.append(button);
-    }
-    function explain(choice, container) {
-      container.replaceChildren();
-      container.append(element("small", "ability-guide-action-label", "지금 할 일"));
-      if (choice.mask === 7) {
-        container.append(element("p", "", "입력한 수치가 목표를 충족합니다."));
-      } else if (choice.action === "direct") {
-        container.append(element("strong", "", `${methodName}으로 남은 목표 맞추기`));
-        const continuation = pair.continuations[choice.mask];
-        const kept = pair.names.filter((_, i) => choice.keepMask & (1 << i));
-        container.append(element("p", "", kept.length ? `${kept.join("·")} 잠금 유지` : "잠금 없이 진행"));
-        const more = element("details", "ability-guide-more");
-        more.append(element("summary", "", "잠금·진행 순서 보기"));
-        appendStrategyInstructions(more, continuation);
-        container.append(more);
-      } else if (choice.action === "acquire") {
-        container.append(element("strong", "", `${methodName}으로 첫 줄 ${pair.names[0]} 뽑기`),
-          element("p", "", `아랫줄 잠금 유지 · ${pair.names[0]}은 낮은 수치도 가능`));
-        if (guide.method === "advanced") {
-          const more = element("details", "ability-guide-more");
-          more.append(element("summary", "", "진행 방법 보기"),
-            element("p", "", "다른 종류의 옵션이 나오면 기존 결과를 유지하세요."));
-          container.append(more);
-        }
-        const next = chip(`${pair.names[0]} 나왔어요 →`, false, () => {
-          paintFirstMode("target");
-          if (targetEntry.values.length > 1) firstValue.querySelector("input")?.focus();
-        });
-        next.removeAttribute("aria-pressed");
-        next.dataset.guideAcquired = "";
-        container.append(next);
-      } else {
-        container.append(element("strong", "", `${itemName} 사용`),
-          element("p", "", "사용 후 ‘사용 결과 비교’에서 유지할 결과를 확인하세요."));
-      }
-    }
-    function paintAction() {
-      actionBody.replaceChildren();
-      lockBody.hidden = Boolean(firstMode);
-      phase(1);
-      otherDetails.hidden = true;
-      if (!firstMode) return;
-      if (firstMode === "other") {
-        if (!firstType) {
-          // Only omit the exact first option when every possible option/value
-          // produces the same next action. Never substitute a representative.
-          const choices = otherEntries.flatMap((entry) => entry.values.map(([value]) =>
-            chooseAbilityEconomicAction(pair, entry.type, [value, ...values.slice(1)], remaining)));
-          const first = choices[0];
-          const consistent = first && choices.every((choice) => choice &&
-            choice.action === first.action && choice.mask === first.mask && choice.keepMask === first.keepMask);
-          if (consistent) {
-            phase(2);
-            explain(first, actionBody);
-            if (first.action !== "roll") return;
-            otherDetails.hidden = false;
-            otherSummary.textContent = `${itemName} 결과 비교 도우미 열기`;
-            // This branch cannot show a result helper until the exact first
-            // option is known, so replace the generic comparison instruction.
-            actionBody.querySelector("p").textContent = "결과 비교는 위 도우미에서 현재 첫 줄을 입력한 뒤 이용하세요.";
-            return;
-          }
-          otherDetails.open = true;
-        }
-        otherDetails.hidden = false;
-        otherSummary.textContent = "현재 첫 줄 입력";
-      }
-      const choice = chooseAbilityEconomicAction(pair, firstType, values, remaining);
-      if (!choice) {
-        actionBody.append(element("p", "", firstMode === "other"
-          ? "현재 첫 줄에 따라 추천이 달라집니다. 위에서 옵션과 수치를 선택하세요."
-          : `현재 ${pair.names[0]} 수치를 선택하세요.`));
-        return;
-      }
-      phase(2);
-      explain(choice, actionBody);
-      if (choice.action !== "roll") return;
-      const entry = pair.firstOptions.find((o) => o.type === firstType);
-      const same = firstType === pair.targets[0].type;
-      const model = choice.model;
-      const helper = {
-        ...model, itemMethod: guide.itemMethod,
-        compact: true, initialValues: [...values],
-        states: same ? model.states : model.states.map((s) => ({ ...s, values: [entry.values[s.values[0]][0], ...s.values.slice(1)] })),
-        targets: [{ ...pair.targets[0], type: firstType }, ...pair.targets.slice(1)],
-        labels: [`첫 번째 줄 ${entry.label}`, ...pair.labels.slice(1)],
-        shortLabels: [same ? pair.names[0] : "첫 줄", ...pair.names.slice(1)],
-        keepMasks: pair.keepMasks, maximumUses: remaining,
-        onContinue: (selected, left) => {
-          values.splice(0, values.length, ...selected);
-          remaining = left;
-          firstValue.querySelector(".search-select").value = String(values[0]);
-          lowerFields.querySelectorAll(".search-select").forEach((control, i) => { control.value = String(values[i + 1]); });
-          if (remainingInput) remainingInput.value = remaining;
-          paintAction();
-          actionBody.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        },
-      };
-      actionBody.append(abyssResultGuide(helper));
-    }
-    function paintFirstValue(entry) {
-      values[0] = entry.values.length === 1 ? entry.values[0][0] : null;
-      firstValue.replaceChildren(field(firstMode === "target" ? `현재 ${pair.names[0]} 수치` : "현재 첫 줄 수치", searchableSelect(
-        entry.values.map(([v]) => ({ value: String(v), label: `${v}${getAbilityOption(entry.type).unit ?? ""}` })),
-        values[0] === null ? "" : String(values[0]), (value) => { values[0] = Number(value); paintAction(); },
-        { key: "economic-first-value", ariaLabel: "현재 첫 줄 수치", placeholder: "수치 선택" })));
-    }
-    function paintFirstMode(mode) {
-      firstMode = mode; firstType = mode === "target" ? targetEntry.type : ""; values[0] = null;
-      firstFields.replaceChildren(); firstValue.replaceChildren(); otherFields.replaceChildren(); otherDetails.open = false;
-      firstButtons.replaceChildren(...[["target", `${pair.names[0]} 있음`], ["other", "아직 안 나옴"]].map(([value, label]) => {
-        const button = chip(label, mode === value, () => paintFirstMode(value));
-        button.dataset.guideFirst = value;
-        return button;
-      }));
-      if (mode === "target") {
-        paintFirstValue(targetEntry);
-        firstFields.append(firstValue);
-      } else if (mode === "other") {
-        otherFields.append(element("p", "", "목표를 추가하는 입력이 아닙니다. 실제 첫 줄에 남아 있는 옵션을 선택하세요."),
-          field("현재 남아 있는 첫 줄 옵션", searchableSelect(otherEntries.map((entry) => ({ value: entry.type, label: entry.label })), "", (value) => {
-            firstType = value;
-            paintFirstValue(otherEntries.find((entry) => entry.type === value));
-            paintAction();
-          }, { key: "economic-first-type", matchInOrder: true, ariaLabel: "현재 남아 있는 첫 줄 옵션", placeholder: "옵션 선택" })), firstValue);
-        firstFields.append(otherDetails);
-      }
-      paintAction();
-    }
-    if (!pair.practical) nextBody.append(element("strong", "", `첫 줄 목표: ${pair.names[0]} ${pair.targets[0].minimum}${getAbilityOption(pair.targets[0].type).unit ?? ""} (${ABILITY_GRADES[pair.targets[0].grade].label})`),
-      firstButtons, firstFields);
-    if (!pair.practical) paintFirstMode("");
-    const lowerFields = element("div", "ability-guide-lower-values");
-    pair.targets.slice(1).forEach((target, i) => {
-      const available = [...new Set(pair.lowerStates.map((s) => s.values[i]))].sort((a, b) => b - a);
-      lowerFields.append(field(`${pair.names[i + 1]} ${pair.practical ? "확보한 수치" : "현재 수치"}`, searchableSelect(available.map((v) => ({ value: String(v),
-        label: `${v}${getAbilityOption(target.type).unit ?? ""}` })), values[i + 1] === null ? "" : String(values[i + 1]), (value) => { values[i + 1] = Number(value); paintLocks(); },
-      { key: `economic-lower-${i}`, ariaLabel: `${getAbilityOption(target.type).label} 현재 수치`, placeholder: "수치 선택",
-        disabled: Boolean(current.mask & (1 << guide.targets.findIndex((goal) => goal.type === target.type))) })));
-    });
-    if (pair.count && !pair.practical) {
-      const input = numberInput(remaining, (v) => {
-        remaining = Math.max(0, Math.min(pair.count, Math.floor(Number(v) || 0)));
-        input.value = remaining; paintAction();
-      }, { min: 0, max: pair.count, inputMode: "numeric" });
-      remainingInput = input;
-      input.dataset.key = "economic-remaining";
-      nextBody.append(field(`남은 ${itemName}`, input));
-    }
-    if (!pair.practical) nextBody.append(actionBody);
-    pairBody.append(lowerFields, lockBody, nextBody);
-    paintLocks();
-  }
-  section.append(pairField, pairBody);
-  return section;
 }
 
 function optimalReachChanceControl(reach, expectedCost) {
@@ -1483,28 +976,51 @@ function optimalReachChanceControl(reach, expectedCost) {
 }
 
 function optimalResultCard() {
-  const unlimitedAbyss = state.useAdvanced && state.useCirculator;
+  const useCirculator = state.useCirculator;
+  const finishing = singleExhausted ? { targets: state.targets, kept: 0 } : guideSession?.finishing;
+  const satisfied = state.targets.some(t => t.acceptedValue != null || t.keepCurrent);
+  const unlimitedAbyss = state.useAdvanced && useCirculator && !finishing;
   const request = requestOptimalStrategy({
     useAdvanced: state.useAdvanced,
-    comparePlacements: state.useAdvanced,
-    flexiblePlacement: state.useAdvanced,
+    comparePlacements: state.useAdvanced && !finishing && !satisfied,
+    flexiblePlacement: state.useAdvanced && !finishing && !satisfied,
     unlimitedCirculators: unlimitedAbyss,
     includePractical: !unlimitedAbyss,
-    targets: state.targets,
+    targets: finishing ? finishing.targets.map((target, i) => ({ ...target, locked: Boolean(finishing.kept & (1 << i)) })) : remainingAbilityTargets(state),
     swapLower: state.swapLower,
     halfHonor: state.halfHonor,
     honorPricePer5000: state.honorPriceMan * 10000,
     abyssPrice: state.abyssPriceEok * 100000000,
     allowMiracle: false,
     allowBlack: false,
-    allowChaos: state.useCirculator && !state.useAdvanced,
+    allowChaos: useCirculator && !state.useAdvanced && !finishing,
     allowAbyss: unlimitedAbyss,
-    chaosCount: state.useCirculator && !state.useAdvanced ? state.normalCirculatorCount : 0,
+    chaosCount: useCirculator && !state.useAdvanced && !finishing ? state.normalCirculatorCount : 0,
   });
   const section = createResultCard("기댓값");
   section.classList.add("ability-result-card", "ability-strategy-result");
+  const board = (result, stage) => abilityLockBoard({
+    title: "추천 진행 순서", state, result, stage, onToggle: toggleTargetLock, acquiredLine,
+    onAccept: acceptValues, onUndoAccept: beforeSkip ? undoAcceptance : null,
+    singleExhausted,
+    onAcquire(line, exhausted = false) {
+      singleExhausted = exhausted;
+      acquiredLine = line;
+      render();
+    },
+    job: JOB_USAGE_BY_ID.get(state.job)?.name,
+  });
   if (request.status === "loading") {
-    section.append(element("div", "result-empty", "최적 전략을 계산하는 중…"));
+    const loading = element("div", "result-empty", "최적 전략을 계산하는 중…");
+    section.append(loading);
+    const previous = root.querySelector(".ability-lock-board");
+    if (previous && state.targets.some((target) => target.type)) {
+      // Keep the lock controls available and in place while the worker recomputes.
+      const first = previous.parentElement.firstElementChild;
+      loading.style.minHeight = Math.max(0, previous.offsetTop - first.offsetTop - 14) + "px";
+      if (guideSession) appendGuide(null);
+      else section.append(board(null));
+    }
     return section;
   }
   if (request.status === "error") {
@@ -1529,6 +1045,18 @@ function optimalResultCard() {
     return section;
   }
 
+  // The selected route already accounts for inventory and any completed lines.
+  const usage = useCirculator ? [metric(
+    state.useAdvanced ? "평균 심서큘 사용량" : "평균 서큘레이터 사용량",
+    formatCirculatorCount(result.expectedCirculators[state.useAdvanced ? "abyss" : "chaos"] ?? 0),
+  )] : [];
+  if (result.complete) {
+    section.append(resultHero(satisfied ? "진행 완료" : "목표 달성", formatMeso(0)),
+      metricGrid(metric("평균 명성치", "0 명성치"), metric("재설정 횟수", "0회"), ...usage));
+    if (guideSession) appendGuide(result);
+    else section.append(board(result));
+    return section;
+  }
   const reachControl = optimalReachChanceControl(detailedResult.goalReach, result.expectedTotalMeso);
   section.append(reachControl ?? resultHero(
     result.placementRecommendation ? "추천 배치 평균 비용" : "추천 전략 평균 비용",
@@ -1545,24 +1073,10 @@ function optimalResultCard() {
     metric("평균 고급 재설정", formatAttempts(result.expectedAdvancedResets)),
     metric("재설정 메소", formatMeso(result.expectedMeso)),
   );
-  if (state.useCirculator) {
-    const chaosStage = !state.useAdvanced
-      ? result.steps.find(({ economicGuide }) => economicGuide?.practical && economicGuide.chaosCount > 0)?.economicGuide.pairs[0]
-      : null;
-    const refinement = result.steps.find((step) => step.circulatorRefinement)?.circulatorRefinement;
-    const averageUsageLabel = "보유량 고려 서큘 평균 사용량";
-    if (chaosStage) {
-      metrics.push(abilityChaosStageAverageMetric(chaosStage, { showGoals: false, label: averageUsageLabel }));
-    } else if (refinement) {
-      metrics.push(circulatorStageAverageMetric(refinement.unlimitedAverage, { label: averageUsageLabel }));
-    } else {
-      metrics.push(metric(
-        state.useAdvanced ? "평균 심서큘 사용" : "평균 서큘레이터 사용",
-        formatCirculatorCount((unlimitedAbyss ? result.expectedCirculators.abyss : detailedResult.unlimitedCirculatorUses) ?? 0),
-      ));
-    }
+  section.append(metricGrid(...metrics, ...usage));
+  if (useCirculator && hasLocks()) {
+    section.append(note("잠근 줄의 수치를 유지하기 위해 서큘레이터를 사용하지 않습니다."));
   }
-  section.append(metricGrid(...metrics));
   if (result.objective !== "meso" && result.honorSaved > 0.5) {
     section.append(resultLine(
       state.useAdvanced
@@ -1573,50 +1087,42 @@ function optimalResultCard() {
     ));
   }
 
-  const methodLabels = {
-    honor: "명성치",
-    advanced: "고급 재설정",
-    black: "서큘레이터",
-    chaos: "서큘레이터",
-    abyss: "심서큘",
-  };
-  const strategy = element("ol", "ability-strategy-steps");
-  if (result.placementRecommendation) strategy.append(placementRecommendationStep(result));
-  result.steps.forEach((step, index) => {
-    const item = element("li", "ability-strategy-step");
-    const head = element("div", "ability-strategy-step__head");
-    head.append(
-      element("strong", "", step.economicGuide?.practical || step.economicGuide?.reference ? "단계별 진행 안내" : step.economicGuide ? "현재 상태에 맞춘 진행 안내"
-        : `${index + 1 + (result.placementRecommendation ? 1 : 0)}. ${step.title ?? "명성치로 먼저 확보"}`),
-      element("span", "", methodLabels[step.method]),
-    );
-    let amount = ["honor", "advanced"].includes(step.method)
-      ? formatAttempts(step.expectedResets) : formatCirculatorCount(step.expectedResets);
-    if (Number.isFinite(step.maximumUses)) {
-      amount += ` · 최대 ${step.maximumUses.toLocaleString("ko-KR")}개`;
-    }
-    if (!step.economicGuide?.practical && !step.economicGuide?.reference) item.append(head);
-    if (step.description) item.append(element("p", "", step.description));
-    if (Number.isFinite(step.expectedResets)) item.append(element("small", "", `평균 ${amount}`));
-    if (Number.isFinite(step.successProbability)) {
-      item.append(element(
-        "small",
-        "ability-strategy-step__chance",
-        `${step.successLabel ?? "보유량 안에서 성공할 확률"} ${formatProbability(step.successProbability, 2)}`,
-      ));
-    }
-    appendStrategyInstructions(item, step);
-    if (step.abyssGuide) item.append(abyssResultGuide(step.abyssGuide));
-    if (step.branches) item.append(strategyBranchGuide(step.branches, index));
-    if (step.flexibleGuide) item.append(flexibleAbilityGuide(step.flexibleGuide));
-    if (step.economicGuide) item.append(economicAbilityGuide(step.economicGuide, head));
-    strategy.append(item);
-  });
-  section.append(
-    element("h3", "ability-strategy-title", "추천 진행 순서"),
-    strategy,
-  );
-  if (state.useAdvanced && state.useCirculator) {
+  // Keep the original guide across recalculations of confirmed goal locks.
+  // Rebuilding the strategy from those locks alone loses the preceding stages.
+  function appendGuide(estimate) {
+    const { guide, progress } = guideSession;
+    let current;
+    abilityPracticalGuide(guide, abyssResultGuide, progress, stage => {
+      const phaseChanged = finishing?.targets !== stage.finishing?.targets || finishing?.kept !== stage.finishing?.kept;
+      if (current && (phaseChanged || state.targets.some((t, i) => t.locked !== Boolean(stage.savedLocks & (1 << i))))) {
+        guideSession.finishing = stage.finishing;
+        state.targets.forEach((t, i) => { t.locked = Boolean(stage.savedLocks & (1 << i)); });
+        safeSave(state);
+        render();
+        return;
+      }
+      const replacement = board(estimate, stage);
+      if (current) {
+        const focus = current.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+        current.replaceWith(replacement);
+        if (focus) {
+          const same = replacement.querySelector(`[data-key="${focus}"]:not(:disabled)`);
+          const target = same && !same.closest("[hidden]") ? same :
+            replacement.querySelector('[data-key="ability-board-next"], [data-priority="true"]:not(:disabled)');
+          if (target?.focusAfterRender) target.focusAfterRender({ preventScroll: true });
+          else target?.focus({ preventScroll: true });
+        }
+      }
+      current = replacement;
+    });
+    section.append(current);
+  }
+
+  const guide = result.steps[0]?.economicGuide;
+  if (!singleExhausted && !guideSession && (guide?.practical || guide?.reference)) guideSession = { guide, progress: {} };
+  if (guideSession) appendGuide(result);
+  else section.append(board(result));
+  if (unlimitedAbyss && !hasLocks()) {
     section.append(note("명성치 환산 비용·재설정 메소·평균 사용한 심서큘의 가치를 합산합니다."));
   }
   return section;
@@ -1754,6 +1260,8 @@ async function refreshHonorPrice() {
   defaults.honorPriceMan = price;
   if (!state.honorPriceOverride && state.honorPriceMan !== price) {
     state.honorPriceMan = price;
+    guideSession = null;
+    beforeSkip = null;
     safeSave(state);
     render();
   }

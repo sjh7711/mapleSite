@@ -21,9 +21,18 @@ test("독립 토글과 선택·실행 버튼을 서로 다른 모양과 의미�
   const potentialForm = await read("../src/shared/potential-form-ui.js");
   assert.match(potential, /openPotentialPresetDialog\(/u);
   assert.match(potentialForm, /toggle\.setAttribute\("aria-pressed", String\(draft\[field\]\)\)/u);
-  for (const source of [potentialForm, ability, scroll, addOption]) {
+  for (const source of [potentialForm, ability, scroll]) {
     assert.match(source, /toggleChip\(/u);
   }
+  assert.match(addOption, /switchButton\("보스 장비", state\.boss/u);
+  assert.match(ui, /button\.setAttribute\("role", "switch"\)/u);
+  assert.match(ui, /button\.setAttribute\("aria-checked", String\(checked\)\)/u);
+  assert.match(ui, /track\.setAttribute\("aria-hidden", "true"\)/u);
+  assert.match(css, /\.setting-switch\[aria-checked="true"\] \.switch-track::after/u);
+  assert.match(css, /\.setting-switch:disabled/u);
+  const hexa = await read("../src/pages/hexa-stat.js");
+  assert.match(hexa, /switchButton\("썬데이 메이플", state\.event/u);
+  assert.match(hexa, /setSwitchState\(eventSwitch, state\.event\);\s*save\(\);\s*render\(\);/u);
   assert.match(calculatorUi, /export function resetAction\(/u);
   assert.match(potential, /resetAction\("목표 초기화"/u);
   assert.match(css, /\.button\.button--reset[\s\S]*color:\s*var\(--muted\)/u);

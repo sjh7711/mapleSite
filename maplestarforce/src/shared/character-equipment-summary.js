@@ -268,7 +268,7 @@ function displayedPotentialStat(stat, summary, profile) {
     : stat;
 }
 
-function detailedStatEquivalent(stat, summary, profile) {
+function detailedStatEquivalent(stat, summary, profile, showMainStatLabel) {
   if (stat === null) return null;
   const statType = potentialStatType(summary, profile);
   if (statType === "hp") {
@@ -281,7 +281,7 @@ function detailedStatEquivalent(stat, summary, profile) {
       profile,
     ).toFixed(2)}% 급`;
   }
-  return `${stat.toFixed(2)}% 급`;
+  return `${showMainStatLabel ? "주스탯 " : ""}${stat.toFixed(2)}% 급`;
 }
 
 function equipmentPotentialBossGrade(item, kind, profile) {
@@ -316,7 +316,7 @@ function potentialDetails(item, kind, profile = null) {
     : profile?.attackType === "attack"
       ? "공"
       : "공/마";
-  const statDetail = detailedStatEquivalent(stat, summary, profile);
+  const statDetail = detailedStatEquivalent(stat, summary, profile, compactOffensive);
   const offensiveDetails = [
     attack !== null ? `${attackLabel}${percent(attack)}%` : null,
     boss !== null ? `보공${percent(boss)}%` : null,

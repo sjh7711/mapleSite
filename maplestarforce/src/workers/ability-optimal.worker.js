@@ -5,13 +5,7 @@ self.onmessage = ({ data }) => {
   const { requestId, key, options } = data ?? {};
   try {
     const result = calculateAbilityOptimalStrategy({ ...options, includeReachModel: true });
-    if (!result.error && options.allowChaos) {
-      const reference = calculateAbilityOptimalStrategy({
-        ...options, unlimitedCirculators: true, includePractical: false,
-      });
-      result.unlimitedCirculatorUses = reference.expectedCirculators.chaos ?? 0;
-    }
-    if (!result.error) {
+    if (!result.error && !result.complete) {
       const strategy = recommendedAbilityStrategy(result, options.useAdvanced);
       try {
         result.goalReach = calculateAbilityStrategyReach(strategy, options);
