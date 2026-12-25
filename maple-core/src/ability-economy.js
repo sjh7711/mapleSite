@@ -251,6 +251,26 @@ function buildPair(targets, pairMask, count, api) {
     continuations: terminal.map((v, mask) => api.guide(ordered, plan, keepMasks[mask])) };
   return addPracticalChaosStock(pair, api);
 }
+// The guide only records a useful first line. When it is still missing,
+// average over the other legal first lines instead of asking for a filler.
+export function abilityPairContinuation(pair, values) {
+  if (values[0] != null || pair.lowerOnly) {
+    const first = values[0] == null ? null : pair.targets[0].type;
+    return chooseAbilityEconomicAction(pair, first, values)?.vector;
+  }
+  let total = zero(), mass = 0;
+  for (const entry of pair.firstOptions ?? []) {
+    if (entry.type === pair.targets[0].type) continue;
+    for (const [value, probability] of entry.values) {
+      const weight = entry.weight * probability;
+      const choice = chooseAbilityEconomicAction(pair, entry.type, [value, values[1], values[2]]);
+      total = add(total, choice.vector, weight);
+      mass += weight;
+    }
+  }
+  return mass ? total.map(value => value / mass) : null;
+}
+
 export function chooseAbilityEconomicAction(pair, firstType, values, remainingCount = pair.count) {
   if (!Array.isArray(values) || values.length !== 3) return null;
   const same = firstType === pair.targets[0].type;
@@ -407,6 +427,9 @@ export function calculateAbilityEconomicCandidate(options, api) {
     ...(api.referenceGuide ? { reference: true } : {}),
     names: targets.map(api.shortName), units: targets.map((t) => api.unit(t.type)),
     values: targets.map((t) => api.values(t.type, t.grade).map(([v]) => v)),
+    // Keep costs separate from the decisions, which can be reused at a different inventory cap.
+    startVector: start.vector,
+    oneVectors: Object.fromEntries([...one].map(([key, entry]) => [key, entry.vector])),
     start: { mask: 0, decisions: start.decisions },
     one: [...one.values()].map(({ vector, ...entry }) => entry),
     pairs: [...pairs.values()].map((pair) => ({ ...pair, label: pair.targets.slice(1).map(api.shortName).join(" + ") })) } };

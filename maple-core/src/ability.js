@@ -1,6 +1,6 @@
 import { calculateAbilityEconomicCandidate, calculateAbilityPracticalCandidate, calculateAbilityStationaryPolicy, calculateAbilityUnlimitedCandidate, abilityPhaseMetrics, compareAbilityVectors } from "./ability-economy.js";
 import { abilityResultApplies } from "./ability-result-preference.js";
-export { chooseAbilityEconomicAction } from "./ability-economy.js";
+export { abilityPairContinuation, chooseAbilityEconomicAction } from "./ability-economy.js";
 export { getAbilityChaosStageUnlimitedAverage } from "./ability-mixed-circulators.js";
 import { calculateFlexibleAbilityCandidate } from "./ability-flexible.js";
 export { chooseFlexibleAbilityStart } from "./ability-flexible.js";
@@ -1317,7 +1317,8 @@ function calculateOrderedAbilityPlan({
       expectedChaos = (
         partialAfterAcquire * black.failureProbability * chaos.expectedUses
       );
-      circulatorRefinement = { unlimitedAverage: 1 / first.valueProbability };
+      circulatorRefinement = { unlimitedAverage: 1 / first.valueProbability,
+        acquisitionHonor: first.acquisition.resourcePerReset / probabilityAcquire };
       firstFallbackChance = partialAfterAcquire * refinementFailure;
     }
   }
@@ -1616,7 +1617,8 @@ function calculateAbilityOptimalStrategyLegacy({
       method: "honor",
       title: best.useRefinement ? "목표 종류·등급 확보" : "일반 재설정 진행 순서",
       ...guide,
-      ...(best.useRefinement ? { description: "수치는 낮아도 됩니다. 목표 종류·등급부터 확보하세요." } : {}),
+      ...(best.useRefinement ? { description: "수치는 낮아도 됩니다. 목표 종류·등급부터 확보하세요.",
+        acquisitionSavings: acquisitionSavings(plan) } : {}),
       fallbackPriority: fallback?.priority ?? [],
       fallbackLockNotes: fallback?.lockNotes ?? [],
       fallbackLockGuideMode: fallback?.lockGuideMode,
@@ -1833,6 +1835,14 @@ function strategyCirculatorTotal(result) {
   );
 }
 
+// Exclude only the resets already represented by a confirmed type/grade.
+function acquisitionSavings(plan) {
+  return [1, 2, 4].map(mask => !(plan.goalMask & mask) ? null : ({
+    honor: plan.expectedHonorByMask[0] - plan.expectedHonorByMask[mask],
+    meso: plan.expectedMesoByMask[0] - plan.expectedMesoByMask[mask],
+  }));
+}
+
 /** Summarize the actual reachable policy; compress it only when every decision agrees. */
 function describeAbilityLockGuide({ targets, plan, initialMask, swapLower, includeGrades = false,
   acquiring = false, completionText = "" }) {
@@ -1965,7 +1975,7 @@ function abilityStrategyScore(options, result) {
     : result.expectedHonor * options.honorPricePer5000 / 5000 + (result.expectedMeso ?? 0)
       + (result.expectedCirculators?.abyss ?? 0) * (options.abyssPrice ?? 0);
 }
-function abilityVectorScore(options, vector) {
+export function abilityVectorScore(options, vector) {
   return options.honorPricePer5000 === undefined ? vector[0]
     : vector[0] * options.honorPricePer5000 / 5000 + vector[1] + vector[7] * (options.abyssPrice ?? 0);
 }
@@ -2300,6 +2310,7 @@ function withAbyssCompletionStrategy(options, current) {
       ...(unlimited ? [] : [{ label: `${strategyTargetName(target)} 목표 수치 미달`, steps: current.steps }])];
       addCandidate("abyss-single-line", vector, [
         { method: acquisitionMethod, title: "한 줄의 종류·등급 먼저 확보", firstTargetLine: line,
+          acquisitionSavings: acquisitionSavings(acquisition),
           priority: [describeStrategyTarget(acquired[line], line, { swapLower, includeGrade: true }) + " 확보"],
           expectedResets: acquisition.expectedResets, expectedMeso: acquisition.expectedMeso },
         { method: "abyss", title: `${strategyTargetName(target)} 목표 수치 맞추기`,
@@ -2367,13 +2378,14 @@ function withAbyssCompletionStrategy(options, current) {
         });
         addCandidate("abyss-completion", vector, [
           { method, title: "세 줄의 종류·등급 먼저 확보",
+            acquisitionSavings: acquisitionSavings(acquisition),
             ...describeAbilityLockGuide({ targets: acquired, plan: acquisition, initialMask: 0, swapLower,
               includeGrades: true, acquiring: true,
               completionText: "세 줄의 종류·등급이 모두 확보되면 심서큘로 목표 수치를 맞춥니다." }),
             description: "수치는 낮아도 됩니다. 세 줄의 목표 종류·등급부터 확보하세요.",
             expectedResets: acquisition.expectedResets, expectedMeso: acquisition.expectedMeso },
           { method: "abyss", title: "심서큘로 목표 수치 맞추기",
-            description: "일부만 완성된 결과도 다음 진행에 유리하면 적용하세요. 아래 도우미로 기존 결과와 새 결과를 비교할 수 있습니다.",
+            description: "심서큘로 목표 수치를 맞추세요.",
             expectedResets: vector[7],
             ...(unlimited ? {} : { maximumUses: count, successProbability: 1 - policy.average[8],
               successLabel: "세 줄을 보유량 안에서 완성할 확률" }),
