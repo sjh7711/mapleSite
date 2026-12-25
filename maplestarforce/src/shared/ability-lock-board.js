@@ -1,4 +1,4 @@
-import { ABILITY_GRADES, getAbilityOption, getAbilityTargetValues, honorTargetGrade, strategyTargetName } from "maple-core/ability";
+import { ABILITY_GRADES, abilityVectorScore, getAbilityOption, getAbilityTargetValues, honorTargetGrade, strategyTargetName } from "maple-core/ability";
 import { element, formatMeso } from "./calculator-ui.js";
 
 function goalText(target) {
@@ -293,7 +293,7 @@ function orderDetails(lines, stage) {
   details.append(summary);
   if (stage?.acquisitionCosts) {
     const costs = element("div", "ability-order-costs");
-    costs.setAttribute("aria-label", "시작 기준 평균 비용 비교");
+    costs.setAttribute("aria-label", "두 줄 및 세 줄 확보 전략의 총비용 비교");
     for (const [n, amount] of [[2, stage.acquisitionCosts.two], [3, stage.acquisitionCosts.three]]) {
       const route = element("span", "", `${n}줄 확보`);
       route.dataset.recommended = String(n === stage.acquisitionLines);
@@ -304,6 +304,27 @@ function orderDetails(lines, stage) {
   }
   details.append(list);
   return details;
+}
+
+export function remainingAbilityCost(state, result, stage, acquiredLine) {
+  if (stage?.kind === "done" || result?.complete) return 0;
+  const honorPricePer5000 = result?.honorPricePer5000 ?? state.honorPriceMan * 10000;
+  if (stage?.remainingVector) {
+    return abilityVectorScore({
+      honorPricePer5000,
+      abyssPrice: result?.abyssPrice ?? state.abyssPriceEok * 100000000,
+    }, stage.remainingVector);
+  }
+  if (!result) return null;
+  if (Number.isInteger(acquiredLine)) {
+    const step = result.steps[0];
+    const saved = step.acquisitionSavings?.[acquiredLine];
+    const honor = saved?.honor ?? step.circulatorRefinement?.acquisitionHonor;
+    if (Number.isFinite(honor)) {
+      return Math.max(0, result.expectedTotalMeso - honor * honorPricePer5000 / 5000 - (saved?.meso ?? 0));
+    }
+  }
+  return result.expectedTotalMeso;
 }
 
 export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, onAcquire, stage, onAccept, onUndoAccept, singleExhausted }) {
@@ -318,8 +339,10 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
     : `${rows.filter(row => row.locked).length} / ${rows.length}줄 잠금`;
   head.append(element("h3", "ability-strategy-title", title), element("span", "", context));
   const cost = element("div", "ability-lock-board__cost");
-  cost.append(element("span", "", result?.placementRecommendation ? "추천 배치 평균 비용" : acquired || (stage?.index && !stage.savedLocks && !stage.finishing) ? "시작 기준 평균 비용" : "남은 평균 비용"),
-    element("strong", "", result ? formatMeso(result.expectedTotalMeso) : "계산 중…"));
+  const remaining = remainingAbilityCost(state, result, stage, acquired?.line);
+  cost.setAttribute("aria-live", "polite");
+  cost.append(element("span", "", "목표 완성까지 남은 평균 비용"),
+    element("strong", "", Number.isFinite(remaining) ? formatMeso(remaining) : "계산 중…"));
   board.append(head, cost);
   if (onUndoAccept || exhausted) {
     const nav = element("div", "ability-lock-board__stage");
@@ -385,7 +408,6 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   next.setAttribute("role", "status");
   next.append(element("strong", "", result?.complete ? "완료" : "다음"), element("span", "", acquired?.afterAcquire ?? hint));
   board.append(next);
-  if (stage?.comparison) board.append(stage.comparison);
   if (stage?.next || stage?.exhaust) {
     const actions = element("div", "ability-lock-board__actions");
     if (stage.exhaust) actions.append(stageAction("서큘레이터 모두 사용", stage.exhaust, "exhausted"));

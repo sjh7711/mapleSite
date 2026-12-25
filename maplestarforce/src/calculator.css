@@ -5284,67 +5284,6 @@ html[data-equipment-tooltip-layout] {
   opacity: 0.5;
 }
 
-.page--ability .ability-abyss-guide {
-  --ability-comparison-columns: minmax(100px, .85fr) repeat(2, minmax(0, 1fr));
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-soft, rgba(255, 255, 255, 0.1));
-}
-.page--ability .ability-abyss-guide__title {
-  margin: 0 0 12px;
-  font-size: 1rem;
-}
-.page--ability .ability-abyss-guide__actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 8px;
-}
-.page--ability .ability-abyss-guide__actions:empty { display: none; }
-.page--ability .ability-abyss-guide__actions > button {
-  min-width: 0;
-  padding-inline: 5px;
-  white-space: normal;
-  word-break: keep-all;
-  font-size: .95rem;
-}
-.page--ability .ability-abyss-guide__line { margin-top: 12px; }
-.page--ability .ability-abyss-guide .field { min-width: 0; }
-.page--ability .ability-abyss-guide > .field { max-width: 240px; }
-.page--ability .ability-abyss-guide--compact .ability-abyss-guide__columns,
-.page--ability .ability-abyss-guide--compact .ability-abyss-guide__line {
-  display: grid;
-  grid-template-columns: var(--ability-comparison-columns);
-  align-items: center;
-  gap: 6px;
-}
-.page--ability .ability-abyss-guide--compact .ability-abyss-guide__columns {
-  margin-top: 12px;
-  color: var(--muted);
-  font-size: .88rem;
-}
-.page--ability .ability-abyss-guide--compact .ability-abyss-guide__line {
-  margin-top: 6px;
-  font-size: .9rem;
-}
-.page--ability .ability-abyss-guide--compact .search-select__input {
-  min-width: 0;
-  padding-left: 7px;
-  padding-right: 20px;
-  font-size: .95rem;
-}
-.page--ability .ability-abyss-guide--compact .search-select__toggle { width: 20px; }
-
-.page--ability .ability-abyss-guide__reason { font-size: .9rem; line-height: 1.6; }
-.page--ability .ability-abyss-guide__reason:empty { display: none; }
-.page--ability .ability-abyss-guide__costs { display: grid; grid-template-columns: var(--ability-comparison-columns); gap: 6px; align-items: center; margin: 14px 0 10px; padding-top: 12px; border-top: 1px solid var(--line); }
-.page--ability .ability-abyss-guide__costs dt { font-size: .875rem; line-height: 1.55; font-weight: 600; }
-.page--ability .ability-abyss-guide__costs dt span { display: block; white-space: nowrap; }
-.page--ability .ability-abyss-guide__costs dd { margin: 0; min-width: 0; text-align: center; font-size: .95rem; font-weight: 700; line-height: 1.6; overflow-wrap: anywhere; }
-.page--ability .ability-abyss-guide .ability-strategy-lock-note,
-.page--ability .ability-abyss-guide__reason p { font-size: .9rem; line-height: 1.6; }
-.page--ability .ability-abyss-guide__reason small { display: block; color: var(--muted); font-size: .84rem; line-height: 1.6; }
-
 /* A closed input keeps its accessible value. The visual label can wrap. */
 .page--ability .ability-target-type[data-selected-label]:not([data-selected-label=""], [data-open="true"]) {
   display: grid;

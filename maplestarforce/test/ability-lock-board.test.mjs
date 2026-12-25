@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { calculateAbilityOptimalStrategy, recommendedAbilityStrategy } from "maple-core/ability";
 import { abilityPracticalGuide } from "../src/shared/ability-practical-guide.js";
-import { abilityLockBoard, abilityLockPlan, lowerAbilityValues, remainingAbilityTargets } from "../src/shared/ability-lock-board.js";
+import { abilityLockBoard, abilityLockPlan, lowerAbilityValues, remainingAbilityCost, remainingAbilityTargets } from "../src/shared/ability-lock-board.js";
 
 function setup(mask = 0, swapLower = true) {
   const targets = [
@@ -196,8 +196,8 @@ function startGuide(t, count, progress = {}, state = setup()) {
   // Exercise the staged guide even when adaptive locks win the cost comparison.
   const result = strategies(state, count).practicalStrategy;
   const guide = result.steps[0].economicGuide;
-  const view = { progress };
-  abilityPracticalGuide(guide, null, progress, stage => {
+  const view = { progress, result };
+  abilityPracticalGuide(guide, progress, stage => {
     view.stage = stage;
     view.board = abilityLockBoard({ state, result, stage, onAccept: (kept, first) => { view.kept = kept; view.first = first; } });
   });
@@ -440,6 +440,8 @@ test("서큘레이터 사용 횟수 입력 없이 수치만 바꾸고 소진 또
   v.button("value-1-7").click();
   v.button("next").click();
   v.check("chaos", 2);
+  const cost = () => Math.round(remainingAbilityCost(state, v.result, v.stage) / 1e6);
+  assert.equal(cost(), 4036);
   v.button("value-2-21").click();
   assert.ok(!v.button("use-chaos"));
   assert.ok(!v.button("remaining"));
@@ -448,9 +450,12 @@ test("서큘레이터 사용 횟수 입력 없이 수치만 바꾸고 소진 또
   v.button("exhausted").click();
   v.check("honor", 3);
   assert.equal(v.stage.savedLocks, 4);
+  assert.equal(cost(), 4367);
   v.button("previous").click();
+  assert.equal(cost(), 4036);
   v.check("chaos", 2);
   v.button("value-1-8").click();
+  assert.equal(cost(), 1326);
   assert.ok(!v.button("exhausted"));
   v.button("next").click();
   v.check("honor", 3);
@@ -474,7 +479,7 @@ test("고급 재설정은 아랫줄 두 개를 잠그고 첫 줄의 남은 유�
   guide.pairs[0].targets = [targets[2], targets[0], targets[1]];
   guide.pairs[0].names = ["공격력", "보공", "상추뎀"];
   let stage;
-  abilityPracticalGuide(guide, null, {}, current => { stage = current; });
+  abilityPracticalGuide(guide, {}, current => { stage = current; });
   assert.match(stage.order[0], /2·3번째 줄.*레전 보공 · 상추뎀 · 공격력 중 하나/);
   assert.match(stage.order[1], /잠그고.*유효옵/);
   assert.equal(stage.order.length, 4);
@@ -498,15 +503,15 @@ test("고급 재설정은 아랫줄 두 개를 잠그고 첫 줄의 남은 유�
   assert.ok(!stage.next && !stage.exhaust);
 });
 
-test("두 줄 추천은 첫 줄을 비운 채 아랫줄만 비교하고 두 목표를 달성하면 첫 줄로 넘어간다", () => {
+test("두 줄 추천은 결과 비교 없이 바뀐 수치만 선택하고 두 목표를 달성하면 첫 줄로 넘어간다", () => {
   const targets = ["cooldown-skip", "boss-damage", "critical"].map((type, i) =>
     ({ type, grade: "legendary", minimum: [20, 20, 30][i] }));
-  const lowerStates = [{ values: [17, 26], mask: 0 }, { values: [20, 30], mask: 6 }];
+  const lowerStates = [{ values: [17, 26], mask: 0 }, { values: [20, 26], mask: 2 }, { values: [20, 30], mask: 6 }];
   const pair = {
     pairMask: 5, targets: [targets[1], targets[0], targets[2]], names: ["보공", "재사용", "크확"],
     lowerStates, keepMasks: [0, 1, 2, 3, 4, 5, 6, 7], continuations: { 6: { targetGroups: [[0]] } },
     lowerOnly: { states: lowerStates.map(s => ({ ...s, values: [0, ...s.values] })),
-      actionBands: [{ actions: ["roll", "direct"] }], stateValues: [[], []] },
+      actionBands: [{ actions: ["roll", "roll", "direct"] }], stateValues: [[8], [5], [2]] },
   };
   const guide = {
     method: "advanced", reference: true, unlimited: true, itemMethod: "abyss", acquisitionLines: 2,
@@ -514,18 +519,66 @@ test("두 줄 추천은 첫 줄을 비운 채 아랫줄만 비교하고 두 목�
     start: { mask: 0, decisions: [{ found: 5, keep: 5, values: { 0: 17, 2: 26 } }] }, pairs: [pair],
   };
   let stage;
-  abilityPracticalGuide(guide, model => model, {}, current => { stage = current; });
+  abilityPracticalGuide(guide, {}, current => { stage = current; });
   stage.rows[2].select(26);
   stage.rows[0].select(17);
   stage.next();
-  assert.deepEqual(stage.comparison.displayOrder, [1, 2]);
+  assert.equal(stage.comparison, undefined);
+  assert.doesNotMatch(stage.hint, /비교/);
+  assert.deepEqual(stage.remainingVector, [8]);
   assert.equal(stage.rows[1].value, null);
   assert.ok(stage.rows[1].optional);
   assert.match(stage.order.join(" "), /심서큘.*첫 줄 보공 맞추기/);
-  stage.comparison.onContinue([0, 20, 30], 0);
+  stage.rows[0].select(20);
+  assert.deepEqual(stage.remainingVector, [5]);
+  assert.deepEqual(stage.rows.map(r => r.value), [20, null, 26]);
+  stage.rows[2].select(30);
   assert.equal(stage.rows[1].value, null);
   assert.match(stage.hint, /아랫줄 두 개를 잠그고 첫 줄 보공/);
   assert.ok(!stage.exhaust && stage.next);
   stage.previous();
   assert.deepEqual(stage.rows.map(r => r.value), [17, null, 26]);
+});
+
+test("한 줄을 먼저 확보한 경우 해당 줄을 띄우는 비용을 제외한다", () => {
+  const state = setup();
+  const result = strategy(state, 5);
+  assert.equal(Math.round(remainingAbilityCost(state, result) / 1e6), 8220);
+  assert.equal(Math.round(remainingAbilityCost(state, result, null, 2) / 1e6), 7666);
+});
+
+test("패스파인더는 실제 아랫줄 수치와 단계에 따라 남은 평균 비용을 갱신한다", () => {
+  const targets = ["cooldown-skip", "boss-damage", "critical"].map((type, i) =>
+    ({ type, grade: "legendary", minimum: [20, 20, 30][i] }));
+  const result = calculateAbilityOptimalStrategy({
+    targets, useAdvanced: true, comparePlacements: true, swapLower: true, unlimitedCirculators: true,
+    compareAcquisition: true, allowAbyss: true, allowBlack: false, allowChaos: false, allowMiracle: false,
+    abyssPrice: 220_000_000, honorPricePer5000: 1_000_000,
+  });
+  const guide = result.steps[0].economicGuide;
+  assert.equal(guide.acquisitionLines, 2);
+  let stage;
+  abilityPracticalGuide(guide, {}, current => { stage = current; });
+  const cost = () => Math.round(remainingAbilityCost({}, result, stage) / 1e6);
+  assert.equal(cost(), 78092);
+  stage.rows[2].select(29);
+  assert.equal(cost(), 47035);
+  stage.next();
+  assert.equal(cost(), 47035);
+  stage.rows[0].select(19);
+  stage.next();
+  assert.equal(cost(), 31521);
+  assert.equal(stage.comparison, undefined);
+  stage.rows[0].select(20);
+  stage.rows[2].select(30);
+  assert.equal(cost(), 9648);
+  stage.next();
+  assert.equal(cost(), 9648);
+  stage.rows[1].select(20);
+  assert.equal(cost(), 0);
+  stage.next();
+  assert.equal(cost(), 0);
+  stage.previous();
+  stage.previous();
+  assert.equal(cost(), 9648);
 });

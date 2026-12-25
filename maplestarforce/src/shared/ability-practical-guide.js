@@ -1,7 +1,7 @@
-import { chooseAbilityEconomicAction } from "maple-core/ability";
+import { abilityPairContinuation, chooseAbilityEconomicAction } from "maple-core/ability";
 
 // Slots follow the in-game placement. The board keeps the user's goal order.
-export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage) {
+export function abilityPracticalGuide(guide, progress, onStage) {
   const method = guide.method === "advanced" ? "고급 재설정" : "명성치 재설정";
   const item = guide.itemMethod === "abyss" ? "심서큘" : "서큘레이터";
   const legendary = guide.targets.every(t => t.grade === "legendary") ? "레전 " : "";
@@ -79,6 +79,7 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
       if (!slot) return;
       slot.goal = value === null ? -1 : i;
     }
+    if (f.kind === "reference" && slot.value != null && value != null && slot.value !== value) f.tuned = true;
     slot.value = value;
     invalidate();
   }
@@ -244,27 +245,9 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
       const needed = globalMask(pair, (lowerOnly ? 6 : 7) & ~choice.mask);
       stage.rows.forEach((row, i) => { row.priority = Boolean(needed & (1 << i)); });
       stage.exhaust = () => move(toFinish(structuredClone(f), pair));
-      if (guide.itemMethod === "chaos") {
-        stage.hint = "서큘레이터를 사용한 뒤 바뀐 수치를 선택하세요.";
-      } else {
-        stage.hint = lowerOnly
-          ? `${item}로 아랫줄 두 개를 맞추세요. 첫 줄에 ${first.name} 옵션도 떴다면 수치를 입력하세요.`
-          : `${item}을 돌린 뒤 기존 수치와 새 수치를 비교하세요.`;
-        const displayOrder = guide.targets.map(t => pair.targets.findIndex(p => p.type === t.type))
-          .filter(i => !lowerOnly || i !== 0);
-        stage.comparison = renderValueGuide({ ...choice.model, itemMethod: guide.itemMethod, compact: true, displayOrder,
-          initialValues: choice.model.states[choice.index].values,
-          targets: pair.targets, labels: pair.labels, shortLabels: pair.names,
-          keepMasks: pair.keepMasks, maximumUses: f.remaining, unlimited: guide.unlimited,
-          onContinue: (selected, left) => {
-            const state = structuredClone(f);
-            state.tuned = true;
-            state.remaining = left;
-            for (const i of displayOrder) slotFor(goalIndex(pair.targets[i]), state).value = selected[i];
-            move(state);
-          },
-        });
-      }
+      stage.hint = lowerOnly
+        ? `${item}로 아랫줄 두 개를 맞추세요. 첫 줄에 ${first.name} 옵션도 떴다면 수치를 선택하세요.`
+        : `${item} 사용 후 바뀐 수치만 선택하세요.`;
     }
   }
 
@@ -340,6 +323,21 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
     return order;
   }
 
+  // Price the selected outcome before the next click. Temporary acquisitions
+  // must keep the circulator policy rather than becoming permanent locks.
+  function remainingVector(state) {
+    if (state.kind === "lower") {
+      if (!state.locked) return guide.startVector;
+      const goal = bits(state.locked)[0];
+      return guide.oneVectors?.[`${goal}/${slotFor(goal, state).value}`];
+    }
+    const pair = pairFor(state);
+    if (state.kind === "done") return pair.terminal?.[7];
+    if (state.kind === "honor") return pair.terminal?.[state.kept];
+    const values = pair.targets.map(t => slotFor(goalIndex(t), state).value);
+    return abilityPairContinuation(pair, values);
+  }
+
   function paint() {
     nextState = null;
     const f = frame(), pair = pairFor();
@@ -373,6 +371,7 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
     const placed = pair ? goalIndex(pair.targets[0]) === 0 : !(f.locked & 1);
     stage.savedLocks = f.kind === "done" ? 7 : acquiring || !placed ? 0 :
       stage.rows.reduce((mask, row, i) => row.locked && row.value >= row.minimum ? mask | (1 << i) : mask, 0);
+    stage.remainingVector = remainingVector(nextState ?? f);
     stage.order = orderSummary();
     onStage(stage);
   }

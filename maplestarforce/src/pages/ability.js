@@ -7,7 +7,6 @@ import {
   calculateAbilityExpected,
   calculateAbilityAbyssAttemptsForChance,
   calculateAbilityAbyssChanceWithin,
-  chooseAbilityAbyssResult,
   getAbilityOption,
   getAbilityTargetOptions,
   getAbilityTargetValues,
@@ -832,121 +831,6 @@ function formatOdds(probability) {
   return `1 / ${odds} · ${formatProbability(probability, 8)}`;
 }
 
-function abyssResultGuide(guide) {
-  const itemName = guide.itemMethod === "black" ? "블서큘" : "심서큘";
-  const details = element("section", "ability-abyss-guide");
-  if (guide.compact) details.classList.add("ability-abyss-guide--compact");
-  details.append(element("h4", "ability-abyss-guide__title", guide.compact ? "사용 결과 비교" : `${itemName} 결과 선택 도우미`));
-  const lineValues = [0, 1, 2].map((line) => [...new Set(guide.states.map((entry) => entry.values[line]))].sort((a, b) => b - a));
-  const oldValues = [0, 1, 2].map((line) => {
-    const value = guide.initialValues?.[line];
-    return Number.isFinite(value) && lineValues[line].includes(value) ? value : lineValues[line].length === 1 ? lineValues[line][0] : null;
-  });
-  const newValues = lineValues.map((values) => values.length === 1 ? values[0] : null);
-  let remaining = guide.unlimited ? 0 : guide.maximumUses - 1;
-  const result = element("p", "ability-strategy-lock-note", oldValues.every(Number.isFinite)
-    ? "새 결과의 수치를 선택하세요." : "기존 결과와 새 결과의 수치를 선택하세요.");
-  const reason = element("div", "ability-abyss-guide__reason");
-  const costs = element("dl", "ability-abyss-guide__costs");
-  const costLabel = element("dt");
-  costLabel.append(element("span", "", "목표 완성까지"), element("span", "", "남은 평균 비용"));
-  const costCells = ["기존", "새 결과"].map((label, i) => {
-    const cell = element("dd", "", "—");
-    cell.dataset.guideCost = i ? "new" : "old";
-    cell.setAttribute("aria-label", `${label}의 목표 완성까지 남은 평균 비용`);
-    return cell;
-  });
-  costs.append(costLabel, ...costCells);
-  const showCosts = Boolean(guide.unlimited && guide.stateValues);
-  const costFor = (values) => {
-    const index = guide.states.findIndex((s) => s.values.every((v, i) => v === values[i]));
-    const vector = guide.stateValues?.[index];
-    return vector ? vector[0] * state.honorPriceMan * 10000 / 5000 + vector[1] + vector[7] * state.abyssPriceEok * 100000000 : NaN;
-  };
-  const actions = element("div", "ability-abyss-guide__actions");
-  const isValid = (values) => guide.states.some((entry) => entry.values.every((v, i) => v === values[i]));
-  const buttons = [];
-  for (const [key, label, values] of [["old", "기존 결과 유지", oldValues], ["new", "새 결과 적용", newValues]]) {
-    const button = chip(label, false, () => {
-      if (isValid(values)) guide.onContinue([...values], remaining);
-    }, !isValid(values));
-    button.removeAttribute("aria-pressed");
-    button.dataset.guideChoice = key;
-    buttons.push({ button, values });
-    actions.append(button);
-  }
-  result.setAttribute("aria-live", "polite");
-  function paint() {
-    reason.replaceChildren();
-    buttons.forEach(({ button, values }) => { button.disabled = !isValid(values); });
-    const oldCost = costFor(oldValues), newCost = costFor(newValues);
-    if (showCosts) [oldCost, newCost].forEach((value, i) => { costCells[i].textContent = Number.isFinite(value) ? formatMeso(value) : "—"; });
-    if ([...oldValues, ...newValues].some((value) => value === null)) {
-      result.textContent = oldValues.every(Number.isFinite) ? "새 결과의 수치를 선택하세요." : "기존 결과와 새 결과의 수치를 선택하세요.";
-      delete result.dataset.apply;
-      return;
-    }
-    const choice = chooseAbilityAbyssResult(guide, oldValues, newValues, remaining);
-    if (!choice) return;
-    result.textContent = choice.apply ? "새 결과를 적용하세요." : "기존 결과를 유지하세요.";
-    result.dataset.apply = String(choice.apply);
-    if (showCosts) {
-      if (Number.isFinite(oldCost) && Number.isFinite(newCost)) {
-        const improved = newValues.every((v, i) => v >= oldValues[i]) && newValues.some((v, i) => v > oldValues[i]);
-        const worsened = oldValues.every((v, i) => v >= newValues[i]) && oldValues.some((v, i) => v > newValues[i]);
-        if (guide.valuePreference && choice.apply && improved) {
-          reason.append(element("p", "", "다른 수치가 떨어지지 않고 옵션이 좋아졌으므로 새 결과를 적용하세요."));
-          if (newCost - oldCost >= 1) reason.append(element("small", "", `수치 개선을 우선하면 남은 평균 비용이 ${formatMeso(newCost - oldCost)} 늘어납니다.`));
-        } else if (guide.valuePreference && !choice.apply && worsened) {
-          reason.append(element("p", "", "현재 수치가 더 좋으므로 기존 결과를 유지하세요."));
-        } else if (!choice.apply && Math.abs(oldCost - newCost) < 1) {
-          reason.append(element("p", "", "남은 평균 비용이 같아 기존 결과를 유지합니다."));
-        }
-      }
-    }
-  }
-  const count = numberInput(remaining, (value) => {
-    remaining = Math.max(0, Math.min(guide.maximumUses - 1, Math.floor(Number(value) || 0)));
-    count.value = remaining;
-    paint();
-  }, { min: 0, max: guide.maximumUses - 1, inputMode: "numeric" });
-  count.dataset.key = "abyss-guide-remaining";
-  if (!guide.unlimited) details.append(field(guide.compact ? `사용 후 남은 ${itemName}` : `이번 사용 후 남은 ${itemName}`, count));
-  if (guide.compact) {
-    const headings = element("div", "ability-abyss-guide__columns");
-    ["옵션", "기존", "새 결과"].forEach((label) => headings.append(element("span", "", label)));
-    details.append(headings);
-  }
-  (guide.displayOrder ?? [0, 1, 2]).forEach(line => {
-    const target = guide.targets[line];
-    const row = element("div", "ability-abyss-guide__line");
-    const label = element("strong", "", guide.shortLabels?.[line] ?? guide.labels[line]);
-    label.title = guide.labels[line];
-    row.append(label);
-    const values = lineValues[line];
-    const unit = getAbilityOption(target.type).unit ?? "";
-    const fields = element("div", "ability-abyss-guide__values");
-    for (const [name, label, selected] of [["old", "기존 결과", oldValues], ["new", "새 결과", newValues]]) {
-      if (guide.displayOrder && name === "old") {
-        row.append(element("span", "", `${selected[line]}${unit}`));
-        continue;
-      }
-      const control = searchableSelect(values.map((value) => ({ value: String(value), label: `${value}${unit}` })), selected[line] === null ? "" : String(selected[line]), (value) => {
-        selected[line] = Number(value);
-        paint();
-      }, { key: `abyss-guide-${name}-${line}`, ariaLabel: `${guide.labels[line]} ${label}`, placeholder: guide.compact ? "선택" : "수치 선택" });
-      if (guide.compact) row.append(control);
-      else fields.append(field(label, control));
-    }
-    if (!guide.compact) row.append(fields);
-    details.append(row);
-  });
-  if (showCosts) details.append(costs);
-  details.append(result, reason, actions);
-  paint();
-  return details;
-}
-
 function optimalReachChanceControl(reach, expectedCost) {
   if (!reach) return null;
   const averageChance = () => Number((reach.averageChance * 100).toFixed(2));
@@ -1096,7 +980,7 @@ function optimalResultCard() {
   function appendGuide(estimate) {
     const { guide, progress } = guideSession;
     let current;
-    abilityPracticalGuide(guide, abyssResultGuide, progress, stage => {
+    abilityPracticalGuide(guide, progress, stage => {
       const phaseChanged = finishing?.targets !== stage.finishing?.targets || finishing?.kept !== stage.finishing?.kept;
       if (current && (phaseChanged || state.targets.some((t, i) => t.locked !== Boolean(stage.savedLocks & (1 << i))))) {
         guideSession.finishing = stage.finishing;
