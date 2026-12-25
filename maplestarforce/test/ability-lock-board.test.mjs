@@ -430,7 +430,7 @@ test("일반 공격력 12 이상은 저장 등급과 무관하게 에픽 12와 �
   }
 });
 
-test("나이트로드는 남은 서큘레이터 4개에서 계속 사용하고 3개부터 공격력 21을 잠근다", t => {
+test("서큘레이터 사용 횟수 입력 없이 수치만 바꾸고 소진 또는 목표 달성으로 진행한다", t => {
   const state = setup();
   state.targets[0].type = "boss-damage";
   state.targets[2] = { type: "attack", grade: "unique", minimum: 21 };
@@ -441,32 +441,20 @@ test("나이트로드는 남은 서큘레이터 4개에서 계속 사용하고 3
   v.button("next").click();
   v.check("chaos", 2);
   v.button("value-2-21").click();
-  assert.equal(v.stage.remaining, 5);
-  v.button("use-chaos").click();
-  assert.equal(v.stage.remaining, 4);
-  assert.match(v.stage.hint, /계속 사용/);
+  assert.ok(!v.button("use-chaos"));
+  assert.ok(!v.button("remaining"));
+  assert.doesNotMatch(v.stage.hint, /남은 개수/);
   assert.equal(v.stage.next, null);
-  v.button("use-chaos").click();
-  assert.equal(v.stage.remaining, 3);
-  assert.match(v.stage.hint, /멈추세요.*공격력 21 잠금.*명성치/);
-  assert.deepEqual(v.stage.rows.map(r => r.priority), [false, false, true]);
-  v.stage.setRemaining(1);
-  v.button("next").click();
+  v.button("exhausted").click();
   v.check("honor", 3);
   assert.equal(v.stage.savedLocks, 4);
   v.button("previous").click();
-  assert.equal(v.stage.remaining, 1);
-  v.stage.setRemaining(8);
-  assert.equal(v.stage.remaining, 5);
-  assert.equal(v.stage.next, null);
-  v.stage.setRemaining(-1);
-  assert.equal(v.stage.remaining, 0);
-  assert.equal(v.button("use-chaos").disabled, true);
-  assert.match(v.stage.hint, /모두 사용.*공격력 21/);
-  v.button("value-2-18").click();
-  assert.equal(v.stage.remaining, 0);
+  v.check("chaos", 2);
+  v.button("value-1-8").click();
+  assert.ok(!v.button("exhausted"));
   v.button("next").click();
-  assert.equal(v.stage.savedLocks, 0);
+  v.check("honor", 3);
+  assert.equal(v.stage.savedLocks, 6);
 });
 
 test("고급 재설정은 아랫줄 두 개를 잠그고 첫 줄의 남은 유효옵 수치만 입력받는다", () => {
