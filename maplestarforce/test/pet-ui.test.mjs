@@ -72,7 +72,7 @@ test("뽑기 설정에서 자석펫 1·2·3마리 목표를 선택한다", async
   assert.doesNotMatch(targetCardSource, /state\.wonderBerryCashPurchaseAllowed[\s\S]*\? `ON ·/);
   assert.match(targetCardSource, /switchButton\("캐시 구매 허용", state\.wonderBerryCashPurchaseAllowed,/);
   assert.match(targetCardSource, /setChoice\("wonderBerryCashPurchaseAllowed", !state\.wonderBerryCashPurchaseAllowed\)/);
-  assert.match(targetCardSource, /settings\.append\([\s\S]*cashPurchase,[\s\S]*outputTradeability/);
+  assert.match(targetCardSource, /settings\.append\(\s*targetCount,\s*outputTradeability,\s*eventControl\(\),\s*cashPurchase,\s*\)/);
   assert.match(
     source,
     /function requiresTradeableOutput\(\)\s*\{\s*return state\.outputTradeability === "tradeable"/,
@@ -87,7 +87,7 @@ test("뽑기 설정에서 자석펫 1·2·3마리 목표를 선택한다", async
   assert.doesNotMatch(source, /같은 기수나 특정 외형을 구분하지 않고/);
   assert.match(
     css,
-    /\.page--pet \.pet-draw-settings\s*\{[\s\S]*grid-template-columns: max-content 1\.1fr 1fr minmax\(110px, 0\.8fr\)/,
+    /\.page--pet \.pet-draw-settings\s*\{[\s\S]*grid-template-columns: max-content minmax\(110px, 0\.8fr\) 1\.1fr 1fr/,
   );
   assert.match(
     css,
