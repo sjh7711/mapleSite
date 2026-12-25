@@ -1,4 +1,4 @@
-import { preferImprovedAbilityResults } from './ability-result-preference.js';
+import { abilityRepeatProbability, preferImprovedAbilityResults } from './ability-result-preference.js';
 import { addPracticalChaosStock } from './ability-mixed-circulators.js';
 // Optimize converted honor, reset meso, and the entered value of used Abyss items. Inventory remains a hard upper bound.
 const zero = () => Array(9).fill(0);
@@ -40,7 +40,7 @@ export function economicValueRoll(states, values, api, fixedRanks) {
     let end = begin + 1;
     while (end < order.length && ranks[order[end]] === ranks[order[begin]]) end++;
     for (let n = begin; n < end; n++) {
-      const i = order[n], s = states[i], excluded = api.method === "advanced" ? s.probability : 0;
+      const i = order[n], s = states[i], excluded = abilityRepeatProbability(s, api.method);
       const reject = Math.max(0, 1 - mass - excluded);
       // A tuple of three fixed values has no different outcome to propose.
       next[i] = excluded >= 1 ? [...values[i]]
@@ -107,7 +107,7 @@ export function calculateAbilityStationaryPolicy(states, api, stopping, complete
     for (const i of order) {
       let best = stops[i].vector, action = stops[i].action;
       if (!complete(states[i]) && mass > 0) {
-        const candidate = add(prefix, item, api.method === "advanced" ? 1 - states[i].probability : 1).map((v) => v / mass);
+        const candidate = add(prefix, item, 1 - abilityRepeatProbability(states[i], api.method)).map((v) => v / mass);
         if (api.compare(candidate, best) < 0) { best = candidate; action = "roll"; }
       }
       next[i] = best; actions[i] = action;
@@ -252,12 +252,18 @@ function buildPair(targets, pairMask, count, api) {
   return addPracticalChaosStock(pair, api);
 }
 export function chooseAbilityEconomicAction(pair, firstType, values, remainingCount = pair.count) {
-  if (!Array.isArray(values) || values.length !== 3 || !values.every(Number.isFinite)) return null;
+  if (!Array.isArray(values) || values.length !== 3) return null;
+  const same = firstType === pair.targets[0].type;
+  const lowerIndex = pair.lowerStates.findIndex((s) => s.values.every((v, i) => v === values[i + 1]));
+  if (lowerIndex < 0) return null;
+  if (!same && pair.lowerOnly) {
+    const model = pair.lowerOnly, mask = pair.lowerStates[lowerIndex].mask;
+    return { action: model.actionBands[0].actions[lowerIndex], mask, keepMask: pair.keepMasks[mask],
+      vector: model.stateValues[lowerIndex], model, index: lowerIndex };
+  }
   const entry = pair.firstOptions.find((o) => o.type === firstType); if (!entry) return null;
   const firstIndex = entry.values.findIndex(([v]) => v === values[0]);
-  const lowerIndex = pair.lowerStates.findIndex((s) => s.values.every((v, i) => v === values[i + 1]));
-  if (firstIndex < 0 || lowerIndex < 0) return null;
-  const same = firstType === pair.targets[0].type;
+  if (firstIndex < 0) return null;
   const mask = pair.lowerStates[lowerIndex].mask | (same && values[0] >= pair.targets[0].minimum ? 1 : 0);
   const model = same ? pair.full : pair.models[entry.profile];
   if (!model) return { action: "direct", mask, keepMask: pair.keepMasks[mask], vector: pair.terminal[mask] };
@@ -453,12 +459,42 @@ export function calculateAbilityCappedReferenceCandidate(options, api) {
   return { ...bounded, unlimitedVector: unlimited.vector };
 }
 
+// When the first line is unrelated, a repeat is excluded only if its hidden
+// value ALSO repeats. Average that probability over the non-target options.
+// Index 0 is a placeholder, never a completed goal or a requested input.
+function lowerOnlyPair(pair, api) {
+  let mass = 0, collision = 0;
+  for (const entry of pair.firstOptions) {
+    if (entry.type === pair.targets[0].type) continue;
+    mass += entry.weight;
+    collision += entry.weight * entry.values.reduce((sum, [, p]) => sum + p * p, 0);
+  }
+  const states = pair.lowerStates.map(s => ({ ...s, values: [0, ...s.values],
+    repeatProbability: s.probability * collision / mass }));
+  const lowerOnly = calculateAbilityStationaryPolicy(states, api,
+    s => ({ vector: pair.terminal[s.mask], action: "direct" }), s => s.mask === 6);
+  delete lowerOnly.levels;
+  return { ...pair, models: {}, lowerOnly };
+}
+
 export function calculateAbilityUnlimitedCandidate(options, api) {
-  const candidate = calculateAbilityEconomicCandidate(options, { ...api, count: 1, stationary: true,
-    acquireBeforeTuning: api.itemMethod === "abyss" && options.acquireBeforeTuning === true,
+  const compare = api.itemMethod === "abyss" && options.compareAcquisition === true;
+  const settings = { ...api, count: 1, stationary: true,
+    acquireBeforeTuning: compare || (api.itemMethod === "abyss" && options.acquireBeforeTuning === true),
     preferImprovedResults: api.preferImprovedResults !== false,
-    trackOutcomes: false, pairs: new Map() });
+    trackOutcomes: false, pairs: new Map() };
+  let candidate = calculateAbilityEconomicCandidate(options, settings);
   if (!candidate) return null;
+  if (compare) {
+    // Reuse the three-type policy for incidental first-line hits. Re-optimize
+    // both lower-line acquisition decisions for each route from the start.
+    const pairs = new Map([...settings.pairs].map(([k, p]) => [k, lowerOnlyPair(p, settings)]));
+    const two = calculateAbilityEconomicCandidate(options, { ...settings, pairs });
+    const useTwo = two && api.compare(two.vector, candidate.vector) <= 0;
+    const costs = { two: two && api.cost(two.vector), three: api.cost(candidate.vector) };
+    if (useTwo) candidate = two;
+    candidate.guide = { ...candidate.guide, acquisitionLines: useTwo ? 2 : 3, acquisitionCosts: costs };
+  }
   candidate.guide = { ...candidate.guide, reference: true, unlimited: true, count: null,
     pairs: candidate.guide.pairs.map((pair) => ({ ...pair, unlimited: true, count: null })) };
   return candidate;

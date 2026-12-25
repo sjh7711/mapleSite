@@ -404,7 +404,7 @@ test("고급 재설정은 아랫줄 두 개를 잠그고 첫 줄의 남은 유�
   const targets = types.map((type, i) => ({ type, grade: "legendary", minimum: [20, 10, 30][i] }));
   const names = ["보공", "상추뎀", "공격력"];
   const guide = {
-    method: "advanced", reference: true, unlimited: true, itemMethod: "abyss",
+    method: "advanced", reference: true, unlimited: true, itemMethod: "abyss", acquisitionLines: 3,
     names, targets, units: ["%", "%", ""], values: [[17, 20], [9, 10], [27, 30]],
     start: { mask: 0, decisions: [17, 9, 27].map((value, i) =>
       ({ found: 1 << i, keep: 1 << i, values: { [i]: value } })) },
@@ -438,4 +438,36 @@ test("고급 재설정은 아랫줄 두 개를 잠그고 첫 줄의 남은 유�
   assert.equal(stage.rows[2].priority, true);
   assert.equal(stage.rows[2].selectType, undefined);
   assert.ok(!stage.next && !stage.exhaust);
+});
+
+test("두 줄 추천은 첫 줄을 비운 채 아랫줄만 비교하고 두 목표를 달성하면 첫 줄로 넘어간다", () => {
+  const targets = ["cooldown-skip", "boss-damage", "critical"].map((type, i) =>
+    ({ type, grade: "legendary", minimum: [20, 20, 30][i] }));
+  const lowerStates = [{ values: [17, 26], mask: 0 }, { values: [20, 30], mask: 6 }];
+  const pair = {
+    pairMask: 5, targets: [targets[1], targets[0], targets[2]], names: ["보공", "재사용", "크확"],
+    lowerStates, keepMasks: [0, 1, 2, 3, 4, 5, 6, 7], continuations: { 6: { targetGroups: [[0]] } },
+    lowerOnly: { states: lowerStates.map(s => ({ ...s, values: [0, ...s.values] })),
+      actionBands: [{ actions: ["roll", "direct"] }], stateValues: [[], []] },
+  };
+  const guide = {
+    method: "advanced", reference: true, unlimited: true, itemMethod: "abyss", acquisitionLines: 2,
+    names: ["재사용", "보공", "크확"], targets, units: ["%", "%", "%"], values: [[17, 20], [15, 20], [26, 30]],
+    start: { mask: 0, decisions: [{ found: 5, keep: 5, values: { 0: 17, 2: 26 } }] }, pairs: [pair],
+  };
+  let stage;
+  abilityPracticalGuide(guide, model => model, {}, current => { stage = current; });
+  stage.rows[2].select(26);
+  stage.rows[0].select(17);
+  stage.next();
+  assert.deepEqual(stage.comparison.displayOrder, [1, 2]);
+  assert.equal(stage.rows[1].value, null);
+  assert.ok(stage.rows[1].optional);
+  assert.match(stage.order.join(" "), /심서큘.*첫 줄 보공 맞추기/);
+  stage.comparison.onContinue([0, 20, 30], 0);
+  assert.equal(stage.rows[1].value, null);
+  assert.match(stage.hint, /아랫줄 두 개를 잠그고 첫 줄 보공/);
+  assert.ok(!stage.exhaust && stage.next);
+  stage.previous();
+  assert.deepEqual(stage.rows.map(r => r.value), [17, null, 26]);
 });

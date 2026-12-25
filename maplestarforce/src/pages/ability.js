@@ -985,7 +985,7 @@ function optimalResultCard() {
     comparePlacements: state.useAdvanced && !finishing && !satisfied,
     flexiblePlacement: state.useAdvanced && !finishing && !satisfied,
     unlimitedCirculators: unlimitedAbyss,
-    acquireBeforeTuning: unlimitedAbyss,
+    compareAcquisition: unlimitedAbyss,
     includePractical: !unlimitedAbyss,
     targets: finishing ? finishing.targets.map((target, i) => ({ ...target, locked: Boolean(finishing.kept & (1 << i)) })) : remainingAbilityTargets(state),
     swapLower: state.swapLower,

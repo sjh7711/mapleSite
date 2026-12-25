@@ -3,6 +3,10 @@
 // This strict meso limit is a user-selected preference, not a game probability.
 const MAX_COST_DIFFERENCE = 100_000_000;
 
+export function abilityRepeatProbability(state, method) {
+  return method === 'advanced' ? state.repeatProbability ?? state.probability : 0;
+}
+
 export function abilityResultApplies(model, oldIndex, newIndex, remaining = 0) {
   if (model.acceptedResults) return model.acceptedResults[oldIndex].includes(newIndex);
   const band = model.policyBands.findLast((b) => b.remaining <= remaining) ?? model.policyBands[0];
@@ -23,7 +27,7 @@ function evaluate(states, accepted, actions, stops, api) {
         row[i] += states[j].probability;
         row[j] -= states[j].probability;
       }
-      row[size + api.itemIndex] = api.method === 'advanced' ? 1 - state.probability : 1;
+      row[size + api.itemIndex] = 1 - abilityRepeatProbability(state, api.method);
     }
     return row;
   });
@@ -87,7 +91,7 @@ export function preferImprovedAbilityResults(model, api, stops, complete) {
       if (complete(s) || !acceptedResults[i].length) return stops[i].action;
       const mass = acceptedResults[i].reduce((p, j) => p + states[j].probability, 0);
       const rolled = Array(values[i].length).fill(0);
-      rolled[api.itemIndex] = api.method === 'advanced' ? 1 - s.probability : 1;
+      rolled[api.itemIndex] = 1 - abilityRepeatProbability(s, api.method);
       for (const j of acceptedResults[i]) values[j].forEach((v, k) => { rolled[k] += states[j].probability * v; });
       rolling[i] = rolled.map((v) => v / mass);
       return api.compare(rolling[i], stops[i].vector) < 0 ? 'roll' : stops[i].action;

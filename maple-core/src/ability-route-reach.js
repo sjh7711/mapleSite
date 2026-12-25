@@ -1,6 +1,6 @@
 import { createAbilityRouteSimulationApi } from './ability.js';
 import { lowerRolls, expand } from './ability-economy.js';
-import { abilityResultApplies } from './ability-result-preference.js';
+import { abilityRepeatProbability, abilityResultApplies } from './ability-result-preference.js';
 
 const bits = (m) => [0, 1, 2].filter((i) => m & (1 << i));
 function randomGenerator(seed) {
@@ -52,7 +52,7 @@ function compile(guide, api) {
       if (!ranks) return null;
       const better = m.states.map((n, j) => [j, abilityResultApplies(m, i, j) ? n.probability : 0]).filter(([, p]) => p > 0);
       const mass = better.reduce((s, [, p]) => s + p, 0);
-      return mass ? { probability: mass / (api.method === 'advanced' ? 1 - s.probability : 1), draw: sampler(better) } : null;
+      return mass ? { probability: mass / (1 - abilityRepeatProbability(s, api.method)), draw: sampler(better) } : null;
     });
     return { ...m, improvements, draw: sampler(m.states.map((s, i) => [i, s.probability])),
       indices: new Map(m.states.map((s, i) => [s.values.join('/'), i])) };
@@ -71,7 +71,7 @@ function compile(guide, api) {
         return { probability: correctedChance(events, accepted, api.method),
           draw: sampler(accepted.map((e) => [e.keep, e.probability])), locks: bits(mask).length };
       });
-      return [pair.pairMask, { ...pair, terminal, full: model(pair.full),
+      return [pair.pairMask, { ...pair, terminal, full: model(pair.full), lowerOnly: pair.lowerOnly && model(pair.lowerOnly),
         models: new Map(Object.entries(pair.models).map(([k, m]) => [k, model(m)])),
         entries: new Map(pair.firstOptions.map((e) => [e.type, { ...e, draw: sampler(e.values) }])) }];
     })),
@@ -116,8 +116,11 @@ export function calculateAbilityRouteReach(result, settings = {}, { trials = 100
     let entry = pair.entries.get(event.first(random));
     let tuple = [entry.draw(random), ...bits(mask).map((i) => values[i])];
     let same = entry.type === pair.targets[0].type;
-    let m = same ? pair.full : pair.models.get(entry.profile);
-    const indexOf = () => m?.indices.get((same ? tuple : [entry.values.findIndex(([v]) => v === tuple[0]), ...tuple.slice(1)]).join('/'));
+    let m = same ? pair.full : pair.lowerOnly ?? pair.models.get(entry.profile);
+    const indexOf = () => {
+      const first = pair.lowerOnly ? 0 : entry.values.findIndex(([v]) => v === tuple[0]);
+      return m?.indices.get((same ? tuple : [first, ...tuple.slice(1)]).join('/'));
+    };
     let index = indexOf();
     while (true) {
       const remaining = guide.unlimited ? Infinity : Math.max(0, guide.mixed ? guide.blackCount - blackUses : guide.count - uses);
