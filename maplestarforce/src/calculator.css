@@ -73,6 +73,10 @@
   padding: 20px;
 }
 
+.page--calculator .add-option-setup-section--equipment > .chips > .setting-switch {
+  margin-inline-start: auto;
+}
+
 .page--calculator .add-option-setup-section--market::before {
   position: absolute;
   top: 20px;
@@ -970,7 +974,7 @@
 
 .page--pet .pet-draw-settings {
   display: grid;
-  grid-template-columns: max-content 1.1fr 1fr minmax(110px, 0.8fr);
+  grid-template-columns: max-content minmax(110px, 0.8fr) 1.1fr 1fr;
   gap: 12px 18px;
 }
 

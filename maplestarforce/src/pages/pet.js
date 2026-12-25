@@ -400,15 +400,15 @@ function targetCard() {
   const settings = element("div", "pet-draw-settings");
   settings.append(
     targetCount,
+    outputTradeability,
     eventControl(),
     cashPurchase,
-    outputTradeability,
   );
 
   return cardWithHead("뽑기 설정", resetAction("초기화", () => update(() => {
     for (const key of ["targetCount", "wonderBlackEvent", "wonderBlackEventIncreasePercent",
       "wonderBerryCashPurchaseAllowed", "outputTradeability"]) state[key] = defaults[key];
-  }), { key: "reset-pet-draw", title: "목표 마릿수·이벤트·구매 허용·완성 결과를 기본값으로 되돌립니다." }), settings);
+  }), { key: "reset-pet-draw", title: "목표 마릿수·완성 결과·이벤트·구매 허용을 기본값으로 되돌립니다." }), settings);
 }
 
 function costCard() {
