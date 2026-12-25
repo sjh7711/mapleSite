@@ -1189,7 +1189,31 @@
 }
 
 .page--calculator .prime-comparison-basis {
+  container-type: inline-size;
   margin-bottom: 12px;
+}
+
+.page--calculator .prime-comparison-basis > .setting-switch {
+  margin-inline-start: auto;
+}
+
+@container (max-width: 330px) {
+  .page--calculator .prime-comparison-basis > .chip {
+    padding-inline: 6px;
+    font-size: 0.8125rem;
+  }
+
+  .page--calculator .prime-comparison-basis > .setting-switch {
+    gap: 4px;
+    padding-inline: 0;
+    font-size: 0.8125rem;
+  }
+}
+
+@container (max-width: 275px) {
+  .page--calculator .prime-comparison-basis > .chip {
+    padding-inline: 2px;
+  }
 }
 
 .page--calculator .prime-comparison-target > summary::after {

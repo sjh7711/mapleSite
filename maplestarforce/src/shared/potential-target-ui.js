@@ -294,11 +294,30 @@ export function orderPotentialTargetTypes(types, { system } = {}) {
   });
 }
 
-/** 현재 첫 줄의 공식 옵션을 에디셔널 목표 목록의 옵션 종류 순서로 정렬한다. */
-export function orderAdditionalFirstLineOptions(names, orderedTargetTypes) {
+// The Prime picker and the two rerolled rows share the same priority.
+export function primeAttackPriority({ system, grade, part, resetMethod, mainStat }) {
+  if (system !== "regular" || grade !== "legendary" || resetMethod !== "prime" ||
+      ![1, 2, 3].includes(Number(part))) return null;
+  const stats = ["str-percent", "dex-percent", "int-percent", "luk-percent"];
+  const main = String(mainStat).toLowerCase() + "-percent";
+  return [
+    "attack-power-percent", "magic-power-percent", "boss-damage",
+    "ignore-defense", "damage", "critical-rate",
+    ...(stats.includes(main) ? [main, "all-stat-percent", ...stats.filter(stat => stat !== main)] :
+      [...stats, "all-stat-percent"]),
+  ];
+}
+
+export function orderPrimeAttackTargets(types, priority) {
+  if (!priority) return types;
+  return [...priority.filter(type => types.includes(type)), ...types.filter(type => !priority.includes(type))];
+}
+
+/** 첫 줄은 공식 문구와 같은 종류 안의 수치 순서를 보존한다. */
+export function orderFirstLineOptions(names, orderedTargetTypes, system) {
   const ranks = new Map(orderedTargetTypes.map((type, index) => [type, index]));
   const ranked = names.map((name) => {
-    const types = getAvailablePotentialTargetTypes([[{ name }]], { system: "additional" });
+    const types = getAvailablePotentialTargetTypes([[{ name }]], { system });
     // 올스탯은 개별 스탯 목표에도 기여하지만 목록에서는 별도 종류로 표시한다.
     const type = types.find((value) => value.startsWith("all-stat-")) ??
       types.find((value) => value !== "stat-equivalent");

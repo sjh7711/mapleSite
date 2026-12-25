@@ -51,7 +51,9 @@ import {
   migratePrimePotentialTargetSets,
   migratePotentialTargetChanceDefault,
   normalizePotentialTargetChance,
-  orderAdditionalFirstLineOptions,
+  orderFirstLineOptions,
+  orderPrimeAttackTargets,
+  primeAttackPriority,
   orderPotentialTargetTypes,
   potentialBossCalculationOptions,
   shouldShowPotentialIgnoreDefense,
@@ -503,6 +505,13 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return `${activeResetMethod().tableSource}:${state.grade}:${state.part}:${Math.round(state.itemLevel)}`;
   }
 
+  function primePriority() {
+    return primeAttackPriority({
+      system, grade: state.grade, part: state.part, resetMethod: state.resetMethod,
+      mainStat: getPotentialProfile()?.mainStat,
+    });
+  }
+
   function targetTypesForRow(targets, index, { includeProfileTargets = false } = {}) {
     const hasProfile = includeProfileTargets || Boolean(getPotentialProfile());
     if (!tables) return [];
@@ -510,7 +519,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     const tableTypes = prime ? orderPotentialTargetTypes(getAvailablePotentialTargetTypes(
       tables.slice(1), { part: Number(state.part), system },
     ), { system }) : availableTargetTypes;
-    return getPotentialTargetTypesForRow({
+    const types = getPotentialTargetTypesForRow({
       availableTargetTypes: tableTypes,
       targets,
       index,
@@ -520,6 +529,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       bossTargetType: bossTargetType(),
       firstTargetIndex: prime ? 1 : 0,
     }).filter((type) => !isBossPotentialTarget(type) || includeProfileTargets || isBossProfileReady());
+    return prime ? orderPrimeAttackTargets(types, primePriority()) : types;
   }
 
   function normalizeTargetSet(targetSet) {
@@ -662,9 +672,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
 
   function primeFirstTargetControl() {
     const firstLineNames = [...new Set(tables?.[0]?.map(({ name }) => name))];
-    const names = isAdditional
-      ? orderAdditionalFirstLineOptions(firstLineNames, availableTargetTypes)
-      : firstLineNames;
+    const priority = isAdditional ? availableTargetTypes : primePriority();
+    const names = priority ? orderFirstLineOptions(firstLineNames, priority, system) : firstLineNames;
     const select = searchableSelect([
       { value: "", label: "현재 첫 줄 선택" },
       ...names.map((name) => ({ value: name, label: name })),
@@ -985,6 +994,12 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     return actions;
   }
 
+  function ignoreDefenseSwitch() {
+    return potentialIgnoreDefenseSwitch(state.includePotentialIgnoreDefense, () => update(() => {
+      state.includePotentialIgnoreDefense = !state.includePotentialIgnoreDefense;
+    }));
+  }
+
   function targetCard() {
     if (state.calculationMode === "rank-up") {
       return rankUpTargetCard();
@@ -993,7 +1008,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     const prime = usesPrimeLowerTargets();
     const targetSets = state.targetSets.map(({ targets }) => completeTargets(targets))
       .filter((targets) => targets.length);
-    const showIgnoreDefenseToggle = tableState === "ready" && shouldShowPotentialIgnoreDefense({
+    // 윗잠 프큐는 결과의 공/마% 급 비교 기준 옆에서만 방무를 설정한다.
+    const showIgnoreDefenseToggle = (!prime || isAdditional) && tableState === "ready" && shouldShowPotentialIgnoreDefense({
       part: state.part, profile, targetSets,
       availableTargetTypes,
       showEquivalence: state.showEquivalence,
@@ -1007,11 +1023,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
           : calculateTargetSets(targetSets, calculationProfile, enabled));
       },
     });
-    const ignoreDefenseToggle = showIgnoreDefenseToggle
-      ? potentialIgnoreDefenseSwitch(state.includePotentialIgnoreDefense, () => update(() => {
-        state.includePotentialIgnoreDefense = !state.includePotentialIgnoreDefense;
-      }))
-      : null;
+    const ignoreDefenseToggle = showIgnoreDefenseToggle ? ignoreDefenseSwitch() : null;
     const setList = element("div", "option-sets");
     state.targetSets.forEach((targetSet, setIndex) => {
       if (setIndex > 0) {
@@ -1430,6 +1442,14 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     picker.setAttribute("role", "group");
     picker.classList.add("prime-comparison-basis");
     picker.setAttribute("aria-label", "적정가 비교 기준");
+    if (!isAdditional && basis === "boss-attack-equivalent") {
+      const toggle = ignoreDefenseSwitch();
+      if (!hasPotentialBossProfile(profile)) {
+        toggle.disabled = true;
+        toggle.title = "방무를 포함하려면 캐릭터 정보를 갱신해 주세요.";
+      }
+      picker.append(toggle);
+    }
     const targetSets = activeTargetSets.map(({ targets }) => targets);
     const { meso, prime, breakEvenPrice, equivalentTargetSets, ignoreFirstLine } =
       primeComparisonResults(targetSets, profile, basis);

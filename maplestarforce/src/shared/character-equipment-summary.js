@@ -2071,38 +2071,21 @@ export function getCharacterEquipmentConversionLabel(profile, mode) {
   return "장착 장비 환산 (주스탯%)";
 }
 
-const EQUIPMENT_DEFENSE_KEY = "maplestarforce:equipment-ignore-defense:v1";
+// The equipment board has its own preference, independent of target sets.
+// Start the fixed control with defense included, including for users of the old conditional control.
+const EQUIPMENT_DEFENSE_KEY = "maplestarforce:equipment-ignore-defense:v2";
 
-// 장비창의 설정은 목표 옵션 및 목표 프리셋과 독립적이다.
-function equipmentDefenseControl(caption, profile, onToggle) {
-  if (profile.capabilities?.potentialEquivalence === false || !hasPotentialBossProfile(profile) ||
-      profile.statEquivalence.currentIgnoreDefense >= 1) return () => {};
-  const enabled = profile.includeEquipmentIgnoreDefense;
-  const other = { ...profile, includeEquipmentIgnoreDefense: !enabled };
-  const kinds = ["upper", "lower"];
-  const toggle = switchButton("방무 가치 반영", enabled, onToggle, { key: "equipment-ignore-defense" });
-  toggle.setAttribute("aria-label", "장착 장비 방무 가치 반영");
-  toggle.title = "장착 장비의 환산값과 재설정 기댓값에만 적용됩니다.";
-  const show = () => caption.firstElementChild.after(toggle);
-  if (profile.equipmentSummary.items.some((item) => isOffensivePotentialItem(item) && kinds.some((kind) =>
-    getCharacterEquipmentQuickValue(item, kind, profile) !== getCharacterEquipmentQuickValue(item, kind, other)
-  ))) {
-    show();
-    return () => {};
-  }
-  // 환산 등급이 같아도 선택한 장비의 재설정 기댓값은 달라질 수 있다.
-  let revision = 0;
-  return (item) => {
-    const current = ++revision;
-    toggle.remove();
-    if (!isOffensivePotentialItem(item)) return;
-    Promise.all([profile, other].map((context) => calculateCharacterEquipmentExpectations(item, context)))
-      .then(([a, b]) => {
-        if (revision === current && kinds.some((kind) =>
-          expectationText(a[kind], "") !== expectationText(b[kind], "")
-        )) show();
-      }, () => { /* 장비 상세 패널에서 산출 불가를 안내한다. */ });
-  };
+function equipmentDefenseControl(profile, onToggle) {
+  const available = profile.capabilities?.potentialEquivalence !== false &&
+    hasPotentialBossProfile(profile) && profile.statEquivalence.currentIgnoreDefense < 1;
+  const toggle = switchButton("방무 포함", profile.includeEquipmentIgnoreDefense, onToggle, {
+    key: "equipment-ignore-defense", disabled: !available,
+  });
+  toggle.setAttribute("aria-label", "장착 장비 방무 포함");
+  toggle.title = available
+    ? "장착 장비의 환산값과 재설정 기댓값에만 적용됩니다."
+    : "현재 캐릭터의 방무를 추가로 환산할 수 없습니다.";
+  return toggle;
 }
 
 export function characterEquipmentSummaryBoard(sourceProfile, mode, { identity, onItemSelect, selectedItem } = {}) {
@@ -2148,7 +2131,7 @@ export function characterEquipmentSummaryBoard(sourceProfile, mode, { identity, 
     detail.panel,
   );
   let currentItem = initialItem;
-  const updateDefense = equipmentDefenseControl(caption, profile, () => {
+  const defense = equipmentDefenseControl(profile, () => {
     calculatorStorage.setItem(EQUIPMENT_DEFENSE_KEY, String(!enabled));
     tooltipController.hide();
     board.quickValueResizeObserver?.disconnect();
@@ -2158,11 +2141,10 @@ export function characterEquipmentSummaryBoard(sourceProfile, mode, { identity, 
     board.replaceWith(next);
     next.querySelector('[data-key="equipment-ignore-defense"]')?.focus({ preventScroll: true });
   });
-  updateDefense(initialItem);
+  caption.firstElementChild.after(defense);
   let activeSlot = null;
   const activate = (item, slot, selected = false) => {
     currentItem = item;
-    updateDefense(item);
     if (activeSlot) activeSlot.dataset.active = "false";
     activeSlot = slot;
     activeSlot.dataset.active = "true";
