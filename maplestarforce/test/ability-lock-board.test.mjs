@@ -1,0 +1,347 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { calculateAbilityOptimalStrategy, recommendedAbilityStrategy } from "maple-core/ability";
+import { abilityPracticalGuide } from "../src/shared/ability-practical-guide.js";
+import { abilityLockBoard, abilityLockPlan, lowerAbilityValues, remainingAbilityTargets } from "../src/shared/ability-lock-board.js";
+
+function setup(mask = 0, swapLower = true) {
+  const targets = [
+    { type: "cooldown-skip", minimum: 20, grade: "legendary" },
+    { type: "abnormal-damage", minimum: 8, grade: "unique" },
+    { type: "boss-damage", minimum: 10, grade: "unique" },
+  ].map((t, line) => ({ ...t, locked: Boolean(mask & (1 << line)) }));
+  return { targets, swapLower };
+}
+
+function strategy(state, count) {
+  return recommendedAbilityStrategy(calculateAbilityOptimalStrategy({
+    ...state, honorPricePer5000: 1_000_000, includePractical: true,
+    allowBlack: false, allowMiracle: false, allowChaos: count > 0, chaosCount: count,
+  }), false);
+}
+
+function calculate(state, count = 0) {
+  return abilityLockPlan({ ...state, normalCirculatorCount: count }, strategy(state, count));
+}
+
+const recommended = plan => plan.rows.filter(r => r.recommended).map(r => r.line);
+
+test("추천 잠금은 실제 전략의 단독 획득 조건을 따르고 이미 잠근 줄을 제외한다", () => {
+  const start = calculate(setup());
+  assert.deepEqual(recommended(start), [2]);
+  assert.equal(start.rows[2].goal, "보공 10%");
+  assert.match(start.hint, /^명성치 재설정 · 보공 10% 이상/);
+  const afterBoss = calculate(setup(4));
+  assert.deepEqual(recommended(afterBoss), [0, 1]);
+  assert.match(afterBoss.hint, /먼저 나온/);
+  assert.equal(afterBoss.rows[2].locked, true);
+  assert.equal(afterBoss.rows[1].line, 1);
+  assert.deepEqual(recommended(calculate(setup(6))), [0]);
+  assert.deepEqual(recommended(calculate(setup(5))), [1]);
+  assert.deepEqual(recommended(calculate(setup(1))), [2]);
+  assert.deepEqual(recommended(calculate(setup(2))), [2]);
+  assert.deepEqual(recommended(calculate(setup(3))), [2]);
+  const complete = calculate(setup(7));
+  assert.equal(complete.rows.length, 3);
+  assert.ok(complete.rows.every(r => r.locked && !r.recommended));
+  assert.match(complete.hint, /달성/);
+});
+
+test("순서 고정, 빈 줄, 일부 목표만 설정한 경우의 실제 줄 번호를 보존한다", () => {
+  const state = setup(0, false);
+  assert.equal(calculate(state).rows[2].line, 2);
+  state.targets[0] = {};
+  state.targets[1] = {};
+  const one = calculate(state);
+  assert.deepEqual(recommended(one), [2]);
+  assert.equal(one.rows.length, 1);
+  assert.deepEqual(recommended(abilityLockPlan(state, null)), []);
+});
+
+test("서큘레이터로 보공 수치를 올리기 전의 낮은 수치는 달성 잠금으로 권하지 않는다", () => {
+  const plan = calculate(setup(), 5);
+  assert.deepEqual(recommended(plan), []);
+  assert.ok(plan.rows[2].interim);
+  assert.match(plan.hint, /^보공\(유니크\) 옵션을 먼저 확보/);
+  assert.doesNotMatch(JSON.stringify(plan), /\d%/);
+  assert.match(plan.hint, /최대 5개/);
+  assert.equal(plan.rows[2].goal, "보공(유니크)");
+  assert.equal(plan.rows[0].goal, "재사용(레전드리)");
+  assert.equal(calculate(setup(0, false), 5).hint, plan.hint);
+});
+
+test("고급 재설정의 아랫줄 선확보는 첫 줄 달성으로 간주하지 않는다", () => {
+  const state = setup();
+  const economicGuide = { targets: state.targets, start: { decisions: [
+    { found: 1, keep: 1, values: { 0: 20 } },
+    { found: 4, keep: 4, values: { 2: 5 } },
+    { found: 6, keep: 6, values: { 1: 8, 2: 10 } },
+  ] } };
+  const plan = abilityLockPlan(state, { steps: [{ method: "advanced", economicGuide }] });
+  assert.deepEqual(plan.rows.map(r => r.interim), [true, false, true]);
+  assert.deepEqual(recommended(plan), []);
+  assert.match(plan.hint, /^고급 재설정 · 재사용 20%, 보공 5%/);
+  assert.ok(plan.rows[0].lowerFirst);
+  const placed = abilityLockPlan(state, { placementRecommendation: { recommendedTargets: state.targets } });
+  assert.match(placed.hint, /추천 배치/);
+  assert.deepEqual(recommended(placed), []);
+});
+
+test("보공 종류 확보는 서큘 사용 경로를 유지하고 목표 수치 달성 잠금만 남은 기댓값을 바꾼다", () => {
+  const state = { ...setup(), normalCirculatorCount: 5 };
+  const start = strategy(state, 5);
+  const plan = abilityLockPlan(state, start);
+  assert.match(plan.rows[2].afterAcquire, /수치가 부족하면.*최대 5개/);
+  assert.equal(state.targets[2].locked, false);
+  // 90% chance of acquiring a sub-goal value, then up to five rolls at 10%.
+  assert.ok(Math.abs(start.expectedCirculators.chaos - 0.9 * (1 - 0.9 ** 5) / 0.1) < 1e-10);
+  const locked = strategy(setup(4), 5);
+  assert.equal(locked.expectedCirculators.chaos, 0);
+  assert.equal(locked.expectedTotalMeso, strategy(setup(4), 0).expectedTotalMeso);
+  assert.equal(strategy(setup(7), 5).expectedCirculators.chaos, 0);
+  assert.deepEqual(recommended(calculate(setup(4), 5)), [0, 1]);
+});
+
+test("여러 줄을 함께 조정할 때 추천 옵션과 보유량을 반영한다", () => {
+  const state = setup();
+  const result = strategy(state, 25);
+  const plan = abilityLockPlan(state, result);
+  assert.ok(plan.rows[2].interim);
+  assert.match(plan.rows[2].afterAcquire, /실제 수치/);
+  assert.match(plan.hint, /^보공\(유니크\) 옵션을 먼저 확보/);
+  assert.doesNotMatch(JSON.stringify(plan), /\d%/);
+  assert.ok(result.expectedCirculators.chaos > 0 && result.expectedCirculators.chaos <= 25);
+});
+
+test("심서큘은 첫 줄 목표를 아랫줄에서 확보하는 경우와 동순위 후보를 구분한다", () => {
+  const state = setup();
+  const economicGuide = { targets: state.targets, start: { decisions: [
+    { found: 1, keep: 1, values: { 0: 15 } },
+    { found: 4, keep: 4, values: { 2: 10 } },
+  ] } };
+  const plan = abilityLockPlan(state, {
+    steps: [{ method: "advanced", economicGuide }], expectedCirculators: { abyss: 3 },
+  });
+  assert.ok(plan.rows[0].lowerFirst);
+  assert.deepEqual(plan.rows.filter(r => r.interim).map(r => r.line), [0, 2]);
+  assert.match(plan.hint, /^재사용.*보공.*중 먼저 나온 옵션 하나/);
+  assert.doesNotMatch(JSON.stringify(plan), /\d%/);
+});
+
+test("심서큘 한 줄 전략은 해당 줄만 먼저 확보하며 사용하지 않는 경로는 목표 수치를 표시한다", () => {
+  const state = { ...setup(), useCirculator: true, useAdvanced: true };
+  const steps = [{ method: "honor", firstTargetLine: 1, priority: ["아랫줄 상추뎀 7% 이상 확보"] },
+    { method: "abyss" }];
+  const plan = abilityLockPlan(state, { steps, expectedCirculators: { abyss: 1 } });
+  assert.match(plan.hint, /상추뎀.*먼저 확보.*심서큘/);
+  assert.doesNotMatch(plan.rows[1].afterAcquire, /모두 확보/);
+  assert.doesNotMatch(JSON.stringify(plan), /\d%/);
+  assert.equal(calculate(setup(4), 5).rows[2].goal, "보공 10%");
+  assert.equal(calculate({ ...setup(), useCirculator: true }, 0).rows[2].goal, "보공 10%");
+});
+
+test("추천 줄의 등급은 우선 순위나 잠금 상태와 무관하게 실제 목표 수치를 따른다", () => {
+  const state = setup();
+  const result = strategy(state, 5);
+  const plan = abilityLockPlan(state, result);
+  assert.deepEqual(plan.rows.map(row => row.grade), ["legendary", "unique", "unique"]);
+  assert.equal(plan.rows.find(row => row.interim).name, "보공");
+  state.targets[1].minimum = 5;
+  const lowered = abilityLockPlan(state, result);
+  assert.equal(lowered.rows[1].grade, "epic");
+  assert.equal(lowered.rows[1].goal, "상추뎀(에픽)");
+  assert.equal(state.targets[1].grade, "unique");
+  state.targets[1].locked = true;
+  assert.equal(abilityLockPlan(state, null).rows[1].grade, "epic");
+  state.targets[1] = { type: "abnormal-damage", grade: "legendary", minimum: 10 };
+  state.useAdvanced = true;
+  assert.equal(abilityLockPlan(state, null).rows[1].grade, "legendary");
+});
+
+function useDocument(t) {
+  const original = globalThis.document;
+  class Element extends EventTarget {
+    children = [];
+    dataset = {};
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+    removeAttribute(name) { delete this[name]; }
+    click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
+    setAttribute(name, value) { this[name] = value; }
+  }
+  globalThis.document = { createElement: () => new Element() };
+  t.after(() => { globalThis.document = original; });
+}
+
+test("서큘레이터 우선 확보 줄만 강조하고 목표 옵션의 표시 순서를 유지한다", t => {
+  useDocument(t);
+  const state = { ...setup(), useCirculator: true, normalCirculatorCount: 5 };
+  const result = strategy(state, 5);
+  for (const acquiredLine of [null, 2]) {
+    const board = abilityLockBoard({ state, result, acquiredLine });
+    const content = node => [node.textContent, ...node.children.map(content)].join(" ");
+    assert.doesNotMatch(content(board), /첫\s*줄|아랫줄|둘째\s*줄|셋째\s*줄/);
+    const rows = board.children.filter(el => el.className === "ability-lock-board__row");
+    assert.deepEqual(rows.map(r => r.dataset.key), ["ability-board-lock-0", "ability-board-lock-1", "ability-board-lock-2"]);
+    assert.deepEqual(rows.map(r => r.dataset.priority), ["false", "false", "true"]);
+  }
+});
+
+function startGuide(t, count, progress = {}) {
+  useDocument(t);
+  const state = setup();
+  const result = strategy(state, count);
+  const guide = result.steps[0].economicGuide;
+  const view = { progress };
+  abilityPracticalGuide(guide, null, progress, stage => {
+    view.stage = stage;
+    view.board = abilityLockBoard({ state, result, stage, onAccept: (kept, first) => { view.kept = kept; view.first = first; } });
+  });
+  const all = node => [node, ...node.children.flatMap(all)];
+  view.button = key => all(view.board).find(node => node.dataset.key === "ability-board-" + key);
+  view.check = (kind, index) => {
+    assert.equal(view.board.dataset.step, kind);
+    assert.equal(view.board.dataset.stepIndex, String(index));
+    assert.ok(!all(view.board).some(n => /^(잠금 조건 |목표 .+ 이상$)/u.test(n.textContent)));
+    assert.ok(!all(view.board).some(n => n.textContent === "현재 수치로 만족" || n.textContent === "상세 진행 방법"));
+  };
+  return view;
+}
+
+test("추천 진행 순서에서 확보, 서큘레이터, 명성치와 완료 단계를 오간다", t => {
+  const v = startGuide(t, 25);
+  v.check("lower", 0);
+  assert.ok(!v.button("next"));
+  assert.ok(!v.button("skip"));
+  v.button("value-2-6").click();
+  v.button("next").click();
+  v.check("lower", 1);
+  assert.equal(v.stage.rows[2].locked, true);
+  assert.equal(v.stage.savedLocks, 0);
+  assert.equal(v.button("lock-1").dataset.priority, "true");
+  v.button("value-1-7").click();
+  v.button("next").click();
+  v.check("chaos", 2);
+  assert.ok(!v.button("skip"));
+  assert.equal(v.stage.savedLocks, 0);
+  assert.ok(v.stage.rows.every(row => !row.locked));
+  v.button("value-1-8").click();
+  v.button("value-2-10").click();
+  v.button("next").click();
+  v.check("honor", 3);
+  assert.ok(!v.button("skip"));
+  assert.equal(v.stage.finishing.kept, 6);
+  assert.equal(v.stage.savedLocks, 6);
+  v.button("lock-0").click();
+  v.button("next").click();
+  v.check("done", 4);
+  assert.equal(v.stage.savedLocks, 7);
+  v.button("previous").click();
+  v.check("honor", 3);
+  assert.equal(v.stage.savedLocks, 6);
+  v.button("previous").click();
+  v.check("chaos", 2);
+  v.button("value-2-5").click();
+  v.button("value-1-7").click();
+  assert.equal(v.stage.next, null);
+  v.button("exhausted").click();
+  v.check("honor", 3);
+  assert.equal(v.stage.finishing.kept, 0);
+  assert.equal(v.stage.savedLocks, 0);
+  v.button("skip").click();
+  assert.deepEqual([...v.kept], [[1, 7], [2, 5]]);
+  assert.equal(v.first, "cooldown-skip");
+  v.button("previous").click();
+  assert.ok(!v.button("skip"));
+  v.check("chaos", 2);
+  assert.ok(v.button("exhausted"));
+  v.button("exhausted").click();
+  v.check("honor", 3);
+  assert.ok(v.button("skip"));
+  v.button("value-2-10").click();
+  assert.ok(!v.button("skip"));
+});
+
+test("서큘레이터 후 목표에 도달한 줄과 미달한 줄만 유지하고 미확보 옵션은 남긴다", t => {
+  const v = startGuide(t, 25);
+  v.button("value-2-9").click();
+  v.button("next").click();
+  v.button("value-1-7").click();
+  v.button("next").click();
+  v.button("value-1-8").click();
+  (v.button("exhausted") ?? v.button("next")).click();
+  assert.equal(v.stage.kind, "honor");
+  assert.equal(v.button("skip").textContent, "그대로 넘어가기");
+  v.button("skip").click();
+  assert.deepEqual([...v.kept], [[1, 8], [2, 9]]);
+});
+
+test("한 옵션을 먼저 맞추는 전략에서도 서큘레이터를 다 쓰기 전에는 넘어가기를 제공하지 않는다", t => {
+  useDocument(t);
+  const state = { ...setup(), normalCirculatorCount: 5 };
+  let singleExhausted = false, kept;
+  const board = () => abilityLockBoard({ state, result: strategy(state, singleExhausted ? 0 : 5),
+    acquiredLine: 2, singleExhausted, onAcquire: (line, exhausted) => { singleExhausted = exhausted; },
+    onAccept: values => { kept = values; } });
+  const all = node => [node, ...node.children.flatMap(all)];
+  const action = key => all(board()).find(n => n.dataset.key === "ability-board-" + key);
+  assert.ok(!action("skip"));
+  action("exhausted").click();
+  assert.ok(singleExhausted);
+  action("skip").click();
+  assert.deepEqual([...kept], [[2, null]]);
+  action("previous").click();
+  assert.ok(!action("skip"));
+});
+
+test("조건 미달 수치를 자동 보정하지 않고 동시 확보와 이전 단계 수정도 반영한다", t => {
+  const v = startGuide(t, 0);
+  v.button("lock-2").click();
+  v.button("value-2-5").click();
+  assert.ok(!v.button("next"));
+  assert.ok(!v.button("skip"));
+  v.button("value-2-10").click();
+  v.button("value-1-8").click();
+  v.button("next").click();
+  v.check("honor", 1);
+  assert.ok(!v.button("skip"));
+  assert.equal(v.stage.savedLocks, 6);
+  v.button("previous").click();
+  v.button("clear-1").click();
+  v.button("next").click();
+  v.check("lower", 1);
+  assert.equal(v.stage.savedLocks, 4);
+  assert.equal(v.stage.rows[1].value, null);
+});
+
+test("만족 잠금은 목표를 보존하고 같은 등급의 실제 수치로 남은 비용을 계산한다", () => {
+  const state = setup(4);
+  state.targets[2].acceptedValue = 9;
+  assert.deepEqual(lowerAbilityValues(state.targets[2], 2, false), [9, 8, 7, 6, 5]);
+  assert.deepEqual(lowerAbilityValues({ type: "passive-level", minimum: 1 }, 0, false), []);
+  const targets = remainingAbilityTargets(state);
+  assert.equal(targets[2].minimum, 9);
+  assert.equal(state.targets[2].minimum, 10);
+  const result = strategy({ ...state, targets }, 25);
+  assert.equal(result.expectedCirculators.chaos, 0);
+  assert.equal(result.expectedTotalMeso, strategy(setup(4), 0).expectedTotalMeso);
+  const plan = abilityLockPlan(state, result);
+  assert.equal(plan.rows[2].accepted, "보공 9%");
+  assert.deepEqual(recommended(plan), [0, 1]);
+  state.targets[2].locked = false;
+  assert.equal(remainingAbilityTargets(state)[2].minimum, 10);
+});
+
+test("만족한 줄이 있는 완료 상태와 고급의 실제 배치가 목표 표시 순서와 구분된다", () => {
+  const state = { ...setup(7), useAdvanced: true, acceptedFirstType: "boss-damage" };
+  state.targets.forEach((t, i) => Object.assign(t, { grade: "legendary", minimum: [20, 10, 20][i] }));
+  state.targets[0].acceptedValue = 17;
+  const targets = remainingAbilityTargets(state);
+  assert.equal(targets[0].type, "boss-damage");
+  assert.equal(targets[2].minimum, 17);
+  const plan = abilityLockPlan(state, { complete: true });
+  assert.deepEqual(plan.rows.map(row => row.name), ["재사용", "상추뎀", "보공"]);
+  assert.equal(plan.rows[0].accepted, "재사용 17%");
+  assert.match(plan.hint, /현재 수치를 유지/);
+  assert.doesNotMatch(plan.hint, /모든 목표를 달성/);
+});

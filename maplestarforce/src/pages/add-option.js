@@ -31,7 +31,7 @@ import {
   normalizePotentialTargetChance,
 } from "../shared/potential-target-ui.js";
 import { renderToolNav } from "../shared/shell.js";
-import { chip, field, numberInput, toggleChip } from "../shared/ui.js";
+import { chip, field, numberInput, switchButton } from "../shared/ui.js";
 import {
   MAN,
   card,
@@ -527,12 +527,6 @@ function choice(key, value, label, onAfter) {
   }));
 }
 
-function toggle(key, label) {
-  return toggleChip(label, state[key] === true, () => update(() => {
-    state[key] = !state[key];
-  }));
-}
-
 function setupSection(title, className, ...children) {
   const section = element("section", `add-option-setup-section ${className}`);
   section.append(
@@ -549,7 +543,9 @@ function equipmentSection() {
     chipRow(
       choice("weapon", false, "방어구·장신구"),
       choice("weapon", true, "무기"),
-      toggle("boss", "보스 장비"),
+      switchButton("보스 장비", state.boss, () => update(() => {
+        state.boss = !state.boss;
+      }), { key: "boss" }),
     ),
     row(field("장비 레벨", num("itemLevel", { min: "0", max: "250" }))),
     targetSection(),

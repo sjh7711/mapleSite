@@ -7,7 +7,7 @@ import {
   getPetiteRouteProbability,
 } from "maple-core/pet";
 import { renderToolNav } from "../shared/shell.js";
-import { chip, field, numberInput } from "../shared/ui.js";
+import { chip, field, numberInput, switchButton } from "../shared/ui.js";
 import {
   card,
   cardWithHead,
@@ -145,11 +145,14 @@ function update(mutator) {
   render();
 }
 
+function eventProbabilityLabel() {
+  const rate = state.wonderBlackEvent ? 9.96 * (1 + state.wonderBlackEventIncreasePercent / 100) : 9.96;
+  return `${Number(rate.toFixed(3))}%`;
+}
+
 function refreshResult() {
   const eventDescription = root.querySelector(".pet-black-event__description");
-  if (eventDescription) eventDescription.textContent = state.wonderBlackEvent
-    ? `ON ${(9.96 * (1 + state.wonderBlackEventIncreasePercent / 100)).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}%`
-    : "OFF 9.96%";
+  if (eventDescription) eventDescription.textContent = eventProbabilityLabel();
 
   const result = root.querySelector(".calculator-result");
   if (!result) return;
@@ -349,25 +352,15 @@ function makeTable(headers, rows, className = "source-table") {
 }
 
 function eventControl() {
-  const box = element("div", "pet-draw-setting pet-black-event");
-  const copy = element("div", "pet-black-event__copy");
-  copy.append(
-    element("span", "pet-black-event__title", "원더 블랙 이벤트"),
-    element(
-      "span",
-      "pet-black-event__description",
-      state.wonderBlackEvent
-        ? `ON ${(9.96 * (1 + state.wonderBlackEventIncreasePercent / 100)).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}%`
-        : "OFF 9.96%",
-    ),
-  );
-  const controls = element("div", "pet-black-event__controls");
-  controls.append(
-    chip("OFF", !state.wonderBlackEvent, () => setChoice("wonderBlackEvent", false)),
-    chip("ON", state.wonderBlackEvent, () => setChoice("wonderBlackEvent", true)),
-  );
-  box.append(copy, controls);
-  return box;
+  const label = "원더 블랙 이벤트";
+  const button = switchButton(label, state.wonderBlackEvent,
+    () => setChoice("wonderBlackEvent", !state.wonderBlackEvent), { key: "wonderBlackEvent" });
+  const rate = element("span", "pet-black-event__description", eventProbabilityLabel());
+  rate.id = "wonder-black-rate";
+  button.setAttribute("aria-label", label);
+  button.setAttribute("aria-describedby", rate.id);
+  button.querySelector(".setting-switch__label").append(rate);
+  return button;
 }
 
 function targetCard() {
@@ -399,32 +392,10 @@ function targetCard() {
     ),
   );
 
-  const cashPurchase = element("div", "pet-draw-setting pet-black-event");
-  const cashPurchaseCopy = element("div", "pet-black-event__copy");
-  cashPurchaseCopy.append(
-    element(
-      "span",
-      "pet-black-event__title",
-      "원더베리 캐시 구매 허용",
-    ),
-  );
-  const cashPurchaseControls = element(
-    "div",
-    "pet-black-event__controls",
-  );
-  cashPurchaseControls.append(
-    chip(
-      "OFF",
-      !state.wonderBerryCashPurchaseAllowed,
-      () => setChoice("wonderBerryCashPurchaseAllowed", false),
-    ),
-    chip(
-      "ON",
-      state.wonderBerryCashPurchaseAllowed,
-      () => setChoice("wonderBerryCashPurchaseAllowed", true),
-    ),
-  );
-  cashPurchase.append(cashPurchaseCopy, cashPurchaseControls);
+  const cashPurchase = switchButton("캐시 구매 허용", state.wonderBerryCashPurchaseAllowed,
+    () => setChoice("wonderBerryCashPurchaseAllowed", !state.wonderBerryCashPurchaseAllowed),
+    { key: "wonderBerryCashPurchaseAllowed" });
+  cashPurchase.title = "원더베리 캐시 구매 허용";
 
   const settings = element("div", "pet-draw-settings");
   settings.append(

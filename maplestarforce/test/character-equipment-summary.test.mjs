@@ -95,7 +95,7 @@ test("윗잠과 아랫잠의 유효 옵션을 소수 둘째 자리 형식으로 
     null,
     { attackType: "magic" },
   );
-  assert.equal(magicRows[0].value, "마18% + 4.50% 급");
+  assert.equal(magicRows[0].value, "마18% + 주스탯 4.50% 급");
 });
 
 test("장착 장비의 잠재 %급은 메소 재설정 기댓값으로 계산한다", async () => {
@@ -437,7 +437,7 @@ test("누락된 잠재·추옵은 0급으로 오인하지 않는다", () => {
   assert.equal(getCharacterEquipmentMetric(item, "flame"), null);
 });
 
-test("무기류 상세는 공격 옵션을 +로 묶고 일반 %급을 마지막에 둔다", () => {
+test("무기류 상세는 공격 옵션을 +로 묶고 주스탯 %급을 마지막에 둔다", () => {
   assert.deepEqual(
     getCharacterEquipmentDetailRows(
       {
@@ -466,9 +466,9 @@ test("무기류 상세는 공격 옵션을 +로 묶고 일반 %급을 마지막�
       {
         key: "upper",
         label: "윗잠",
-        value: "공18% + 보공40% + 뎀9% + 크뎀8% + 30.90% 급",
+        value: "공18% + 보공40% + 뎀9% + 크뎀8% + 주스탯 30.90% 급",
       },
-      { key: "lower", label: "아랫잠", value: "공3% + 9.00% 급" },
+      { key: "lower", label: "아랫잠", value: "공3% + 주스탯 9.00% 급" },
       { key: "flame", label: "추옵", value: "1추 뎀 12.35% 급" },
     ],
   );
@@ -510,12 +510,24 @@ test("무기·보조무기·엠블렘의 잠재 합계값 앞에 공마 기준�
   for (const part of ["무기", "보조무기", "엠블렘"]) {
     const rows = getCharacterEquipmentDetailRows({ ...item, part }, expectations, profile);
     assert.match(rows[0].spec, /^공\/마 \d+(?:\.\d+)?% 급 = 공18% \+ 보공40%$/u);
-    assert.match(rows[1].spec, /^공\/마 \d+(?:\.\d+)?% 급 = 공21% \+ 6\.79% 급$/u);
+    assert.match(rows[1].spec, /^공\/마 \d+(?:\.\d+)?% 급 = 공21% \+ 주스탯 6\.79% 급$/u);
     assert.equal(rows[2].label, "잠재 합계");
     assert.equal(rows[2].spec, "공/마 54.00% 급");
     assert.equal(rows[2].expectation, "메소 재설정 기댓값 1082.98억 메소");
     if (part === "무기") assert.equal(rows[3].spec, "1추 뎀 12.00% 급");
   }
+});
+
+test("엠블렘 아랫잠은 마력과 주스탯 환산을 구분하고 HP·올스탯 표기를 유지한다", () => {
+  const lower = (statModel) => getCharacterEquipmentDetailRows({
+    part: "엠블렘",
+    additionalPotentialSummary: { attackMagicPercent: 21, statEquivalentPercent: 9 },
+  }, null, {
+    attackType: "magic", statModel, statEquivalence: { allStatPercentToMainPercent: 3 },
+  })[1].value;
+  assert.equal(lower(), "마21% + 주스탯 9.00% 급");
+  assert.equal(lower("xenon"), "마21% + 올스탯 3.00% 급");
+  assert.equal(lower("demon-avenger"), "마21% + HP +9%");
 });
 
 test("무기류 아이콘 요약은 모든 유효 옵션을 +로 묶는다", () => {

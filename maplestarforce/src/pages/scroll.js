@@ -13,7 +13,7 @@ import {
   traceSuccessRate,
 } from "maple-core/scroll";
 import { renderToolNav } from "../shared/shell.js";
-import { chip, field, numberInput, toggleChip } from "../shared/ui.js";
+import { chip, field, numberInput, switchButton, toggleChip } from "../shared/ui.js";
 import {
   card,
   details,
@@ -491,17 +491,7 @@ function returnFirstWorkOption(disabled = false) {
   const option = element("div", "scroll-chaos-first");
   option.dataset.disabled = String(disabled);
   option.append(
-    chipRow([
-      toggleChip(
-        "놀긍 첫작",
-        !disabled && state.returnFirst === true,
-        () => {
-          state.returnFirst = !state.returnFirst;
-          render();
-        },
-        disabled,
-      ),
-    ]),
+    chipRow([toggle("returnFirst", "놀긍 첫작", disabled)]),
   );
   return option;
 }
@@ -787,14 +777,14 @@ function num(key, options = {}) {
 }
 
 function toggle(key, label, disabled = false) {
-  return toggleChip(
+  return switchButton(
     label,
     !disabled && state[key] === true,
     () => {
       state[key] = !state[key];
       render();
     },
-    disabled,
+    { key, disabled },
   );
 }
 

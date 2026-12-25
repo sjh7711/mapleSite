@@ -31,10 +31,11 @@ test("원더 블랙 이벤트를 저장하고 증가율 입력을 계산에 전�
   assert.doesNotMatch(source, /원더 블랙 확률 증가 이벤트/);
   assert.match(source, /wonderBlackEventIncreasePercent: 20/);
   assert.match(source, /wonderBlackEventIncreasePercent: state\.wonderBlackEventIncreasePercent/);
-  assert.match(source, /OFF 9\.96%/);
+  assert.match(source, /state\.wonderBlackEvent \? 9\.96 \* .* : 9\.96;/);
   assert.doesNotMatch(source, /2026-06-25 10:00 이후 확률/);
-  assert.match(source, /chip\("OFF"/);
-  assert.match(source, /chip\("ON"/);
+  assert.match(source, /switchButton\(label, state\.wonderBlackEvent,/);
+  assert.match(source, /setChoice\("wonderBlackEvent", !state\.wonderBlackEvent\)/);
+  assert.doesNotMatch(source, /chip\("(?:OFF|ON)"|OFF 9\.96%/);
   assert.doesNotMatch(source, /공식 2026-06-18~25 적용 확률/);
 });
 
@@ -69,8 +70,8 @@ test("뽑기 설정에서 자석펫 1·2·3마리 목표를 선택한다", async
   assert.match(targetCardSource, /원더베리 캐시 구매 허용/);
   assert.doesNotMatch(targetCardSource, /ON · 11개/);
   assert.doesNotMatch(targetCardSource, /state\.wonderBerryCashPurchaseAllowed[\s\S]*\? `ON ·/);
-  assert.match(targetCardSource, /setChoice\("wonderBerryCashPurchaseAllowed", false\)/);
-  assert.match(targetCardSource, /setChoice\("wonderBerryCashPurchaseAllowed", true\)/);
+  assert.match(targetCardSource, /switchButton\("캐시 구매 허용", state\.wonderBerryCashPurchaseAllowed,/);
+  assert.match(targetCardSource, /setChoice\("wonderBerryCashPurchaseAllowed", !state\.wonderBerryCashPurchaseAllowed\)/);
   assert.match(targetCardSource, /settings\.append\([\s\S]*cashPurchase,[\s\S]*outputTradeability/);
   assert.match(
     source,
@@ -86,7 +87,7 @@ test("뽑기 설정에서 자석펫 1·2·3마리 목표를 선택한다", async
   assert.doesNotMatch(source, /같은 기수나 특정 외형을 구분하지 않고/);
   assert.match(
     css,
-    /\.page--pet \.pet-draw-settings\s*\{[\s\S]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/,
+    /\.page--pet \.pet-draw-settings\s*\{[\s\S]*grid-template-columns: max-content 1\.1fr 1fr minmax\(110px, 0\.8fr\)/,
   );
   assert.match(
     css,
@@ -675,8 +676,8 @@ test("자석펫 결과는 데스크톱 고정 2열과 모바일 1열을 지원�
     read("../src/calculator.css"),
   ]);
   assert.match(css, /\.page--pet \.calculator-grid\s*\{[\s\S]*420px/);
-  assert.match(css, /\.page--pet \.pet-black-event__copy/);
-  assert.match(css, /\.page--pet \.pet-black-event__controls\s*\{[\s\S]*justify-content: flex-start/);
+  assert.match(css, /\.page--pet \.pet-black-event__description/);
+  assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.pet-draw-settings \.setting-switch\s*\{\s*flex-direction: row/);
   assert.match(css, /\.page--pet \.pet-purchase-threshold/);
   assert.match(
     source,

@@ -2,6 +2,7 @@ import { calculateHexaStat, createHexaStatBudget, maxGrade, maxLevel, minResetGr
 import { createReachChanceControl, createReachComparison, element, formatProbability } from "../shared/calculator-ui.js";
 import { calculatorStorage, registerResultShare } from "../shared/result-share-state.js";
 import { renderToolNav } from "../shared/shell.js";
+import { setSwitchState, switchButton } from "../shared/ui.js";
 
 const storageKey = "maplestarforce:hexa-stat:v1";
 const defaults = { main: 6, sub1: 4, sub2: 3, target: 8, event: false, goalProbability: null };
@@ -36,7 +37,13 @@ for (const name of ["main", "sub1", "sub2", "target"]) {
   }
   select.value = state[name];
 }
-form.elements.namedItem("event").checked = state.event;
+const eventSwitch = switchButton("썬데이 메이플", state.event, () => {
+  state.event = !state.event;
+  setSwitchState(eventSwitch, state.event);
+  save();
+  render();
+});
+form.querySelector(".hexa-event").append(eventSwitch);
 
 function save() {
   if (state.main + state.sub1 + state.sub2 <= maxGrade) {
@@ -114,8 +121,7 @@ function render() {
 
 form.addEventListener("submit", (event) => event.preventDefault());
 form.addEventListener("change", ({ target }) => {
-  if (target.name === "event") state.event = target.checked;
-  else state[target.name] = Number(target.value);
+  state[target.name] = Number(target.value);
   save();
   render();
 });

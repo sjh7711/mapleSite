@@ -935,7 +935,7 @@ function calculateHonorCompletionPlan({
 
   for (let completed = popcount(goalMask) - 1; completed >= 0; completed -= 1) {
     for (let mask = 0; mask < 8; mask += 1) {
-      if ((mask & ~goalMask) || popcount(mask) !== completed) continue;
+      if ((mask & ~goalMask) || (mask & initialMask) !== initialMask || popcount(mask) !== completed) continue;
       const { distribution, collisions } = honorTransitionDistribution(targets, mask, swapLower, method, exactGrades);
       const progressEvents = [];
       for (let outcomeMask = 0; outcomeMask < distribution.length; outcomeMask += 1) {
@@ -1109,7 +1109,7 @@ const STRATEGY_OPTION_NAMES = Object.freeze({
   "attack-speed": "공속", "max-hp-percent": "최대 HP", "max-mp-percent": "최대 MP",
 });
 
-function strategyTargetName(target) {
+export function strategyTargetName(target) {
   return STRATEGY_OPTION_NAMES[target.type] ?? OPTIONS_BY_ID.get(target.type)?.label ?? target.type;
 }
 
@@ -1789,6 +1789,8 @@ function calculateAbilityOptimalStrategyOrdered({
     steps.push({
       method: "honor",
       title: "일반 재설정 진행 순서",
+      // Preserve the selected line so clients never have to parse the localized instructions.
+      ...(best.miracleLine < 0 ? { firstTargetLine: regular.order[0] } : {}),
       priority: best.priority,
       lockNotes: best.lockNotes,
       fallbackPriority: best.miracleLine >= 0 ? best.fallbackPriority : [],
@@ -2284,7 +2286,7 @@ function withAbyssCompletionStrategy(options, current) {
         steps: [{ method, title: `${methodName} 진행 순서`, ...continuation }] },
       ...(unlimited ? [] : [{ label: `${strategyTargetName(target)} 목표 수치 미달`, steps: current.steps }])];
       addCandidate("abyss-single-line", vector, [
-        { method: acquisitionMethod, title: "한 줄의 종류·등급 먼저 확보",
+        { method: acquisitionMethod, title: "한 줄의 종류·등급 먼저 확보", firstTargetLine: line,
           priority: [describeStrategyTarget(acquired[line], line, { swapLower, includeGrade: true }) + " 확보"],
           expectedResets: acquisition.expectedResets, expectedMeso: acquisition.expectedMeso },
         { method: "abyss", title: `${strategyTargetName(target)} 목표 수치 맞추기`,
@@ -2629,15 +2631,81 @@ export function createAbilityRouteSimulationApi(method, settings = {}) {
     },
   };
 }
+// A user lock is an already satisfied goal. Every next state must contain it.
+// Whole-result circulators and placement changes cannot preserve individual lines.
+function lockedAbilityStrategy(options, initialMask) {
+  const method = options.useAdvanced ? "advanced" : "honor";
+  const targets = normalizeStrategyTargets(options.targets, method);
+  const selected = targets.filter(target => target.type);
+  if (new Set(selected.map(target => target.type)).size !== selected.length)
+    return emptyStrategyResult("어빌리티에는 같은 종류의 옵션이 중복해서 등장하지 않습니다.");
+  const swapLower = options.swapLower !== false && !(initialMask & 0b110);
+  const legendaries = targets.reduce((mask,t,i) =>
+    i && t.type && t.grade === "legendary" ? mask | (1 << i) : mask, 0);
+  const goal = targets.reduce((mask,t,i) => t.type ? mask | (1 << i) : mask, 0);
+  const settings = { halfHonor: options.halfHonor, honorPricePer5000: options.honorPricePer5000, swapLower };
+  const completion = calculateHonorCompletionPlan({ ...settings, method, targets, initialMask });
+  const routes = [];
+  function compareRoute(normalGoal) {
+    const steps = [], reachPlan = [];
+    let expectedHonor = 0, expectedMeso = 0, expectedNormalResets = 0, expectedAdvancedResets = 0;
+    function stage(plan, mode, lines, start) {
+      if (plan.goalMask === start) return;
+      const attempts = plan.expectedResetsByMask[start];
+      if (mode === "honor") expectedNormalResets += attempts;
+      else expectedAdvancedResets += attempts;
+      expectedHonor += plan.expectedHonorByMask[start];
+      expectedMeso += plan.expectedMesoByMask[start];
+      steps.push({
+        method: mode, title: mode === "honor" ? "일반 재설정 진행 순서" : "고급 재설정 진행 순서",
+        ...describeAbilityLockGuide({ targets: lines, plan, initialMask: start, swapLower,
+          includeGrades: mode === "advanced", acquiring: plan.goalMask !== goal }),
+        expectedResets: attempts, expectedMeso: plan.expectedMesoByMask[start],
+      });
+      if (options.includeReachModel) reachPlan.push(abilityCompletionReachStep(plan, start));
+    }
+    if (normalGoal !== initialMask) {
+      const lines = targets.map((t,i) => normalGoal & (1 << i) ? t : { ...t, type: "" });
+      stage(calculateHonorCompletionPlan({ ...settings, method: "honor", targets: lines, initialMask }),
+        "honor", lines, initialMask);
+    }
+    stage(completion, method, targets, normalGoal);
+    if (!Number.isFinite(expectedHonor)) return;
+    routes.push({
+      expectedHonor, expectedMeso, expectedNormalResets, expectedAdvancedResets,
+      expectedHonorResets: expectedNormalResets + expectedAdvancedResets,
+      expectedCirculators: { miracle: 0, black: 0, chaos: 0, abyss: 0 },
+      baselineHonor: completion.expectedHonor, honorSaved: Math.max(0, completion.expectedHonor - expectedHonor),
+      steps, resetMethod: method, strategyMode: "locked-completion", error: null,
+      complete: goal === initialMask, lockCount: popcount(initialMask),
+      advancedUnnecessary: options.useAdvanced && expectedNormalResets > 0 && !expectedAdvancedResets,
+      ...(options.includeReachModel ? { reachPlan } : {}),
+    });
+  }
+  compareRoute(initialMask);
+  // In advanced mode we can finish one or both remaining goals with honor first,
+  // unless the existing locks include a legendary lower line.
+  if (options.useAdvanced && !(initialMask & legendaries)) {
+    const available = goal & ~(initialMask | legendaries);
+    for (let seed = available; seed; seed = (seed - 1) & available) compareRoute(initialMask | seed);
+  }
+  routes.sort((a,b) => abilityStrategyScore(options,a) - abilityStrategyScore(options,b)
+    || a.expectedMeso - b.expectedMeso || a.expectedHonorResets - b.expectedHonorResets);
+  return routes[0] ?? emptyStrategyResult("선택한 목표를 완성할 수 있는 전략을 찾지 못했습니다.");
+}
+
 function calculateAbilityOptimalStrategyInternal(options) {
+  const initialMask = (options.targets ?? []).slice(0, 3).reduce((mask, target, line) =>
+    target?.locked && OPTIONS_BY_ID.has(target.type) ? mask | (1 << line) : mask, 0);
+  if (!options.useAdvanced && options.targets?.slice(1).some((target) => target?.type && target.grade === "legendary")) {
+    return emptyStrategyResult("아랫줄 레전드리 목표는 고급 재설정 사용을 켜주세요.");
+  }
+  if (initialMask) return lockedAbilityStrategy(options, initialMask);
   if (options.useAdvanced) {
     const current = withAbyssCompletionStrategy(options,
       calculateAbilityAdvancedOptimalStrategy({ ...options, allowAbyss: false }));
     const placed = options.comparePlacements ? recommendAbilityTargetPlacement(options, current) : current;
     return options.honorPricePer5000 === undefined ? withFlexibleAbilityStrategy(options, placed) : placed;
-  }
-  if (options.targets?.slice(1).some((target) => target?.type && target.grade === "legendary")) {
-    return emptyStrategyResult("아랫줄 레전드리 목표는 고급 재설정 사용을 켜주세요.");
   }
   const adaptive = calculateAbilityOptimalStrategyLegacy(options);
   const ordered = calculateAbilityOptimalStrategyOrdered(options);

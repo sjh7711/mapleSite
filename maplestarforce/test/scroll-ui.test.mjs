@@ -289,7 +289,8 @@ test("첫작놀긍 선택과 목표 입력은 놀긍 설정 카드 안에 표시
   assert.match(chaosCardSource, /"최종 스탯 평균"/);
   assert.match(renderSource, /const showsChaosSettings = method\.kind === "slot" \|\| usesChaos/);
   assert.match(source, /toggle\("chaosFirst", "첫작놀긍"\)/);
-  assert.match(source, /"놀긍 첫작",[\s\S]*!disabled && state\.returnFirst/);
+  assert.match(source, /toggle\("returnFirst", "놀긍 첫작", disabled\)/);
+  assert.match(source, /return switchButton\(\s*label,\s*!disabled && state\[key\] === true/);
   assert.match(source, /delete state\.returnFirstRate/);
   assert.doesNotMatch(source, /황금망치/);
   assert.doesNotMatch(source, /card\(\s*"첫 작 놀긍"/);
