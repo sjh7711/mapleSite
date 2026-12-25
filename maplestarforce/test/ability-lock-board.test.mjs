@@ -13,11 +13,15 @@ function setup(mask = 0, swapLower = true) {
   return { targets, swapLower };
 }
 
-function strategy(state, count) {
-  return recommendedAbilityStrategy(calculateAbilityOptimalStrategy({
+function strategies(state, count) {
+  return calculateAbilityOptimalStrategy({
     ...state, honorPricePer5000: 1_000_000, includePractical: true,
     allowBlack: false, allowMiracle: false, allowChaos: count > 0, chaosCount: count,
-  }), false);
+  });
+}
+
+function strategy(state, count) {
+  return recommendedAbilityStrategy(strategies(state, count), false);
 }
 
 function calculate(state, count = 0) {
@@ -187,10 +191,10 @@ test("서큘레이터 우선 확보 줄만 강조하고 목표 옵션의 표시 
   }
 });
 
-function startGuide(t, count, progress = {}) {
+function startGuide(t, count, progress = {}, state = setup()) {
   useDocument(t);
-  const state = setup();
-  const result = strategy(state, count);
+  // Exercise the staged guide even when adaptive locks win the cost comparison.
+  const result = strategies(state, count).practicalStrategy;
   const guide = result.steps[0].economicGuide;
   const view = { progress };
   abilityPracticalGuide(guide, null, progress, stage => {
@@ -289,7 +293,7 @@ test("한 옵션을 먼저 맞추는 전략에서도 서큘레이터를 다 쓰�
   assert.ok(!action("skip"));
   action("exhausted").click();
   assert.ok(singleExhausted);
-  assert.match(orderLines(board()).join(" "), /소진.*보공 우선 확보.*재사용.*상추뎀/);
+  assert.match(orderLines(board()).join(" "), /소진.*보공 10% 맞추기.*재사용.*상추뎀.*순서 무관/);
   action("skip").click();
   assert.deepEqual([...kept], [[2, null]]);
   action("previous").click();
@@ -394,9 +398,75 @@ test("전체 순서 요약은 실제 확보 경로를 따르고 이미 충족한
   assert.deepEqual(orderLines(v.board), ["명성치로 상추뎀 · 보공 함께 확보", "명성치로 재사용 맞추기"]);
 });
 
-test("서큘레이터를 쓰지 않는 전체 순서 요약은 옵션 확보와 남은 목표만 안내한다", t => {
-  const v = startGuide(t, 0);
-  assert.deepEqual(orderLines(v.board), ["명성치로 보공 확보", "상추뎀 추가 확보", "명성치로 재사용 맞추기"]);
+test("서큘레이터가 없으면 더 싼 경로를 표시하고 보공 잠금 후 재사용과 상추뎀 순서를 고정하지 않는다", t => {
+  useDocument(t);
+  for (const reverse of [false, true]) {
+    const state = setup();
+    if (reverse) [state.targets[1], state.targets[2]] = [state.targets[2], state.targets[1]];
+    const options = strategies(state, 0);
+    const result = recommendedAbilityStrategy(options, false);
+    assert.ok(result.expectedTotalMeso < options.practicalStrategy.expectedTotalMeso);
+    assert.ok(Math.abs(result.expectedTotalMeso - 10_045_066_301) < 1);
+    const lines = orderLines(abilityLockBoard({ state, result }));
+    assert.equal(lines.length, 2);
+    assert.match(lines[0], /보공 10%/);
+    assert.match(lines[1], /재사용 20%.*상추뎀 8%.*순서 무관/);
+    state.targets[reverse ? 1 : 2].locked = true;
+    assert.deepEqual(recommended(calculate(state)), [0, reverse ? 2 : 1]);
+  }
+});
+
+test("일반 공격력 12 이상은 저장 등급과 무관하게 에픽 12와 유니크 15·18·21을 모두 인정한다", () => {
+  for (const grade of ["epic", "unique"]) {
+    const state = setup();
+    state.targets[1] = { type: "attack", grade, minimum: 12 };
+    const result = strategy(state, 0);
+    assert.ok(Math.abs(result.expectedTotalMeso - 7_318_801_022) < 1);
+    assert.equal(abilityLockPlan(state, result).rows[1].grade, "epic");
+    assert.ok(Math.abs(strategy({ ...state, halfHonor: true }, 0).expectedTotalMeso * 2 - result.expectedTotalMeso) < 1);
+    state.targets[2].locked = true;
+    assert.deepEqual(recommended(calculate(state)), [0, 1]);
+    assert.ok(Math.abs(strategy(state, 0).expectedTotalMeso - 1_771_668_409) < 1);
+  }
+});
+
+test("나이트로드는 남은 서큘레이터 4개에서 계속 사용하고 3개부터 공격력 21을 잠근다", t => {
+  const state = setup();
+  state.targets[0].type = "boss-damage";
+  state.targets[2] = { type: "attack", grade: "unique", minimum: 21 };
+  const v = startGuide(t, 5, {}, state);
+  v.button("value-2-18").click();
+  v.button("next").click();
+  v.button("value-1-7").click();
+  v.button("next").click();
+  v.check("chaos", 2);
+  v.button("value-2-21").click();
+  assert.equal(v.stage.remaining, 5);
+  v.button("use-chaos").click();
+  assert.equal(v.stage.remaining, 4);
+  assert.match(v.stage.hint, /계속 사용/);
+  assert.equal(v.stage.next, null);
+  v.button("use-chaos").click();
+  assert.equal(v.stage.remaining, 3);
+  assert.match(v.stage.hint, /멈추세요.*공격력 21 잠금.*명성치/);
+  assert.deepEqual(v.stage.rows.map(r => r.priority), [false, false, true]);
+  v.stage.setRemaining(1);
+  v.button("next").click();
+  v.check("honor", 3);
+  assert.equal(v.stage.savedLocks, 4);
+  v.button("previous").click();
+  assert.equal(v.stage.remaining, 1);
+  v.stage.setRemaining(8);
+  assert.equal(v.stage.remaining, 5);
+  assert.equal(v.stage.next, null);
+  v.stage.setRemaining(-1);
+  assert.equal(v.stage.remaining, 0);
+  assert.equal(v.button("use-chaos").disabled, true);
+  assert.match(v.stage.hint, /모두 사용.*공격력 21/);
+  v.button("value-2-18").click();
+  assert.equal(v.stage.remaining, 0);
+  v.button("next").click();
+  assert.equal(v.stage.savedLocks, 0);
 });
 
 test("고급 재설정은 아랫줄 두 개를 잠그고 첫 줄의 남은 유효옵 수치만 입력받는다", () => {

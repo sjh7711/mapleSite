@@ -660,6 +660,29 @@
   gap: 6px;
 }
 
+.page--ability .ability-chaos-stock {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.page--ability .ability-chaos-stock label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.page--ability .ability-chaos-stock input {
+  width: 5.5rem;
+  min-height: 32px;
+  padding: 5px 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .page--ability .ability-lock-board__stage .chip,
 .page--ability .ability-board-values .chip {
   font-size: .8rem;

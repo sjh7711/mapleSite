@@ -1,4 +1,4 @@
-import { ABILITY_GRADES, getAbilityOption, getAbilityTargetValues, strategyTargetName } from "maple-core/ability";
+import { ABILITY_GRADES, getAbilityOption, getAbilityTargetValues, honorTargetGrade, strategyTargetName } from "maple-core/ability";
 import { element, formatMeso } from "./calculator-ui.js";
 
 function goalText(target) {
@@ -12,9 +12,7 @@ function goalText(target) {
 function displayGrade(target, line, advanced) {
   if (!line) return "legendary";
   if (advanced) return target.grade;
-  const matches = ["unique", "epic"].filter(grade =>
-    getAbilityTargetValues(target.type, line, "black", grade).includes(Number(target.minimum)));
-  return matches.length === 1 ? matches[0] : target.grade;
+  return honorTargetGrade(target.type, line, target.minimum, target.grade);
 }
 
 // Keep the desired minimum in the editor. Only the actual, explicitly
@@ -167,6 +165,29 @@ function stageAction(label, onClick, key) {
   button.dataset.key = `ability-board-${key}`;
   button.addEventListener("click", onClick);
   return button;
+}
+
+function chaosInventory(stage) {
+  const inventory = element("div", "ability-lock-board__stage ability-chaos-stock");
+  const label = element("label", "", "남은 서큘레이터");
+  const input = element("input");
+  input.type = "number";
+  input.inputMode = "numeric";
+  input.min = "0";
+  input.max = String(stage.maximum);
+  input.value = String(stage.remaining);
+  input.dataset.key = "ability-board-remaining";
+  input.addEventListener("input", () => {
+    if (!input.value) return;
+    stage.setRemaining(Number(input.value));
+    if (input.isConnected) input.value = String(stage.remaining);
+  });
+  input.addEventListener("blur", () => { if (!input.value) input.value = String(stage.remaining); });
+  label.append(input);
+  const use = stageAction("1개 사용", () => stage.setRemaining(stage.remaining - 1), "use-chaos");
+  use.disabled = stage.remaining === 0;
+  inventory.append(label, use);
+  return inventory;
 }
 
 function appendStageRow(board, button, grade, row, stage) {
@@ -336,6 +357,7 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
     nav.append(element("strong", "", `${stage.index + 1}단계 · ${stage.title}`));
     if (stage.previous) nav.append(stageAction("이전 단계", stage.previous, "previous"));
     board.append(nav);
+    if (stage.setRemaining) board.append(chaosInventory(stage));
   }
   for (const row of rows) {
     const { line, goal, locked, recommended, interim } = row;
@@ -364,7 +386,9 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
     const icon = element("span", interim ? "ability-option__arrow" : "ability-option__lock");
     icon.setAttribute("aria-hidden", "true");
     action.append(icon);
-    button.append(element("span", "ability-option__grade", grade?.label ?? ""),
+    const gradeLabel = !state.useAdvanced && row.grade === "epic" && !interim && !row.accepted
+      ? "에픽 이상" : grade?.label ?? "";
+    button.append(element("span", "ability-option__grade", gradeLabel),
       element("strong", "ability-option", name), action);
     button.addEventListener("click", () => interim ? onAcquire(pending ? null : line) : onToggle(line));
     board.append(button);

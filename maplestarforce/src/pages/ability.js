@@ -11,6 +11,7 @@ import {
   getAbilityOption,
   getAbilityTargetOptions,
   getAbilityTargetValues,
+  honorTargetGrade,
   recommendedAbilityStrategy,
 } from "maple-core/ability";
 import { abilityLockBoard, lowerAbilityValues, remainingAbilityTargets } from "../shared/ability-lock-board.js";
@@ -127,8 +128,10 @@ const defaults = {
 function safeLoad() {
   try {
     const saved = JSON.parse(calculatorStorage.getItem(STORAGE_KEY));
-    const savedLocks = Array.isArray(saved?.targets) && saved.targets.some(t => t?.type && t.locked);
-    const useAdvanced = isSharedResult() || savedLocks ? saved?.useAdvanced === true : defaults.useAdvanced;
+    // Repair older saves that switched to normal while retaining legendary lower goals.
+    const legendaryLower = Array.isArray(saved?.targets) &&
+      saved.targets.slice(1, 3).some(t => t?.type && t.grade === "legendary");
+    const useAdvanced = saved?.useAdvanced === true || (!isSharedResult() && legendaryLower);
     const normalCirculatorCount = normalizeCirculatorCount(saved?.normalCirculatorCount ??
       (normalizeCirculatorCount(saved?.blackCount) + normalizeCirculatorCount(saved?.chaosCount)));
     const legacyAbyssCount = normalizeCirculatorCount(saved?.advancedCirculatorCount ?? saved?.abyssCount);
@@ -428,6 +431,7 @@ function inferTargetGrade(type, line, method, minimum, fallback = "unique") {
     if (grades.includes(fallback) && getAbilityTargetValues(type, line, method, fallback).includes(Number(minimum))) return fallback;
     return grades.find((grade) => getAbilityTargetValues(type, line, method, grade).includes(Number(minimum))) ?? "legendary";
   }
+  if (method === "honor") return honorTargetGrade(type, line, minimum, fallback);
   if (!valueOnlyMethod(method) || !type) return fallback === "epic" ? "epic" : "unique";
   const uniqueValues = getAbilityTargetValues(type, line, method, "unique");
   return uniqueValues.includes(Number(minimum)) ? "unique" : "epic";
@@ -706,8 +710,7 @@ function setupCard() {
     update(() => {
       state.method = method;
       state.useAdvanced = resetFamily === "advanced";
-      if (family !== resetFamily) resetTargets();
-      else normalizeMethodTargets();
+      normalizeMethodTargets();
     });
   }
 

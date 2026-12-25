@@ -727,6 +727,21 @@ function popcount(value) {
   return count;
 }
 
+// Honor goals are thresholds across both lower-line grades. Older saves
+// can still carry the grade of the previously selected threshold.
+export function honorTargetGrade(type, line, minimum, fallback = "unique") {
+  if (Number(line) === 0) return "legendary";
+  const entry = OPTIONS_BY_ID.get(type);
+  const grades = ["unique", "epic"].filter(grade => rawValues(entry, grade).includes(Number(minimum)));
+  return grades.length === 1 ? grades[0] : fallback === "epic" ? "epic" : "unique";
+}
+
+function honorLowerGrades(target) {
+  const entry = OPTIONS_BY_ID.get(target.type);
+  return ["unique", "epic"].filter(grade => optionWeight(entry, grade, "honor") > 0 &&
+    rawValues(entry, grade).some(value => value >= target.minimum));
+}
+
 function normalizeStrategyTargets(targets, method = "honor") {
   return Array.from({ length: 3 }, (_, line) => {
     const target = targets[line] ?? {};
@@ -736,8 +751,8 @@ function normalizeStrategyTargets(targets, method = "honor") {
       minimum: Number(target.minimum) || 0,
       grade: line === 0
         ? "legendary"
-        : method === "advanced" && target.grade === "legendary" ? "legendary"
-        : target.grade === "epic" ? "epic" : "unique",
+        : method === "honor" ? honorTargetGrade(type, line, target.minimum, target.grade)
+        : target.grade === "legendary" ? "legendary" : target.grade === "epic" ? "epic" : "unique",
       locked: false,
     };
   });
@@ -1079,10 +1094,7 @@ function refinementPlanTargets(targets) {
     const entry = OPTIONS_BY_ID.get(target.type);
     const possibleGrades = line === 0
       ? ["legendary"]
-      : ["unique", "epic"].filter((grade) => (
-        optionWeight(entry, grade, "honor") > 0 &&
-        Math.max(...rawValues(entry, grade), -Infinity) >= target.minimum
-      ));
+      : honorLowerGrades(target);
     // 현재 등급을 하나로 확정할 수 있을 때만 수치 전용 서큘레이터로 넘긴다.
     if (possibleGrades.length !== 1) return;
     const [grade] = possibleGrades;
@@ -2509,9 +2521,11 @@ export function calculateAbilityOptimalStrategy(options = {}) {
 }
 export function recommendedAbilityStrategy(result, useAdvanced) {
   const practical = result.practicalStrategy;
-  const preferSingleLine = !useAdvanced && result.strategyMode === "ordered-refinement" &&
-    result.expectedCirculators.chaos > 0 && practical && result.expectedTotalMeso < practical.expectedTotalMeso;
-  return preferSingleLine ? result : practical ?? result;
+  if (!practical) return result;
+  // The board can follow the solver's actual lock rules on honor routes.
+  // Prefer the staged guide on ties, allowing for fractional meso rounding.
+  const followable = !useAdvanced && ["adaptive-state", "ordered-refinement"].includes(result.strategyMode);
+  return followable && result.expectedTotalMeso < practical.expectedTotalMeso - 1 ? result : practical;
 }
 
 function withEconomicAbilityStrategy(options, current) {
@@ -2526,6 +2540,9 @@ function withEconomicAbilityStrategy(options, current) {
   if (options.swapLower === false || options.targets?.some((t) => t?.locked) ||
       targets.some((t) => !t.type) || new Set(targets.map((t) => t.type)).size !== 3 ||
       (method === "advanced" && options.comparePlacements === false)) return priced(current);
+  // Fixed-grade acquisition/roll models cannot represent an epic hit and a
+  // unique hit for the same goal. Keep the cross-grade threshold solver.
+  if (method === "honor" && targets.slice(1).some(t => honorLowerGrades(t).length > 1)) return priced(current);
   const itemMethod = method === "advanced" ? "abyss" : "black";
   const count = options[itemMethod === "abyss" ? "allowAbyss" : "allowBlack"] === false ? 0 : normalizeInventory(options[`${itemMethod}Count`]);
   const plans = new Map();
