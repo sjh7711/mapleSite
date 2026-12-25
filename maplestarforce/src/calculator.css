@@ -741,6 +741,34 @@
   overflow-wrap: anywhere;
 }
 
+.page--ability .ability-order-summary > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  font-weight: 700;
+}
+
+.page--ability .ability-order-summary ol {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 12px 12px 12px 2.3rem;
+  border-radius: 8px;
+  background: var(--surface-soft, var(--bg));
+  font-size: .85rem;
+  line-height: 1.55;
+}
+
+.page--ability .ability-order-summary li {
+  padding-inline-start: 4px;
+}
+
+.page--ability .ability-order-summary li::marker {
+  color: var(--muted);
+  font-weight: 700;
+}
+
 .page--ability .ability-strategy-title {
   margin: 0;
   color: var(--text-strong);

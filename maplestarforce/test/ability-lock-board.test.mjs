@@ -233,6 +233,7 @@ test("추천 진행 순서에서 확보, 서큘레이터, 명성치와 완료 �
   assert.equal(v.stage.finishing.kept, 6);
   assert.equal(v.stage.savedLocks, 6);
   v.button("lock-0").click();
+  assert.equal(orderLines(v.board).at(-1), "세 목표 달성");
   v.button("next").click();
   v.check("done", 4);
   assert.equal(v.stage.savedLocks, 7);
@@ -288,6 +289,7 @@ test("한 옵션을 먼저 맞추는 전략에서도 서큘레이터를 다 쓰�
   assert.ok(!action("skip"));
   action("exhausted").click();
   assert.ok(singleExhausted);
+  assert.match(orderLines(board()).join(" "), /소진.*보공 우선 확보.*재사용.*상추뎀/);
   action("skip").click();
   assert.deepEqual([...kept], [[2, null]]);
   action("previous").click();
@@ -344,4 +346,96 @@ test("만족한 줄이 있는 완료 상태와 고급의 실제 배치가 목표
   assert.equal(plan.rows[0].accepted, "재사용 17%");
   assert.match(plan.hint, /현재 수치를 유지/);
   assert.doesNotMatch(plan.hint, /모든 목표를 달성/);
+});
+
+function orderLines(board) {
+  const details = board.children.at(-1);
+  assert.equal(details.dataset.detailsKey, "ability-order");
+  assert.equal(Boolean(details.open), false);
+  assert.equal(details.children[0].textContent, "전체 순서 요약");
+  return details.children[1].children.map(li => li.textContent);
+}
+
+test("접힌 전체 순서 요약은 단일 옵션 조정과 이미 잠근 목표, 동순위를 구별한다", t => {
+  useDocument(t);
+  const state = { ...setup(), normalCirculatorCount: 5 };
+  const lines = orderLines(abilityLockBoard({ state, result: strategy(state, 5) }));
+  assert.deepEqual(lines, [
+    "명성치로 보공 확보", "필요 시 서큘레이터 최대 5개로 수치 조정", "보공 목표 달성 후 잠금",
+    "명성치로 상추뎀 8% 맞추기", "명성치로 재사용 20% 맞추기",
+  ]);
+  const kept = setup(4);
+  kept.targets[2].acceptedValue = 9;
+  const result = strategy({ ...kept, targets: remainingAbilityTargets(kept) }, 5);
+  const after = orderLines(abilityLockBoard({ state: kept, result }));
+  assert.equal(after[0], "보공 9% 유지");
+  assert.match(after[1], /재사용.*상추뎀.*순서 무관/);
+  assert.doesNotMatch(after.join(" "), /서큘|보공 10%/);
+});
+
+test("전체 순서 요약은 실제 확보 경로를 따르고 이미 충족한 수치 조정을 생략한다", t => {
+  const v = startGuide(t, 25);
+  const start = orderLines(v.board);
+  assert.deepEqual(start, ["명성치로 보공 확보", "상추뎀 추가 확보", "필요 시 서큘레이터 최대 25개로 수치 조정", "명성치로 재사용 맞추기"]);
+  v.button("value-2-9").click();
+  v.button("next").click();
+  v.button("value-1-7").click();
+  v.button("next").click();
+  assert.deepEqual(orderLines(v.board), start);
+  v.button("exhausted").click();
+  assert.deepEqual(orderLines(v.board).slice(-2), ["명성치로 보공 맞추기", "명성치로 재사용 · 상추뎀 맞추기 (순서 무관)"]);
+  v.button("previous").click();
+  assert.deepEqual(orderLines(v.board), start);
+  v.button("previous").click();
+  v.button("previous").click();
+  v.button("value-2-10").click();
+  v.button("value-1-8").click();
+  v.button("next").click();
+  assert.deepEqual(orderLines(v.board), ["명성치로 상추뎀 · 보공 함께 확보", "명성치로 재사용 맞추기"]);
+});
+
+test("서큘레이터를 쓰지 않는 전체 순서 요약은 옵션 확보와 남은 목표만 안내한다", t => {
+  const v = startGuide(t, 0);
+  assert.deepEqual(orderLines(v.board), ["명성치로 보공 확보", "상추뎀 추가 확보", "명성치로 재사용 맞추기"]);
+});
+
+test("고급 재설정은 아랫줄 두 개를 잠그고 첫 줄의 남은 유효옵 수치만 입력받는다", () => {
+  const types = ["boss-damage", "abnormal-damage", "attack"];
+  const targets = types.map((type, i) => ({ type, grade: "legendary", minimum: [20, 10, 30][i] }));
+  const names = ["보공", "상추뎀", "공격력"];
+  const guide = {
+    method: "advanced", reference: true, unlimited: true, itemMethod: "abyss",
+    names, targets, units: ["%", "%", ""], values: [[17, 20], [9, 10], [27, 30]],
+    start: { mask: 0, decisions: [17, 9, 27].map((value, i) =>
+      ({ found: 1 << i, keep: 1 << i, values: { [i]: value } })) },
+    one: [{ mask: 1, targetIndex: 0, value: 17, decisions: [
+      { found: 3, keep: 3, values: { 1: 9 } }, { found: 5, keep: 5, values: { 2: 27 } },
+    ] }],
+    pairs: [3, 5, 6].map(pairMask => ({ pairMask, targets, names })),
+  };
+  guide.pairs[0].targets = [targets[2], targets[0], targets[1]];
+  guide.pairs[0].names = ["공격력", "보공", "상추뎀"];
+  let stage;
+  abilityPracticalGuide(guide, null, {}, current => { stage = current; });
+  assert.match(stage.order[0], /2·3번째 줄.*레전 보공 · 상추뎀 · 공격력 중 하나/);
+  assert.match(stage.order[1], /잠그고.*유효옵/);
+  assert.equal(stage.order.length, 4);
+  assert.match(stage.order[2], /두 줄 잠그고 첫 줄에 남은 유효옵 띄우기/);
+  assert.match(stage.order[3], /심서큘로 수치작/);
+  stage.rows[0].select(17);
+  stage.next();
+  assert.match(stage.order[1], /상추뎀 · 공격력 중 하나/);
+  stage.rows[1].select(9);
+  stage.next();
+  assert.equal(stage.kind, "reference");
+  assert.equal(stage.title, "첫 줄 유효옵 띄우기");
+  assert.match(stage.hint, /첫 줄에 공격력 옵션이 뜨면 수치를 선택/);
+  assert.match(stage.order[2], /첫 줄에 공격력 띄우기/);
+  assert.doesNotMatch(stage.order.join(" ") + stage.hint, /잡옵|실제 종류/);
+  assert.deepEqual(stage.rows.filter(r => r.locked).map(r => r.value), [17, 9]);
+  assert.deepEqual(stage.rows.filter(r => r.editable).map(r => r.name), ["공격력"]);
+  assert.deepEqual(stage.rows[2].values, [27, 30]);
+  assert.equal(stage.rows[2].priority, true);
+  assert.equal(stage.rows[2].selectType, undefined);
+  assert.ok(!stage.next && !stage.exhaust);
 });

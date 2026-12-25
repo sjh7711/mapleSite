@@ -218,6 +218,13 @@ function buildPair(targets, pairMask, count, api) {
       const attempts = (api.method === "advanced" ? 1 - entry.weight * entry.values[s.values[0]][1] : 1) / firstChance;
       return add(firstAfter[Math.min(remaining, firstAfter.length - 1)][li], api.resetCost(2), attempts);
     };
+    if (api.acquireBeforeTuning) {
+      // Average over off-target rolls until the missing type appears. The
+      // unlimited policy uses level zero even though items are still available.
+      models[profile] = { states: otherStates, stateValues: otherStates.map(s => acquireFirst(s, 0)),
+        computedUses: 0, actionBands: [{ remaining: 0, actions: otherStates.map(() => "acquire") }], policyBands: [] };
+      continue;
+    }
     const model = reference ? evaluateAbilityPolicyAtCap(otherStates, limit, api, reference.models[profile], (s) => terminal[s.mask], acquireFirst, false) : practicalMode === "lower"
       ? practicalPolicyModel(otherStates, limit, api, (s) => terminal[s.mask], (s) => s.mask === 6, fixedRanks(otherStates))
       : practicalMode === "all" ? (() => {
@@ -448,6 +455,7 @@ export function calculateAbilityCappedReferenceCandidate(options, api) {
 
 export function calculateAbilityUnlimitedCandidate(options, api) {
   const candidate = calculateAbilityEconomicCandidate(options, { ...api, count: 1, stationary: true,
+    acquireBeforeTuning: api.itemMethod === "abyss" && options.acquireBeforeTuning === true,
     preferImprovedResults: api.preferImprovedResults !== false,
     trackOutcomes: false, pairs: new Map() });
   if (!candidate) return null;

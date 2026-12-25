@@ -1790,7 +1790,7 @@ function calculateAbilityOptimalStrategyOrdered({
       method: "honor",
       title: "일반 재설정 진행 순서",
       // Preserve the selected line so clients never have to parse the localized instructions.
-      ...(best.miracleLine < 0 ? { firstTargetLine: regular.order[0] } : {}),
+      ...(best.miracleLine < 0 ? { firstTargetLine: regular.order[0], targetGroups: regular.order.map(line => [line]) } : {}),
       priority: best.priority,
       lockNotes: best.lockNotes,
       fallbackPriority: best.miracleLine >= 0 ? best.fallbackPriority : [],
@@ -1913,6 +1913,7 @@ function describeAbilityLockGuide({ targets, plan, initialMask, swapLower, inclu
     }
     return {
       lockGuideMode: "sequence",
+      targetGroups: layers.map(mask => targets.flatMap((_, line) => mask & (1 << line) ? [line] : [])),
       description: initialMask ? `${describe(initialMask).join(" + ")} 잠금 유지` : "",
       priority, lockNotes, after: completionText, lockRules,
     };

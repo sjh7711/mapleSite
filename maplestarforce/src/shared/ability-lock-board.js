@@ -176,14 +176,13 @@ function appendStageRow(board, button, grade, row, stage) {
   const quick = row.quickLock && value === null;
   const status = done ? "달성" : locked ? "잠금 중" : !editable ? "대기"
     : quick ? "추천 잠금" : tuning ? "수치 변경" : value !== null ? "수치 수정"
-    : row.selectType ? "옵션 확인" : priority ? "우선 확보" : "수치 입력";
+    : priority ? "우선 확보" : "수치 입력";
   const action = element("span", "ability-option__action", status);
   const text = element("strong", "ability-option", name);
-  if (row.other || value !== null) {
-    const target = !row.other && !locked && value < row.minimum && (stage.finishing || tuning)
+  if (value !== null) {
+    const target = !locked && value < row.minimum && (stage.finishing || tuning)
       ? ` → ${row.minimum}${unit}` : "";
-    const actual = row.other ? `현재 ${row.other}` : "";
-    text.append(element("small", "", [actual, value === null ? "" : `${value}${unit}${target}`].filter(Boolean).join(" ")));
+    text.append(element("small", "", `${value}${unit}${target}`));
   } else if (!stage.acquiring && !done) {
     text.textContent = row.goal;
   }
@@ -216,18 +215,16 @@ function appendStageRow(board, button, grade, row, stage) {
     stage.expand(opening ? row.type : null);
     button.setAttribute("aria-expanded", String(opening));
   });
-  if (row.selectType) panel.append(row.selectType());
   const options = element("div", "ability-board-values__options");
   options.setAttribute("role", "group");
   options.setAttribute("aria-label", `${name} 실제 수치`);
-  if (row.other) panel.append(element("small", "", "나온 수치"));
   panel.append(options);
   for (const v of [...row.values].sort((a, b) => b - a)) {
     const choice = stageAction(`${v}${unit}`, () => row.select(v), `value-${line}-${v}`);
     choice.setAttribute("aria-pressed", String(value === v));
     options.append(choice);
   }
-  if (value !== null && !tuning && !row.other && stage.kind !== "reference") {
+  if (value !== null && !tuning && stage.kind !== "reference") {
     options.append(stageAction("입력 취소", () => row.select(null), `clear-${line}`));
   }
   board.append(panel);
@@ -239,6 +236,64 @@ function stagePlan(state, stage) {
     return { ...row, line, grade: displayGrade(target, line, state.useAdvanced), goal: goalText(target) };
   });
   return { rows, hint: stage.hint, acquiring: stage.acquiring };
+}
+
+function strategyOrder(state, result, rows, acquiring, exhausted) {
+  if (!result) return ["진행 순서를 계산하고 있습니다."];
+  const order = [];
+  if (exhausted) order.push(`${exhausted.name} 확보 후 서큘레이터 소진`);
+  const locked = rows.filter(r => r.locked).map(r => r.accepted || r.goal);
+  if (locked.length) order.push(`${locked.join(" · ")} 유지`);
+  if (result.complete) return [...order, rows.some(r => r.accepted) ? "진행 완료" : "목표 달성"];
+  const targets = result.placementRecommendation?.recommendedTargets ?? remainingAbilityTargets(state);
+  if (result.placementRecommendation) {
+    order.push(`추천 배치 적용 · ${targets.filter(t => t.type).map(strategyTargetName).join(" → ")}`);
+  }
+  const steps = result.steps ?? [];
+  const item = steps.find(s => ["abyss", "chaos", "black"].includes(s.method));
+  const single = steps[0]?.firstTargetLine;
+  const tool = item?.method === "abyss" ? "심서큘" : "서큘레이터";
+  const count = item ? item.maximumUses : state.normalCirculatorCount;
+  const limit = Number.isFinite(count) ? ` 최대 ${count.toLocaleString("ko-KR")}개` : "";
+  const tune = `필요 시 ${tool}${limit}로 수치 조정`;
+  for (const step of steps) {
+    if (!["honor", "advanced"].includes(step.method)) continue;
+    const method = step.method === "advanced" ? "고급 재설정으로" : "명성치로";
+    const groups = step.targetGroups ?? (Number.isInteger(step.firstTargetLine) ? [[step.firstTargetLine]] : []);
+    for (const group of groups) {
+      const acquire = acquiring && (single === undefined || single === group[0]);
+      const names = group.map(i => acquire ? strategyTargetName(targets[i]) : goalText(targets[i]));
+      const action = acquire ? "확보" : "맞추기";
+      order.push(`${method} ${names.join(" · ")} ${action}${group.length > 1 ? " (순서 무관)" : ""}`);
+      if (acquire && single !== undefined) order.push(tune, `${names[0]} 목표 달성 후 잠금`);
+    }
+    if (!groups.length) {
+      const pending = rows.filter(r => !r.locked);
+      const first = step === steps[0] ? pending.filter(r => r.recommended || r.interim) : [];
+      if (first.length) {
+        const choices = first.map(r => r.name).join(" · ");
+        order.push(`${method} ${choices}${first.length > 1 ? " 중 하나" : ""} 우선 확보`);
+      }
+      const rest = pending.filter(r => first.length !== 1 || r !== first[0]);
+      if (rest.length) {
+        const goals = first.length === 1 ? rest.map(r => r.name).join(" · ") : "남은 목표";
+        order.push(`${method} ${goals} ${acquiring && single === undefined ? "확보" : "맞추기"}`);
+      }
+    }
+  }
+  if (acquiring && single === undefined) order.push(tune);
+  return order;
+}
+
+function orderDetails(lines) {
+  const details = element("details", "compact-details ability-order-summary");
+  details.dataset.detailsKey = "ability-order";
+  const summary = element("summary", "", "전체 순서 요약");
+  summary.dataset.key = "ability-order-summary";
+  const list = element("ol");
+  for (const line of lines) list.append(element("li", "", line));
+  details.append(summary, list);
+  return details;
 }
 
 export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, onAcquire, stage, onAccept, onUndoAccept, singleExhausted }) {
@@ -342,5 +397,6 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
       stageAction("그대로 넘어가기", () => onAccept(kept, stage?.firstType), "skip"));
     board.append(actions);
   }
+  board.append(orderDetails(stage?.order ?? strategyOrder(state, result, rows, acquiring, exhausted)));
   return board;
 }

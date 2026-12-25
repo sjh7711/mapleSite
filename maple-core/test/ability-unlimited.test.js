@@ -104,3 +104,25 @@ test("서큘과 심서큘 보유량은 실전 예상 비용의 각 사용 한도
     assert.ok(hundred.expectedTotalMeso < ten.expectedTotalMeso);
   }
 });
+
+test("유효옵 우선 진행은 아랫줄 두 개를 잠그고 남은 종류를 띄운 뒤에만 심서큘을 쓴다", () => {
+  const targets = ["boss-damage", "abnormal-damage", "attack"].map((type, i) =>
+    ({ type, grade: "legendary", minimum: [20, 10, 30][i] }));
+  const result = calculateAbilityOptimalStrategy({ ...base, targets, honorPricePer5000: 1_000_000,
+    useAdvanced: true, swapLower: true, comparePlacements: true, flexiblePlacement: true,
+    allowAbyss: true, abyssPrice: 200_000_000, acquireBeforeTuning: true });
+  const guide = result.steps[0].economicGuide;
+  assert.ok(guide.reference && guide.unlimited);
+  assert.equal(guide.pairs.length, 3);
+  for (const pair of guide.pairs) {
+    const other = Object.values(pair.models);
+    assert.ok(other.length > 0);
+    for (const model of other) {
+      assert.ok(model.actionBands[0].actions.every(action => action === "acquire"));
+      assert.ok(model.stateValues.every(vector => vector[3] > 0));
+    }
+    assert.ok(pair.full.actionBands[0].actions.includes("roll"));
+    assert.ok(pair.full.actionBands[0].actions.includes("direct"));
+  }
+  assert.ok(Number.isFinite(result.expectedTotalMeso) && result.expectedCirculators.abyss > 0);
+});

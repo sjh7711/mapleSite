@@ -1,10 +1,10 @@
-import { getAbilityOption, chooseAbilityEconomicAction } from "maple-core/ability";
-import { searchableSelect } from "./calculator-ui.js";
+import { chooseAbilityEconomicAction } from "maple-core/ability";
 
 // Slots follow the in-game placement. The board keeps the user's goal order.
 export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage) {
   const method = guide.method === "advanced" ? "고급 재설정" : "명성치 재설정";
   const item = guide.itemMethod === "abyss" ? "심서큘" : "서큘레이터";
+  const legendary = guide.targets.every(t => t.grade === "legendary") ? "레전 " : "";
   const bits = (mask) => [0, 1, 2].filter((i) => mask & (1 << i));
   const goalIndex = (target) => guide.targets.findIndex((g) => g.type === target.type);
   const unit = (i) => guide.units[i];
@@ -30,7 +30,6 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
   function toFinish(state, pair) {
     const mask = completed(pair, state), keep = pair.keepMasks[mask];
     // Only offer to keep a real result at the handoff from circulators.
-    // An unrelated option in the free slot is never a completed goal.
     const fromRoll = ["chaos", "roll", "reference"].includes(state.kind);
     const rolled = fromRoll ? state.slots.filter(s => s.goal >= 0 && s.value != null).map(s => ({ ...s })) : [];
     const canKeep = rolled.some(s => s.value < guide.targets[s.goal].minimum);
@@ -66,7 +65,7 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
     }
     result.pairMask = decision.keep;
     const pair = pairFor(result), firstGoal = goalIndex(pair.targets[0]);
-    if (!guide.reference && result.slots[0].goal !== firstGoal) result.slots[0] = { goal: firstGoal, value: null };
+    if (result.slots[0].goal !== firstGoal) result.slots[0] = { goal: firstGoal, value: null };
     return afterPair(result, pair);
   }
   // Values are keyed by goal, not by the order in which the two options appeared.
@@ -78,11 +77,6 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
       slot ??= f.slots.slice(1).find(s => s.goal < 0);
       if (!slot) return;
       slot.goal = value === null ? -1 : i;
-    }
-    if (f.kind === "reference" && i === goalIndex(pairFor().targets[0])) {
-      slot = f.slots[0];
-      slot.type = guide.targets[i].type;
-      slot.goal = i;
     }
     slot.value = value;
     invalidate();
@@ -105,11 +99,18 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
     }
     nextState = lowerResult(f, rule);
     const names = stage.rows.filter(r => r.priority).map(r => r.name);
-    stage.title = f.locked ? "남은 옵션 확보" : "옵션 확보";
     const choices = names.join(", ");
-    stage.hint = names.length === 1
-      ? `${method} · ${choices} 옵션이 나오면 ${stage.rows.some(row => row.quickLock) ? "잠그세요." : "수치를 선택하세요."}`
-      : `${method} · ${choices} 중 먼저 나온 옵션을 선택하세요.`;
+    if (guide.reference) {
+      stage.title = f.locked ? "유효옵 한 줄 더 띄우기" : "유효옵 한 줄 띄우기";
+      const where = f.locked ? "잠그지 않은 아랫줄" : "2·3번째 줄";
+      const options = names.length > 1 ? `${choices} 중 하나가` : `${choices} 옵션이`;
+      stage.hint = `${where}에 ${legendary}${options} 뜨면 해당 수치를 선택하세요.`;
+    } else {
+      stage.title = f.locked ? "남은 옵션 확보" : "옵션 확보";
+      stage.hint = names.length === 1
+        ? `${method} · ${choices} 옵션이 나오면 ${stage.rows.some(row => row.quickLock) ? "잠그세요." : "수치를 선택하세요."}`
+        : `${method} · ${choices} 중 먼저 나온 옵션을 선택하세요.`;
+    }
     if (nextState) {
       for (const [i, row] of stage.rows.entries()) row.priority = Boolean(nextState.locked & ~f.locked & (1 << i));
       const kept = bits(nextState.locked).map(i => guide.names[i]).join(" + ");
@@ -207,84 +208,111 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
   }
 
   function referenceStep(pair) {
-    const f = frame(), firstType = f.slots[0].type ?? guide.targets[f.slots[0].goal]?.type ?? "";
-    const entry = pair.firstOptions.find(o => o.type === firstType);
-    const values = [f.slots[0].value, ...pair.targets.slice(1).map(t => slotFor(goalIndex(t))?.value)];
-    const choice = entry && chooseAbilityEconomicAction(pair, firstType, values, f.remaining);
-    const goal = goalIndex(pair.targets[0]);
-    const first = stage.rows[goal];
+    const f = frame(), first = stage.rows[goalIndex(pair.targets[0])];
+    const values = pair.targets.map(t => slotFor(goalIndex(t)).value);
+    if (values[0] === null) {
+      first.priority = first.editable = true;
+      stage.title = "첫 줄 유효옵 띄우기";
+      stage.hint = `두 줄을 잠그고 ${method}을 돌리세요. 첫 줄에 ${first.name} 옵션이 뜨면 수치를 선택하세요.`;
+      return;
+    }
+    const choice = chooseAbilityEconomicAction(pair, first.type, values, f.remaining);
+    stage.firstAction = choice.action;
     for (const row of stage.rows) {
       row.editable = true;
       row.locked = false;
     }
-    const exhaust = () => move(toFinish(structuredClone(f), pair));
-    stage.title = "현재 옵션 확인";
-    if (!choice || choice.action === "acquire") {
-      first.priority = true;
-      for (const row of stage.rows) row.locked = row !== first;
-      if (!choice) {
-        stage.hint = `‘${first.name}’에서 실제로 나온 옵션과 수치를 선택하세요.`;
-        stage.exhaust = exhaust;
-      } else {
-        stage.title = "남은 종류 확보";
-        stage.hint = `두 옵션을 잠그고 ${method}하세요. ${first.name} 옵션이 나오면 수치를 선택하세요.`;
-      }
-    } else if (choice.action === "direct") {
+    if (choice.action === "direct") {
       stage.title = choice.mask === 7 ? "목표 완성" : `${method}으로 마무리`;
-      stage.hint = choice.mask === 7 ? "세 목표를 완성했습니다." : "서큘레이터 사용을 멈추고 다음 단계로 진행하세요.";
+      stage.hint = choice.mask === 7 ? "세 목표를 완성했습니다." : `남은 목표는 ${method}으로 맞추세요.`;
       nextState = toFinish(structuredClone(f), pair);
     } else {
-      stage.title = `${item}로 수치 맞추기`;
+      stage.title = `${item}로 수치작`;
       const needed = globalMask(pair, 7 & ~choice.mask);
       stage.rows.forEach((row, i) => { row.priority = Boolean(needed & (1 << i)); });
-      stage.exhaust = exhaust;
+      stage.exhaust = () => move(toFinish(structuredClone(f), pair));
       if (guide.itemMethod === "chaos") {
         stage.hint = "서큘레이터를 사용한 뒤 바뀐 수치를 선택하세요.";
       } else {
-        stage.hint = `${item} 사용 후 기존 결과와 새 결과를 비교하세요.`;
-        const same = firstType === pair.targets[0].type, model = choice.model;
+        stage.hint = `${item}을 돌린 뒤 기존 수치와 새 수치를 비교하세요.`;
         const displayOrder = guide.targets.map(t => pair.targets.findIndex(p => p.type === t.type));
-        stage.comparison = renderValueGuide({ ...model, itemMethod: guide.itemMethod, compact: true, displayOrder, initialValues: [...values],
-          states: same ? model.states : model.states.map(s => ({ ...s, values: [entry.values[s.values[0]][0], ...s.values.slice(1)] })),
-          targets: [{ ...pair.targets[0], type: firstType }, ...pair.targets.slice(1)],
-          labels: [entry.label, ...pair.labels.slice(1)], shortLabels: [same ? pair.names[0] : entry.label, ...pair.names.slice(1)],
+        stage.comparison = renderValueGuide({ ...choice.model, itemMethod: guide.itemMethod, compact: true, displayOrder, initialValues: [...values],
+          targets: pair.targets, labels: pair.labels, shortLabels: pair.names,
           keepMasks: pair.keepMasks, maximumUses: f.remaining, unlimited: guide.unlimited,
           onContinue: (selected, left) => {
             const state = structuredClone(f);
             state.remaining = left;
-            state.slots[0].value = selected[0];
-            pair.targets.slice(1).forEach((t, i) => { slotFor(goalIndex(t), state).value = selected[i + 1]; });
+            pair.targets.forEach((t, i) => { slotFor(goalIndex(t), state).value = selected[i]; });
             move(state);
           },
         });
       }
     }
-    // The remaining physical slot may currently have a non-target option.
-    // Keep the target row in place even when its actual option is different.
-    first.other = entry && firstType !== first.type ? entry.label : "";
-    first.value = f.slots[0].value;
-    first.unit = getAbilityOption(firstType || first.type)?.unit ?? "";
-    first.reopen ||= Boolean(entry && f.slots[0].value === null);
-    if (entry && choice?.action !== "acquire") first.values = entry.values.map(([v]) => v);
-    if (choice?.action === "acquire") {
-      first.value = null;
-      first.other = "";
-      first.unit = unit(goal);
-    } else {
-      first.selectType = () => searchableSelect(pair.firstOptions.map(o => ({ value: o.type, label: o.label })),
-        firstType || first.type, type => {
-          const entry = pair.firstOptions.find(o => o.type === type);
-          if (!entry) return;
-          f.slots[0] = { type, goal: type === first.type ? goal : -1, value: entry.values.length === 1 ? entry.values[0][0] : null };
-          invalidate();
-        }, { key: "ability-board-actual-type", matchInOrder: true, ariaLabel: "실제로 나온 옵션" });
-      first.select = value => {
-        const type = firstType || first.type;
-        f.slots[0] = { type, goal: type === first.type ? goal : -1, value };
-        invalidate();
-      };
-    }
   }
+
+  // Keep the chosen path when the cost worker switches to the remaining goals.
+  // Before a pair is known, several options may be equally good first picks.
+  function orderSummary() {
+    const f = frame();
+    const path = histories.slice(0, index + 1);
+    const pair = pairFor() ?? (nextState && pairFor(nextState)) ?? (guide.pairs.length === 1 ? guide.pairs[0] : null);
+    const first = path.find(s => s.kind === "lower" && s.locked)?.locked;
+    const priority = stage.rows.flatMap((r, i) => r.priority ? [i] : []);
+    const choices = first ? bits(first) : priority;
+    const second = pair && choices.length === 1 ? bits(pair.pairMask & ~(1 << choices[0])) : first ? priority : [];
+    const names = indices => indices.map(i => guide.names[i]).join(" · ");
+    const reset = guide.method === "advanced" ? "고급 재설정으로" : "명성치로";
+    const order = [];
+    const together = !first && (f.pairMask || nextState?.pairMask);
+    if (guide.reference) {
+      if (together) {
+        order.push(`2·3번째 줄에 ${legendary}${names(bits(pair.pairMask))} 동시 획득`);
+      } else {
+        const option = indices => indices.length > 1 ? `${names(indices)} 중 하나` : names(indices) || "유효옵";
+        order.push(`${reset} 2·3번째 줄에 ${legendary}${option(choices)} 띄우기`);
+        order.push(`뜬 줄 잠그고 다른 아랫줄에 ${legendary}${option(second)} 띄우기`);
+      }
+    } else if (together) {
+      order.push(`${reset} ${names(bits(pair.pairMask))} 함께 확보`);
+    } else {
+      const start = choices.length > 1 ? `${names(choices)} 중 먼저 나온 옵션` : names(choices);
+      order.push(`${reset} ${start || "추천 옵션"} 확보`);
+      order.push(second.length === 1 ? `${names(second)} 추가 확보` : "남은 추천 옵션 중 하나 추가 확보");
+    }
+    const last = pair?.names[0];
+    const done = f.kind === "done" || nextState?.kind === "done";
+    const tuning = path.some(s => ["chaos", "roll", "reference"].includes(s.kind)) ||
+      (stage.acquiring && !["honor", "done"].includes(nextState?.kind));
+    if (tuning) {
+      if (guide.reference) {
+        order.push(`두 줄 잠그고 첫 줄에 ${last || "남은 유효옵"} 띄우기`);
+        if (!done && stage.firstAction !== "direct") order.push(`필요하면 ${item}로 수치작`);
+      } else {
+        if (pair?.practical.mode === "all") order.push(`${last}까지 세 종류 확보`);
+        const limit = guide.unlimited ? "" : ` 최대 ${guide.count.toLocaleString("ko-KR")}개`;
+        order.push(`필요 시 ${item}${limit}로 수치 조정`);
+      }
+    }
+    const finish = path.find(s => s.kind === "honor") ?? (nextState?.kind === "honor" ? nextState : null);
+    if (finish) {
+      const groups = pair.continuations[finish.initialMask].targetGroups;
+      if (groups) {
+        for (const group of groups) {
+          const goals = group.map(i => pair.names[i]).join(" · ");
+          order.push(`${reset} ${goals} 맞추기${group.length > 1 ? " (순서 무관)" : ""}`);
+        }
+      } else {
+        order.push(`추천 잠금에 따라 ${reset} 남은 목표 맞추기`);
+      }
+    } else if (last && !done && (!tuning || pair.practical?.mode === "lower")) {
+      order.push(`${reset} ${last} 맞추기`);
+    } else if (!done && !guide.reference) {
+      order.push(`남은 목표는 ${reset} 마무리`);
+    }
+    if (done) order.push("세 목표 달성");
+    return order;
+  }
+
   function paint() {
     nextState = null;
     const f = frame(), pair = pairFor();
@@ -317,6 +345,7 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
     const placed = pair ? goalIndex(pair.targets[0]) === 0 : !(f.locked & 1);
     stage.savedLocks = f.kind === "done" ? 7 : acquiring || !placed ? 0 :
       stage.rows.reduce((mask, row, i) => row.locked && row.value >= row.minimum ? mask | (1 << i) : mask, 0);
+    stage.order = orderSummary();
     onStage(stage);
   }
   paint();
