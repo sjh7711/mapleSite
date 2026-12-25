@@ -78,7 +78,7 @@ test("최적 전략은 잠금 후에도 보유량 설정을 유지하고 선택�
   assert.match(source, /metricGrid\(\.\.\.metrics, \.\.\.usage\)/u);
   assert.match(source, /잠근 줄의 수치를 유지/u);
   assert.match(source, /recommendedAbilityStrategy\(detailedResult, state\.useAdvanced\)/u);
-  assert.match(core, /preferSingleLine \? result : practical \?\? result/u);
+  assert.match(worker, /recommendedAbilityStrategy\(/u);
   assert.match(worker, /calculateAbilityStrategyReach\(strategy, options\)/u);
   assert.match(source, /optimalReachChanceControl\(detailedResult\.goalReach, result\.expectedTotalMeso\)/u);
   assert.match(source, /allowMiracle: false,[\s\S]*?allowChaos: useCirculator && !state\.useAdvanced && !finishing,[\s\S]*?allowAbyss: unlimitedAbyss/u);
@@ -195,11 +195,17 @@ test("어빌리티 목표 수치는 드롭다운 안에서 등급별 머리글�
   assert.match(css, /search-select__option\[data-tone="epic"\]:hover[^{]*\{[^}]*rgba\(201, 156, 255/su);
 });
 
+test("잠금 전에도 고급 모드를 복원하고 과거 레전드리 아랫줄 저장값을 복구한다", async () => {
+  const source = await read("../src/pages/ability.js");
+  assert.match(source, /saved\.targets\.slice\(1, 3\)\.some\(t => t\?\.type && t\.grade === "legendary"\)/u);
+  assert.match(source, /saved\?\.useAdvanced === true \|\| \(!isSharedResult\(\) && legendaryLower\)/u);
+  assert.match(source, /state\.useAdvanced = resetFamily === "advanced";\s*normalizeMethodTargets\(\);/u);
+});
+
 test("목표 초기화는 세 줄을 모두 선택 안 함으로 되돌린다", async () => {
   const source = await read("../src/pages/ability.js");
   assert.match(source, /targets:\s*\[\s*\{ type: "", minimum: 0, grade: "legendary"/u);
   assert.match(source, /function resetTargets\(\)\s*\{[^}]*state\.targets = structuredClone\(defaults\.targets\)/u);
-  assert.match(source, /if \(family !== resetFamily\) resetTargets\(\);\s*else normalizeMethodTargets\(\);/u);
 });
 
 test("목표 옵션 해제 버튼은 목록을 열지 않고 해당 줄을 선택 안 함으로 바꾼다", async () => {

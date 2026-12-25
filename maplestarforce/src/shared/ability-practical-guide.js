@@ -149,19 +149,43 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
   function chaosStep(pair) {
     const f = frame(), focus = pair.practical.focusMask;
     const model = f.firstAvailable ? pair.full : Object.values(pair.models)[0];
-    const remaining = pair.chaosCount;
+    // A roll can change several values or none. Track items separately from edits.
+    const remaining = f.remaining ?? pair.chaosCount;
+    stage.remaining = remaining;
+    stage.maximum = pair.chaosCount;
+    stage.setRemaining = value => {
+      if (!Number.isFinite(value)) return;
+      const count = Math.min(pair.chaosCount, Math.max(0, Math.trunc(value)));
+      if (count === remaining) return;
+      f.remaining = count;
+      invalidate();
+    };
     const bands = model.chaos.actionBands;
     const band = bands.findLast((b) => b.remaining <= remaining);
-    const stopMasks = [...new Set(model.states.filter((s, i) => band.actions[i] === "black").map((s) => s.mask))];
     const mask = completed(pair);
+    const stop = model.states.some((s, i) => s.mask === mask && band.actions[i] === "black");
     stage.title = "서큘레이터로 수치 맞추기";
     const finishChaos = () => {
       const state = structuredClone(f);
       return (mask & focus) === focus || !pair.blackCount ? toFinish(state, pair) : { ...state, kind: "roll" };
     };
     stage.exhaust = () => move(finishChaos());
-    if (stopMasks.includes(mask)) nextState = finishChaos();
+    if (stop || remaining === 0) nextState = finishChaos();
     tuneValues(pair, focus);
+    if (!nextState) {
+      stage.hint = "서큘레이터를 계속 사용하세요. 사용 후 남은 개수와 바뀐 수치를 반영하세요.";
+    } else if (nextState.kind === "honor") {
+      const kept = bits(nextState.locked).map(i => {
+        const row = stage.rows[i];
+        return `${row.name} ${row.value}${row.unit}`;
+      });
+      stage.rows.forEach((row, i) => { row.priority = Boolean(nextState.locked & (1 << i)); });
+      const reason = remaining ? "서큘레이터 사용을 멈추세요." : "서큘레이터를 모두 사용했습니다.";
+      stage.hint = kept.length
+        ? `${reason} ${kept.join(" · ")} 잠금 후 명성치로 남은 목표를 맞추세요.`
+        : `${reason} 명성치로 남은 목표를 맞추세요.`;
+      if (kept.length) stage.nextLabel = "잠금 후 다음";
+    }
   }
   function rollStep(pair) {
     const f = frame();
@@ -318,7 +342,11 @@ export function abilityPracticalGuide(guide, renderValueGuide, progress, onStage
       } else {
         if (pair?.practical.mode === "all") order.push(`${last}까지 세 종류 확보`);
         const limit = guide.unlimited ? "" : ` 최대 ${guide.count.toLocaleString("ko-KR")}개`;
-        order.push(`필요 시 ${item}${limit}로 수치 조정`);
+        if (stage.kind === "chaos" && nextState) {
+          order.push(stage.remaining ? "서큘레이터 사용 중단" : "서큘레이터 소진");
+        } else {
+          order.push(`필요 시 ${item}${limit}로 수치 조정`);
+        }
       }
     }
     if (finish) {
