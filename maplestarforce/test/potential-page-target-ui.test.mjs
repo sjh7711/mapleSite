@@ -816,9 +816,12 @@ test("윗잠 레전 프큐 무기·엠블렘·보조무기의 첫 줄과 목표 
     assert.deepEqual([...first].sort(), [...names].sort());
     const types = ["boss-attack-equivalent","str-percent","all-stat-percent","dex-percent","critical-rate",
       "damage","ignore-defense",...(part===2 ? [] : ["boss-damage"]),"magic-power-percent","attack-power-percent"];
-    assert.deepEqual(orderPrimeAttackTargets(types, priority), ["attack-power-percent","magic-power-percent",
+    const options = ["attack-power-percent","magic-power-percent",
       ...(part===2 ? [] : ["boss-damage"]),"ignore-defense","damage","critical-rate",
-      "dex-percent","all-stat-percent","str-percent","boss-attack-equivalent"]);
+      "dex-percent","all-stat-percent","str-percent"];
+    // '없음'은 화면에서 앞에 붙인다. 환산 목표가 없는 줄은 일반 옵션부터 시작한다.
+    assert.deepEqual(orderPrimeAttackTargets(types, priority), ["boss-attack-equivalent", ...options]);
+    assert.deepEqual(orderPrimeAttackTargets(types.slice(1), priority), options);
   }
   for (const other of [{system:"additional"},{grade:"unique"},{part:6},{resetMethod:"meso"}]) {
     assert.equal(primeAttackPriority({ ...setup, part:1, ...other }), null);
