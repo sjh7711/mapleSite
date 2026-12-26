@@ -12,11 +12,11 @@ export function abilityPracticalGuide(guide, progress, onStage) {
   const histories = progress.histories ??= [{ kind: "lower", locked: 0, slots: Array.from({ length: 3 }, () => ({ goal: -1, value: null })) }];
   let index = progress.index ?? 0, nextState, stage;
   const frame = () => histories[index];
-  function invalidate() { progress.expanded = null; histories.splice(index + 1); paint(); }
-  function move(state) { progress.expanded = null; histories.splice(index + 1); histories.push(state); index++; paint(); }
-  function back() { if (index) { progress.expanded = null; index--; paint(); } }
+  function invalidate() { histories.splice(index + 1); paint(); }
+  function move(state) { histories.splice(index + 1); histories.push(state); index++; paint(); }
+  function back() { if (index) { index--; paint(); } }
   function advance() {
-    if (index < histories.length - 1) { progress.expanded = null; index++; paint(); }
+    if (index < histories.length - 1) { index++; paint(); }
     else if (nextState) move(nextState);
   }
   function slotFor(goal, state = frame()) { return state.slots.find((s) => s.goal === goal); }
@@ -345,9 +345,8 @@ export function abilityPracticalGuide(guide, progress, onStage) {
     stage = {
       kind: f.kind, index, acquiring, previous: index ? back : null,
       acquisitionCosts: guide.acquisitionCosts, acquisitionLines: guide.acquisitionLines,
-      expand(type) { progress.expanded = type; },
       rows: guide.targets.map((target, i) => ({
-        type: target.type, name: guide.names[i], unit: unit(i), minimum: target.minimum, reopen: progress.expanded === target.type,
+        type: target.type, name: guide.names[i], unit: unit(i), minimum: target.minimum,
         locked: Boolean(f.locked & (1 << i)), value: slotFor(i)?.value ?? null,
         values: guide.values[i], select: value => selectValue(i, value),
       })),

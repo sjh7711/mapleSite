@@ -490,27 +490,38 @@
 }
 
 .page--ability .ability-lock-board__head,
-.page--ability .ability-lock-board__cost {
+.page--ability .ability-lock-board__estimates > div {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 4px 10px;
-  margin-bottom: 5px;
   font-size: .82rem;
   color: var(--muted);
 }
 
-.page--ability .ability-lock-board__cost {
+.page--ability .ability-lock-board__head,
+.page--ability .ability-lock-board__estimates {
+  margin-bottom: 5px;
+}
+
+.page--ability .ability-lock-board__estimates {
+  display: grid;
+  gap: 6px;
   background: var(--surface-soft, var(--bg));
   padding: 9px 12px;
   border-radius: 8px;
+  font-variant-numeric: tabular-nums;
 }
 
 .page--ability .ability-lock-board__cost strong {
   font-size: 1.12rem;
   color: var(--accent);
-  font-variant-numeric: tabular-nums;
+}
+
+.page--ability .ability-lock-board__circulators strong {
+  font-size: .95rem;
+  color: var(--text-strong);
 }
 
 .page--ability .ability-lock-board__row {
@@ -526,6 +537,9 @@
   color: var(--text-strong);
   font: inherit;
   text-align: left;
+}
+
+.page--ability button.ability-lock-board__row {
   cursor: pointer;
 }
 
@@ -581,7 +595,7 @@
   font-weight: 800;
 }
 
-.page--ability .ability-lock-board__row[aria-pressed="true"] .ability-option__action {
+.page--ability .ability-lock-board__row:is([aria-pressed="true"], [data-locked="true"]) .ability-option__action {
   background: var(--line);
   color: var(--text-strong);
 }
@@ -631,7 +645,7 @@
   transform: translateX(0);
 }
 
-.page--ability [aria-pressed="true"] .ability-option__lock {
+.page--ability :is([aria-pressed="true"], [data-locked="true"]) .ability-option__lock {
   background: currentColor;
 }
 
@@ -660,6 +674,10 @@
   gap: 6px;
 }
 
+.page--ability .ability-lock-board__stage .chip {
+  flex-shrink: 0;
+}
+
 .page--ability .ability-lock-board__stage .chip,
 .page--ability .ability-board-values .chip {
   font-size: .8rem;
@@ -680,11 +698,9 @@
   opacity: 1;
 }
 
-.page--ability .ability-board-values:not([hidden]) {
-  display: grid;
-  gap: 7px;
+.page--ability .ability-board-values {
   min-width: 0;
-  padding: 5px 4px 8px;
+  padding: 0 4px 5px;
   color: var(--muted);
 }
 
@@ -692,6 +708,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+@container ability-board (max-width: 340px) {
+  .page--ability .ability-board-values .chip {
+    padding-inline: 5px;
+  }
+}
+
+@container ability-board (max-width: 280px) {
+  .page--ability .ability-board-values__options:has(> :nth-child(6)) .chip {
+    flex: 1 0 26%;
+  }
 }
 
 .page--ability .ability-lock-board__hint strong {

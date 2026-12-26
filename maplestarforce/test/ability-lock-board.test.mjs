@@ -212,6 +212,53 @@ function startGuide(t, count, progress = {}, state = setup()) {
   return view;
 }
 
+function estimateRows(board) {
+  return board.children.find(el => el.className === "ability-lock-board__estimates")
+    .children.map(row => row.children.map(child => child.textContent));
+}
+
+test("캡틴은 편집 가능한 수치를 모두 표시하고 현재 수치에 맞춰 남은 서큘레이터 필요량을 갱신한다", t => {
+  const state = { ...setup(), useCirculator: true, normalCirculatorCount: 20 };
+  const v = startGuide(t, 20, {}, state);
+  const check = (count) => {
+    const [cost, items] = estimateRows(v.board);
+    assert.equal(cost[0], "목표 완성까지 남은 평균 비용");
+    assert.deepEqual(items, ["예상 서큘레이터 필요량", count]);
+    const panels = v.board.children.filter(el => el.className === "ability-board-values");
+    assert.equal(panels.length, 2);
+    assert.ok(panels.every(panel => !panel.hidden));
+    assert.deepEqual(panels.map(p => p.children[0]["aria-label"]), ["상추뎀 실제 수치", "보공 실제 수치"]);
+    assert.equal(v.button("lock-2")["aria-expanded"], undefined);
+    assert.ok(!v.button("value-0-20"));
+  };
+  check("7.9개");
+  v.button("value-1-8").click();
+  v.button("value-2-9").click();
+  v.button("next").click();
+  v.check("chaos", 1);
+  check("8.8개");
+  assert.equal(v.button("value-2-9")["aria-pressed"], "true");
+  v.button("exhausted").click();
+  assert.equal(estimateRows(v.board)[1][1], "0개");
+  v.button("previous").click();
+  check("8.8개");
+  v.button("value-2-10").click();
+  check("0개");
+  assert.equal(v.button("value-2-10")["aria-pressed"], "true");
+});
+
+test("단일 옵션 전략은 계산 대기와 소진을 구분하고 사용을 끄면 필요량을 숨긴다", t => {
+  useDocument(t);
+  const state = { ...setup(), useCirculator: true, normalCirculatorCount: 5 };
+  const result = strategy(state, 5);
+  const view = opts => estimateRows(abilityLockBoard({ state, result, ...opts }));
+  assert.equal(view({})[1][1], "3.7개");
+  assert.equal(view({ result: null })[1][1], "계산 중…");
+  assert.equal(view({ singleExhausted: true, result: null })[1][1], "0개");
+  assert.equal(view({ result: { complete: true } })[1][1], "0개");
+  assert.equal(view({ state: { ...state, useCirculator: false } }).length, 1);
+});
+
 test("추천 진행 순서에서 확보, 서큘레이터, 명성치와 완료 단계를 오간다", t => {
   const v = startGuide(t, 25);
   v.check("lower", 0);
@@ -547,7 +594,8 @@ test("한 줄을 먼저 확보한 경우 해당 줄을 띄우는 비용을 제�
   assert.equal(Math.round(remainingAbilityCost(state, result, null, 2) / 1e6), 7666);
 });
 
-test("패스파인더는 실제 아랫줄 수치와 단계에 따라 남은 평균 비용을 갱신한다", () => {
+test("패스파인더는 실제 아랫줄 수치와 단계에 따라 남은 평균 비용과 심서큘 필요량을 갱신한다", t => {
+  useDocument(t);
   const targets = ["cooldown-skip", "boss-damage", "critical"].map((type, i) =>
     ({ type, grade: "legendary", minimum: [20, 20, 30][i] }));
   const result = calculateAbilityOptimalStrategy({
@@ -560,8 +608,12 @@ test("패스파인더는 실제 아랫줄 수치와 단계에 따라 남은 평�
   let stage;
   abilityPracticalGuide(guide, {}, current => { stage = current; });
   const cost = () => Math.round(remainingAbilityCost({}, result, stage) / 1e6);
+  const state = { targets, useAdvanced: true, useCirculator: true };
+  const usage = () => estimateRows(abilityLockBoard({ state, result, stage }))[1];
+  assert.deepEqual(usage(), ["예상 심서큘 필요량", "98.4개"]);
   assert.equal(cost(), 78092);
   stage.rows[2].select(29);
+  assert.equal(usage()[1], "99.4개");
   assert.equal(cost(), 47035);
   stage.next();
   assert.equal(cost(), 47035);
@@ -572,6 +624,7 @@ test("패스파인더는 실제 아랫줄 수치와 단계에 따라 남은 평�
   stage.rows[0].select(20);
   stage.rows[2].select(30);
   assert.equal(cost(), 9648);
+  assert.equal(usage()[1], "0개");
   stage.next();
   assert.equal(cost(), 9648);
   stage.rows[1].select(20);

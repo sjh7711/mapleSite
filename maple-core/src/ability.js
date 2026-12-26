@@ -2089,10 +2089,13 @@ function abyssPlanVector(plan, mask, method) {
     method === "honor" ? plan.expectedResetsByMask[mask] : 0,
     method === "advanced" ? plan.expectedResetsByMask[mask] : 0, 0, 0, 0, 0, 0];
 }
+export function abilityVectorCirculators(vector) {
+  return { miracle: vector[4], black: vector[5], chaos: vector[6], abyss: vector[7] };
+}
 function abyssResultMetrics(vector) {
   return { ...Object.fromEntries(ABYSS_METRICS.map((key, i) => [key, vector[i]])),
     expectedHonorResets: vector[2] + vector[3],
-    expectedCirculators: { miracle: vector[4], black: vector[5], chaos: vector[6], abyss: vector[7] } };
+    expectedCirculators: abilityVectorCirculators(vector) };
 }
 function abilityValueDistribution(type, grade) {
   const entry = OPTIONS_BY_ID.get(type);
