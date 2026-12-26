@@ -1,4 +1,4 @@
-import { ABILITY_GRADES, abilityVectorCirculators, abilityVectorScore, getAbilityOption, getAbilityTargetValues, honorTargetGrade, strategyTargetName } from "maple-core/ability";
+import { ABILITY_GRADES, abilityVectorCirculators, abilityVectorScore, calculateAbilityChaosChanceWithin, getAbilityOption, getAbilityTargetValues, honorTargetGrade, strategyTargetName } from "maple-core/ability";
 import { element, formatMeso } from "./calculator-ui.js";
 
 function goalText(target) {
@@ -323,6 +323,14 @@ export function formatCirculatorCount(value) {
   return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개`;
 }
 
+function formatStockChance(average, stock) {
+  const chance = calculateAbilityChaosChanceWithin(average, stock);
+  const percent = (chance * 100).toFixed(2);
+  if (percent === "100.00" && average > 1) return "99.99% 초과";
+  if (percent === "0.00" && chance > 0) return "0.01% 미만";
+  return percent + "%";
+}
+
 function remainingCirculators(state, result, stage, singleExhausted) {
   if (singleExhausted || result?.complete || stage?.kind === "done" || stage?.kind === "honor") return 0;
   if (!state.useAdvanced) {
@@ -360,6 +368,13 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
     usage.append(element("span", "", state.useAdvanced ? "예상 심서큘 필요량" : "예상 서큘레이터 필요량"),
       element("strong", "", count == null ? "계산 중…" : formatCirculatorCount(count)));
     estimates.append(usage);
+    if (!state.useAdvanced && count > 0) {
+      const chance = element("div", "ability-lock-board__chance");
+      chance.title = "목표 옵션을 확보한 뒤 입력한 서큘레이터 보유량 안에 이번 단계의 목표 수치를 모두 맞출 확률입니다.";
+      chance.append(element("span", "", "보유량 내 성공 확률"),
+        element("strong", "", formatStockChance(count, state.normalCirculatorCount)));
+      estimates.append(chance);
+    }
   }
   board.append(head, estimates);
   if (onUndoAccept || exhausted) {
