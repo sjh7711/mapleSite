@@ -279,10 +279,11 @@ test("어빌리티는 목표 행이 넘치기 전에 결과 열을 아래로 전
   );
 });
 
-test("심서큘 사용 시 별도 비교 입력 없이 추천 진행 순서에 남은 비용만 표시한다", async () => {
+test("심서큘 사용 시 별도 비교 입력 없이 추천 진행 순서에 남은 비용과 필요량을 표시한다", async () => {
   const [page, board, guide] = await Promise.all([
     read("../src/pages/ability.js"), read("../src/shared/ability-lock-board.js"), read("../src/shared/ability-practical-guide.js"),
   ]);
   assert.doesNotMatch(page + board + guide, /사용 결과 비교|기존 결과 유지|새 결과 적용|시작 기준 평균 비용|새 수치를 비교|ability-abyss-guide/u);
   assert.match(board, /목표 완성까지 남은 평균 비용/u);
+  assert.match(board, /예상 심서큘 필요량/u);
 });

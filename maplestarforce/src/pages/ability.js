@@ -13,7 +13,7 @@ import {
   honorTargetGrade,
   recommendedAbilityStrategy,
 } from "maple-core/ability";
-import { abilityLockBoard, lowerAbilityValues, remainingAbilityTargets } from "../shared/ability-lock-board.js";
+import { abilityLockBoard, formatCirculatorCount, lowerAbilityValues, remainingAbilityTargets } from "../shared/ability-lock-board.js";
 import { abilityRouteCostForChance } from "maple-core/ability-route-reach";
 import {
   ABILITY_JOB_PRESETS,
@@ -812,11 +812,6 @@ function targetsCard() {
 
 function formatHonor(value) {
   return formatHonorAmount(value);
-}
-
-function formatCirculatorCount(value) {
-  if (!Number.isFinite(value)) return "도달 불가";
-  return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개`;
 }
 
 function formatResource(value) {

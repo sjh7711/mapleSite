@@ -1,4 +1,4 @@
-import { abilityPairContinuation, chooseAbilityEconomicAction } from "maple-core/ability";
+import { abilityPairContinuation, chooseAbilityEconomicAction, getAbilityChaosStageUnlimitedAverage } from "maple-core/ability";
 
 // Slots follow the in-game placement. The board keeps the user's goal order.
 export function abilityPracticalGuide(guide, progress, onStage) {
@@ -6,17 +6,22 @@ export function abilityPracticalGuide(guide, progress, onStage) {
   const item = guide.itemMethod === "abyss" ? "심서큘" : "서큘레이터";
   const legendary = guide.targets.every(t => t.grade === "legendary") ? "레전 " : "";
   const lowerFirst = guide.acquisitionLines === 2;
+  // Normal resets have one placement. Each roll replaces all focused values,
+  // including any that already met their minimum on the previous roll.
+  const normalPair = guide.method === "honor" && guide.practical ? guide.pairs[0] : null;
+  const focus = normalPair?.practical.focusMask;
+  const chaosAverage = focus ? getAbilityChaosStageUnlimitedAverage(normalPair.full.states, focus) : null;
   const bits = (mask) => [0, 1, 2].filter((i) => mask & (1 << i));
   const goalIndex = (target) => guide.targets.findIndex((g) => g.type === target.type);
   const unit = (i) => guide.units[i];
   const histories = progress.histories ??= [{ kind: "lower", locked: 0, slots: Array.from({ length: 3 }, () => ({ goal: -1, value: null })) }];
   let index = progress.index ?? 0, nextState, stage;
   const frame = () => histories[index];
-  function invalidate() { progress.expanded = null; histories.splice(index + 1); paint(); }
-  function move(state) { progress.expanded = null; histories.splice(index + 1); histories.push(state); index++; paint(); }
-  function back() { if (index) { progress.expanded = null; index--; paint(); } }
+  function invalidate() { histories.splice(index + 1); paint(); }
+  function move(state) { histories.splice(index + 1); histories.push(state); index++; paint(); }
+  function back() { if (index) { index--; paint(); } }
   function advance() {
-    if (index < histories.length - 1) { progress.expanded = null; index++; paint(); }
+    if (index < histories.length - 1) { index++; paint(); }
     else if (nextState) move(nextState);
   }
   function slotFor(goal, state = frame()) { return state.slots.find((s) => s.goal === goal); }
@@ -345,9 +350,8 @@ export function abilityPracticalGuide(guide, progress, onStage) {
     stage = {
       kind: f.kind, index, acquiring, previous: index ? back : null,
       acquisitionCosts: guide.acquisitionCosts, acquisitionLines: guide.acquisitionLines,
-      expand(type) { progress.expanded = type; },
       rows: guide.targets.map((target, i) => ({
-        type: target.type, name: guide.names[i], unit: unit(i), minimum: target.minimum, reopen: progress.expanded === target.type,
+        type: target.type, name: guide.names[i], unit: unit(i), minimum: target.minimum,
         locked: Boolean(f.locked & (1 << i)), value: slotFor(i)?.value ?? null,
         values: guide.values[i], select: value => selectValue(i, value),
       })),
@@ -372,6 +376,7 @@ export function abilityPracticalGuide(guide, progress, onStage) {
     stage.savedLocks = f.kind === "done" ? 7 : acquiring || !placed ? 0 :
       stage.rows.reduce((mask, row, i) => row.locked && row.value >= row.minimum ? mask | (1 << i) : mask, 0);
     stage.remainingVector = remainingVector(nextState ?? f);
+    if (focus) stage.chaosAverage = (completed(normalPair, f) & focus) === focus ? 0 : chaosAverage;
     stage.order = orderSummary();
     onStage(stage);
   }

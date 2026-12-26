@@ -1,4 +1,4 @@
-import { ABILITY_GRADES, abilityVectorScore, getAbilityOption, getAbilityTargetValues, honorTargetGrade, strategyTargetName } from "maple-core/ability";
+import { ABILITY_GRADES, abilityVectorCirculators, abilityVectorScore, getAbilityOption, getAbilityTargetValues, honorTargetGrade, strategyTargetName } from "maple-core/ability";
 import { element, formatMeso } from "./calculator-ui.js";
 
 function goalText(target) {
@@ -167,11 +167,14 @@ function stageAction(label, onClick, key) {
   return button;
 }
 
-function appendStageRow(board, button, grade, row, stage) {
+function appendStageRow(board, grade, row, stage) {
   const { editable, locked, priority, value, line, unit, name } = row;
   const done = stage.kind === "done";
   const tuning = ["chaos", "roll"].includes(stage.kind);
-  const quick = row.quickLock && value === null;
+  const quick = editable && row.quickLock && value === null;
+  const header = element(quick ? "button" : "div", "ability-lock-board__row");
+  header.dataset.key = `ability-board-lock-${line}`;
+  if (grade) header.dataset.grade = grade.id;
   const status = done ? "달성" : locked ? "잠금 중" : !editable ? "대기"
     : quick ? "추천 잠금" : tuning ? "수치 변경" : value !== null ? "수치 수정"
     : row.optional ? "있으면 입력" : priority ? "우선 확보" : "수치 입력";
@@ -184,35 +187,23 @@ function appendStageRow(board, button, grade, row, stage) {
   } else if (!stage.acquiring && !done) {
     text.textContent = row.goal;
   }
-  button.disabled = !editable;
-  button.dataset.priority = String(Boolean(priority));
-  if (locked) button.setAttribute("aria-pressed", "true");
-  if (editable || locked) {
-    const icon = element("span", locked || quick ? "ability-option__lock" : "ability-option__arrow");
+  header.dataset.priority = String(Boolean(priority));
+  if (locked) header.dataset.locked = "true";
+  if (quick || locked) {
+    const icon = element("span", "ability-option__lock");
     icon.setAttribute("aria-hidden", "true");
     action.append(icon);
   }
-  button.append(element("span", "ability-option__grade", grade?.label ?? ""), text, action);
-  board.append(button);
+  header.append(element("span", "ability-option__grade", grade?.label ?? ""), text, action);
+  board.append(header);
   if (!editable) return;
   if (quick) {
-    button.setAttribute("aria-pressed", "false");
-    button.addEventListener("click", () => row.select(row.minimum));
+    header.type = "button";
+    header.setAttribute("aria-pressed", "false");
+    header.addEventListener("click", () => row.select(row.minimum));
     return;
   }
   const panel = element("div", "ability-board-values");
-  panel.hidden = !row.reopen;
-  button.setAttribute("aria-expanded", String(!panel.hidden));
-  button.addEventListener("click", () => {
-    const opening = panel.hidden;
-    for (const open of board.querySelectorAll(".ability-board-values:not([hidden])")) {
-      open.hidden = true;
-      open.previousElementSibling.setAttribute("aria-expanded", "false");
-    }
-    panel.hidden = !opening;
-    stage.expand(opening ? row.type : null);
-    button.setAttribute("aria-expanded", String(opening));
-  });
   const options = element("div", "ability-board-values__options");
   options.setAttribute("role", "group");
   options.setAttribute("aria-label", `${name} 실제 수치`);
@@ -327,6 +318,23 @@ export function remainingAbilityCost(state, result, stage, acquiredLine) {
   return result.expectedTotalMeso;
 }
 
+export function formatCirculatorCount(value) {
+  if (!Number.isFinite(value)) return "도달 불가";
+  return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개`;
+}
+
+function remainingCirculators(state, result, stage, singleExhausted) {
+  if (singleExhausted || result?.complete || stage?.kind === "done" || stage?.kind === "honor") return 0;
+  if (!state.useAdvanced) {
+    if (stage?.chaosAverage != null) return stage.chaosAverage;
+    if (!result) return null;
+    return result.steps?.[0]?.circulatorRefinement?.unlimitedAverage
+      ?? result.steps?.find(step => step.method === "chaos")?.unlimitedAverage ?? 0;
+  }
+  const usage = stage?.remainingVector ? abilityVectorCirculators(stage.remainingVector) : result?.expectedCirculators;
+  return usage ? usage.abyss ?? 0 : null;
+}
+
 export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, onAcquire, stage, onAccept, onUndoAccept, singleExhausted }) {
   const { rows, hint, acquiring } = stage ? stagePlan(state, stage) : abilityLockPlan(state, result);
   const acquired = rows.find(row => row.interim && row.line === acquiredLine);
@@ -338,12 +346,22 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   const context = state.presetMode && job ? `${job} · ${state.presetMode === "hunt" ? "사냥용" : "보스용"}`
     : `${rows.filter(row => row.locked).length} / ${rows.length}줄 잠금`;
   head.append(element("h3", "ability-strategy-title", title), element("span", "", context));
+  const estimates = element("div", "ability-lock-board__estimates");
+  estimates.setAttribute("aria-live", "polite");
   const cost = element("div", "ability-lock-board__cost");
   const remaining = remainingAbilityCost(state, result, stage, acquired?.line);
-  cost.setAttribute("aria-live", "polite");
   cost.append(element("span", "", "목표 완성까지 남은 평균 비용"),
     element("strong", "", Number.isFinite(remaining) ? formatMeso(remaining) : "계산 중…"));
-  board.append(head, cost);
+  estimates.append(cost);
+  if (state.useCirculator) {
+    const count = remainingCirculators(state, result, stage, singleExhausted);
+    const usage = element("div", "ability-lock-board__circulators");
+    if (!state.useAdvanced) usage.title = "보유량 제한 없이 추천 단계의 목표 수치를 모두 맞출 때까지 필요한 평균 개수입니다.";
+    usage.append(element("span", "", state.useAdvanced ? "예상 심서큘 필요량" : "예상 서큘레이터 필요량"),
+      element("strong", "", count == null ? "계산 중…" : formatCirculatorCount(count)));
+    estimates.append(usage);
+  }
+  board.append(head, estimates);
   if (onUndoAccept || exhausted) {
     const nav = element("div", "ability-lock-board__stage");
     nav.append(element("strong", "", exhausted ? "남은 목표 달성" : "기존 수치 유지"),
@@ -361,15 +379,15 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   for (const row of rows) {
     const { line, goal, locked, recommended, interim } = row;
     const grade = ABILITY_GRADES[row.grade];
+    if (stage) {
+      appendStageRow(board, grade, row, stage);
+      continue;
+    }
     const button = element("button", "ability-lock-board__row");
     button.type = "button";
     button.dataset.key = `ability-board-lock-${line}`;
     button.dataset.priority = String(recommended || interim);
     if (grade) button.dataset.grade = grade.id;
-    if (stage) {
-      appendStageRow(board, button, grade, row, stage);
-      continue;
-    }
     // Acquiring the option type is not a guarantee that its value is complete.
     const pending = acquired?.line === line;
     if (interim) button.setAttribute("aria-expanded", String(pending));
