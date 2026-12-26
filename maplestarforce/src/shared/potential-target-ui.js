@@ -301,6 +301,7 @@ export function primeAttackPriority({ system, grade, part, resetMethod, mainStat
   const stats = ["str-percent", "dex-percent", "int-percent", "luk-percent"];
   const main = String(mainStat).toLowerCase() + "-percent";
   return [
+    "boss-attack-equivalent",
     "attack-power-percent", "magic-power-percent", "boss-damage",
     "ignore-defense", "damage", "critical-rate",
     ...(stats.includes(main) ? [main, "all-stat-percent", ...stats.filter(stat => stat !== main)] :
