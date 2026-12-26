@@ -48,7 +48,6 @@ import { abilityPracticalGuide } from "../shared/ability-practical-guide.js";
 
 const STORAGE_KEY = "maplestarforce:ability:v2";
 const MAN_PER_EOK = 10_000;
-const AVERAGE_NORMAL_RESETS_LABEL = "평균 일반 재설정";
 
 const TARGET_CHANCE_DEFAULT = 80;
 const TARGET_CHANCE_MIN = 0.01;
@@ -212,6 +211,7 @@ safeSave(state);
 let pendingPresetPlacement = "";
 // A guide milestone is local to the displayed plan. Only achieved goals are saved.
 let acquiredLine = null;
+let acquiredValue = null;
 let singleExhausted = false;
 let guideSession = null;
 let beforeSkip = null;
@@ -329,17 +329,18 @@ function clearInactiveAcceptances() {
 
 function acceptValues(accepted, firstType) {
   beforeSkip = { targets: structuredClone(state.targets), firstType: state.acceptedFirstType,
-    guideSession, acquiredLine, singleExhausted };
+    guideSession, acquiredLine, acquiredValue, singleExhausted };
   for (const [line, value] of accepted) {
     const target = state.targets[line];
     target.locked = true;
-    // Single-option routes track the type only, so don't invent a value.
+    // The user can also mark just the option type as acquired.
     if (value == null) target.keepCurrent = true;
     else if (value < target.minimum) target.acceptedValue = value;
   }
   if (firstType && firstType !== state.targets[0].type) state.acceptedFirstType = firstType;
   guideSession = null;
   acquiredLine = null;
+  acquiredValue = null;
   singleExhausted = false;
   safeSave(state);
   render();
@@ -353,6 +354,7 @@ function undoAcceptance() {
   else delete state.acceptedFirstType;
   guideSession = previous.guideSession;
   acquiredLine = previous.acquiredLine;
+  acquiredValue = previous.acquiredValue;
   singleExhausted = previous.singleExhausted;
   safeSave(state);
   render();
@@ -360,6 +362,7 @@ function undoAcceptance() {
 
 function update(mutator) {
   acquiredLine = null;
+  acquiredValue = null;
   singleExhausted = false;
   guideSession = null;
   beforeSkip = null;
@@ -882,13 +885,17 @@ function optimalResultCard() {
   });
   const section = createResultCard("기댓값");
   section.classList.add("ability-result-card", "ability-strategy-result");
+  // Guide steps can change without re-rendering the result card.
+  const normalNeed = useCirculator && !state.useAdvanced ? metric("평균 서큘 필요량 (무제한)", "") : null;
   const board = (result, stage) => abilityLockBoard({
-    title: "추천 진행 순서", state, result, stage, onToggle: toggleTargetLock, acquiredLine,
+    title: "추천 진행 순서", state, result, stage, onToggle: toggleTargetLock, acquiredLine, acquiredValue,
     onAccept: acceptValues, onUndoAccept: beforeSkip ? undoAcceptance : null,
     singleExhausted,
-    onAcquire(line, exhausted = false) {
+    onCirculatorEstimate: normalNeed ? text => { normalNeed.querySelector("strong").textContent = text; } : undefined,
+    onAcquire(line, exhausted = false, value = null) {
       singleExhausted = exhausted;
       acquiredLine = line;
+      acquiredValue = value;
       render();
     },
     job: JOB_USAGE_BY_ID.get(state.job)?.name,
@@ -928,14 +935,12 @@ function optimalResultCard() {
     return section;
   }
 
-  // The selected route already accounts for inventory and any completed lines.
-  const usage = useCirculator ? [metric(
-    state.useAdvanced ? "평균 심서큘 사용량" : "평균 서큘레이터 사용량",
-    formatCirculatorCount(result.expectedCirculators[state.useAdvanced ? "abyss" : "chaos"] ?? 0),
-  )] : [];
+  const usage = [];
+  if (normalNeed) usage.push(normalNeed);
+  else if (useCirculator) usage.push(metric("평균 심서큘 사용량", formatCirculatorCount(result.expectedCirculators.abyss ?? 0)));
   if (result.complete) {
     section.append(resultHero(satisfied ? "진행 완료" : "목표 달성", formatMeso(0)),
-      metricGrid(metric("평균 명성치", "0 명성치"), metric("재설정 횟수", "0회"), ...usage));
+      metricGrid(metric("평균 명성치", "0 명성치"), metric("명성치 구매 비용", formatMeso(0)), ...usage));
     if (guideSession) appendGuide(result);
     else section.append(board(result));
     return section;
@@ -946,11 +951,10 @@ function optimalResultCard() {
     formatMeso(result.expectedTotalMeso),
   ));
   if (result.advancedUnnecessary) section.append(note("이 목표는 일반 재설정으로 진행할 때 평균 총비용이 더 낮습니다."));
-  const metrics = [metric("평균 명성치", `${formatHonor(result.expectedHonor)} 명성치`)];
-  const expectedNormalResets = result.expectedNormalResets ?? result.expectedHonorResets;
-  if (!state.useAdvanced || expectedNormalResets > 0) {
-    metrics.push(metric(AVERAGE_NORMAL_RESETS_LABEL, formatAttempts(expectedNormalResets)));
-  }
+  const metrics = [
+    metric("평균 명성치", `${formatHonor(result.expectedHonor)} 명성치`),
+    metric("명성치 구매 비용", formatMeso(result.expectedHonorMeso)),
+  ];
   if (result.expectedAbyssMeso > 0) metrics.push(metric("심서큘 가치 합계", formatMeso(result.expectedAbyssMeso)));
   if (state.useAdvanced) metrics.push(
     metric("평균 고급 재설정", formatAttempts(result.expectedAdvancedResets)),
@@ -1007,7 +1011,7 @@ function optimalResultCard() {
   if (guideSession) appendGuide(result);
   else section.append(board(result));
   if (unlimitedAbyss && !hasLocks()) {
-    section.append(note("명성치 환산 비용·재설정 메소·평균 사용한 심서큘의 가치를 합산합니다."));
+    section.append(note("명성치 구매 비용·재설정 메소·평균 사용한 심서큘의 가치를 합산합니다."));
   }
   return section;
 }

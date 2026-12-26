@@ -47,7 +47,7 @@ test("어빌리티 화면은 통합 블랙·카오스 방식과 잠금·반값·
   assert.match(source, /목표 도달 확률/u);
 });
 
-test("최적 전략은 잠금 후에도 보유량 설정을 유지하고 선택한 전략의 평균 사용량을 표시한다", async () => {
+test("최적 전략은 보유량 설정을 유지하고 추천 단계의 무제한 서큘 필요량을 표시한다", async () => {
   const [source, worker, core, css] = await Promise.all([
     read("../src/pages/ability.js"),
     read("../src/workers/ability-optimal.worker.js"),
@@ -74,7 +74,10 @@ test("최적 전략은 잠금 후에도 보유량 설정을 유지하고 선택�
   assert.doesNotMatch(source, /ability-route-chance-range|includeRouteComparison/u);
   assert.doesNotMatch(worker, /calculateAbilityRouteReach/u);
   assert.doesNotMatch(worker, /unlimitedCirculators: true|unlimitedCirculatorUses/u);
-  assert.match(source, /result\.expectedCirculators\[state\.useAdvanced \? "abyss" : "chaos"\]/u);
+  assert.match(source, /평균 서큘 필요량 \(무제한\)/u);
+  assert.match(source, /onCirculatorEstimate:/u);
+  assert.match(source, /result\.expectedCirculators\.abyss/u);
+  assert.doesNotMatch(source, /result\.expectedCirculators\.chaos|평균 서큘레이터 사용량/u);
   assert.match(source, /metricGrid\(\.\.\.metrics, \.\.\.usage\)/u);
   assert.match(source, /잠근 줄의 수치를 유지/u);
   assert.match(source, /recommendedAbilityStrategy\(detailedResult, state\.useAdvanced\)/u);
@@ -241,7 +244,9 @@ test("목표 도달 확률의 평균으로 보기는 평균 재설정과 같은 
   assert.match(source, /function averageEquivalentTargetChancePercent/u);
   assert.match(source, /calculateGeometricMeanChance\(probability\)/u);
   assert.match(source, /average: formatAttempts\(result\.expectedResets\)/u);
-  assert.doesNotMatch(source, /metric\("명성치 환산 비용"/u);
+  assert.match(source, /metric\("명성치 구매 비용", formatMeso\(result\.expectedHonorMeso\)\)/u);
+  assert.doesNotMatch(source, /명성치 환산 비용/u);
+  assert.doesNotMatch(source, /평균 일반 재설정/u);
   assert.match(source, /if \(average\) \{\s*comparison\.update\(null\);\s*return;/u);
   assert.match(source, /state\.method === "abyss" \? calculateAbilityAbyssAttemptsForChance/u);
   assert.match(
