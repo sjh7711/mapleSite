@@ -231,20 +231,52 @@ test("캡틴은 편집 가능한 수치를 모두 표시하고 현재 수치에 
     assert.equal(v.button("lock-2")["aria-expanded"], undefined);
     assert.ok(!v.button("value-0-20"));
   };
-  check("7.9개");
+  assert.equal(v.result.expectedCirculators.chaos.toFixed(1), "7.9");
+  check("40개");
   v.button("value-1-8").click();
   v.button("value-2-9").click();
   v.button("next").click();
   v.check("chaos", 1);
-  check("8.8개");
+  assert.equal(v.stage.remainingVector[6].toFixed(1), "8.8");
+  check("40개");
   assert.equal(v.button("value-2-9")["aria-pressed"], "true");
   v.button("exhausted").click();
   assert.equal(estimateRows(v.board)[1][1], "0개");
   v.button("previous").click();
-  check("8.8개");
+  check("40개");
+  v.button("value-1-7").click();
   v.button("value-2-10").click();
+  check("40개");
+  v.button("value-1-8").click();
   check("0개");
   assert.equal(v.button("value-2-10")["aria-pressed"], "true");
+});
+
+test("같은 두 줄 목표는 보유량이 달라도 40개이며 상단 사용량은 보유량을 반영한다", t => {
+  const state = { ...setup(), useCirculator: true, normalCirculatorCount: 50 };
+  const v = startGuide(t, 50, {}, state);
+  assert.equal(v.result.expectedCirculators.chaos.toFixed(1), "24.5");
+  assert.equal(estimateRows(v.board)[1][1], "40개");
+  v.button("value-1-8").click();
+  v.button("value-2-10").click();
+  assert.equal(estimateRows(v.board)[1][1], "0개");
+});
+
+test("세 줄 동시 목표는 두 줄이 맞아도 첫 줄까지 포함한 평균을 표시한다", t => {
+  const state = { ...setup(), useCirculator: true, normalCirculatorCount: 200 };
+  const v = startGuide(t, 200, {}, state);
+  assert.equal(estimateRows(v.board)[1][1], "400개");
+  v.button("value-1-8").click();
+  v.button("value-2-10").click();
+  assert.equal(estimateRows(v.board)[1][1], "400개");
+});
+
+test("순서를 고정한 수치 재설정도 보유량으로 제한하지 않은 평균을 표시한다", t => {
+  useDocument(t);
+  const state = { ...setup(0, false), useCirculator: true, normalCirculatorCount: 1000 };
+  const result = strategy(state, 1000);
+  assert.ok(result.expectedCirculators.chaos < 400);
+  assert.equal(estimateRows(abilityLockBoard({ state, result }))[1][1], "400개");
 });
 
 test("단일 옵션 전략은 계산 대기와 소진을 구분하고 사용을 끄면 필요량을 숨긴다", t => {
@@ -252,7 +284,9 @@ test("단일 옵션 전략은 계산 대기와 소진을 구분하고 사용을 
   const state = { ...setup(), useCirculator: true, normalCirculatorCount: 5 };
   const result = strategy(state, 5);
   const view = opts => estimateRows(abilityLockBoard({ state, result, ...opts }));
-  assert.equal(view({})[1][1], "3.7개");
+  assert.equal(result.expectedCirculators.chaos.toFixed(1), "3.7");
+  assert.equal(view({})[1][1], "10개");
+  assert.equal(view({ acquiredLine: 2 })[1][1], "10개");
   assert.equal(view({ result: null })[1][1], "계산 중…");
   assert.equal(view({ singleExhausted: true, result: null })[1][1], "0개");
   assert.equal(view({ result: { complete: true } })[1][1], "0개");

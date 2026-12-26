@@ -1,4 +1,4 @@
-import { abilityPairContinuation, chooseAbilityEconomicAction } from "maple-core/ability";
+import { abilityPairContinuation, chooseAbilityEconomicAction, getAbilityChaosStageUnlimitedAverage } from "maple-core/ability";
 
 // Slots follow the in-game placement. The board keeps the user's goal order.
 export function abilityPracticalGuide(guide, progress, onStage) {
@@ -6,6 +6,11 @@ export function abilityPracticalGuide(guide, progress, onStage) {
   const item = guide.itemMethod === "abyss" ? "심서큘" : "서큘레이터";
   const legendary = guide.targets.every(t => t.grade === "legendary") ? "레전 " : "";
   const lowerFirst = guide.acquisitionLines === 2;
+  // Normal resets have one placement. Each roll replaces all focused values,
+  // including any that already met their minimum on the previous roll.
+  const normalPair = guide.method === "honor" && guide.practical ? guide.pairs[0] : null;
+  const focus = normalPair?.practical.focusMask;
+  const chaosAverage = focus ? getAbilityChaosStageUnlimitedAverage(normalPair.full.states, focus) : null;
   const bits = (mask) => [0, 1, 2].filter((i) => mask & (1 << i));
   const goalIndex = (target) => guide.targets.findIndex((g) => g.type === target.type);
   const unit = (i) => guide.units[i];
@@ -371,6 +376,7 @@ export function abilityPracticalGuide(guide, progress, onStage) {
     stage.savedLocks = f.kind === "done" ? 7 : acquiring || !placed ? 0 :
       stage.rows.reduce((mask, row, i) => row.locked && row.value >= row.minimum ? mask | (1 << i) : mask, 0);
     stage.remainingVector = remainingVector(nextState ?? f);
+    if (focus) stage.chaosAverage = (completed(normalPair, f) & focus) === focus ? 0 : chaosAverage;
     stage.order = orderSummary();
     onStage(stage);
   }

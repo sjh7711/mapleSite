@@ -325,8 +325,14 @@ export function formatCirculatorCount(value) {
 
 function remainingCirculators(state, result, stage, singleExhausted) {
   if (singleExhausted || result?.complete || stage?.kind === "done" || stage?.kind === "honor") return 0;
+  if (!state.useAdvanced) {
+    if (stage?.chaosAverage != null) return stage.chaosAverage;
+    if (!result) return null;
+    return result.steps?.[0]?.circulatorRefinement?.unlimitedAverage
+      ?? result.steps?.find(step => step.method === "chaos")?.unlimitedAverage ?? 0;
+  }
   const usage = stage?.remainingVector ? abilityVectorCirculators(stage.remainingVector) : result?.expectedCirculators;
-  return usage ? usage[state.useAdvanced ? "abyss" : "chaos"] ?? 0 : null;
+  return usage ? usage.abyss ?? 0 : null;
 }
 
 export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, onAcquire, stage, onAccept, onUndoAccept, singleExhausted }) {
@@ -350,6 +356,7 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   if (state.useCirculator) {
     const count = remainingCirculators(state, result, stage, singleExhausted);
     const usage = element("div", "ability-lock-board__circulators");
+    if (!state.useAdvanced) usage.title = "보유량 제한 없이 추천 단계의 목표 수치를 모두 맞출 때까지 필요한 평균 개수입니다.";
     usage.append(element("span", "", state.useAdvanced ? "예상 심서큘 필요량" : "예상 서큘레이터 필요량"),
       element("strong", "", count == null ? "계산 중…" : formatCirculatorCount(count)));
     estimates.append(usage);

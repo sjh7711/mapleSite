@@ -1497,6 +1497,7 @@ function calculateAbilityOptimalStrategyLegacy({
       let expectedHonor = 0;
       let expectedHonorResets = 0;
       let refinementSuccessProbability = 0;
+      let refinementAverage;
       const branches = miracle.line >= 0
         ? [
           { probability: miracle.successProbability, initialMask: 1 << miracle.line },
@@ -1530,6 +1531,8 @@ function calculateAbilityOptimalStrategyLegacy({
               expectedHonor = Infinity;
               break;
             }
+            // The guide asks how many rolls reach the target, before the stock limit.
+            if (miracle.line < 0) refinementAverage = 1 / finish.probability;
             let remainingProbability = 1;
             for (const method of valueMethods) {
               const stats = limitedAttemptStats(finish.probability, inventory[method]);
@@ -1561,6 +1564,7 @@ function calculateAbilityOptimalStrategyLegacy({
         miracleLine: miracle.line,
         miracleSuccessProbability: miracle.line >= 0 ? miracle.successProbability : 0,
         refinementSuccessProbability,
+        refinementAverage,
         expectedHonor,
         expectedHonorResets,
         expectedCirculators,
@@ -1635,6 +1639,7 @@ function calculateAbilityOptimalStrategyLegacy({
         title: "목표 수치 맞추기",
         description: "확보한 옵션 종류와 등급을 유지한 채 목표 수치를 노립니다.",
         expectedResets: best.expectedCirculators[method],
+        ...(method === "chaos" && best.refinementAverage != null ? { unlimitedAverage: best.refinementAverage } : {}),
         maximumUses: inventory[method],
       });
     }
