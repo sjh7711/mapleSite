@@ -65,11 +65,11 @@ test("whole-result choice agrees with an independent O(stock × states²) finite
 
 test("Bowmaster normal: both one-line and full acquisition candidates include finite stock", () => {
   const ordinary = calculate({ targets: bow, abyssCount: 20 });
-  close(ordinary.expectedHonor, 30891795.556248758);
+  close(ordinary.expectedHonor, 30843239.997971807);
   close(ordinary.expectedCirculators.abyss, 19.474150661254335);
   assert.equal(ordinary.expectedMeso, 0);
   const seed = ordinary.abyssComparison.find((candidate) => candidate.abyssSeedLine === 2);
-  close(seed.expectedHonor, 33401254.34099552);
+  close(seed.expectedHonor, 33354765.307859242);
   close(seed.expectedCirculators.abyss, 7.838837542688922);
   assert.equal(seed.abyssAcquisitionMethod, "honor");
   const half = calculate({ targets: bow, abyssCount: 20, halfHonor: true });

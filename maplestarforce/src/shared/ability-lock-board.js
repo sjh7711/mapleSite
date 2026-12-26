@@ -171,11 +171,13 @@ function appendStageRow(board, grade, row, stage) {
   const { editable, locked, priority, value, line, unit, name } = row;
   const done = stage.kind === "done";
   const tuning = ["chaos", "roll"].includes(stage.kind);
-  const quick = editable && row.quickLock && value === null;
+  const selected = stage.goalOnly && value !== null;
+  const quick = editable && row.quickLock && (value === null || selected);
   const header = element(quick ? "button" : "div", "ability-lock-board__row");
   header.dataset.key = `ability-board-lock-${line}`;
   if (grade) header.dataset.grade = grade.id;
   const status = done ? "달성" : locked ? "잠금 중" : !editable ? "대기"
+    : quick && selected ? "선택 취소" : row.simultaneous ? "동시 잠금"
     : quick ? "추천 잠금" : tuning ? "수치 변경" : value !== null ? "수치 수정"
     : row.optional ? "있으면 입력" : priority ? "우선 확보" : "수치 입력";
   const action = element("span", "ability-option__action", status);
@@ -199,8 +201,8 @@ function appendStageRow(board, grade, row, stage) {
   if (!editable) return;
   if (quick) {
     header.type = "button";
-    header.setAttribute("aria-pressed", "false");
-    header.addEventListener("click", () => row.select(row.minimum));
+    header.setAttribute("aria-pressed", String(Boolean(selected)));
+    header.addEventListener("click", () => row.select(selected ? null : row.minimum));
     return;
   }
   appendValueChoices(board, row, !tuning && (stage.kind !== "reference" || row.canClear));

@@ -63,7 +63,7 @@ for(const method of ['honor','advanced'])for(const practicalMode of ['all','lowe
       const j=pair.full.states.findIndex(t=>t.values[0]===value&&t.values[1]===s.values[1]&&t.values[2]===s.values[2]);
       expected=add(expected,pair.full.stateValues[j],p);
      }
-     const attempts=(method==='advanced'?1-entry.weight*entry.values[s.values[0]][1]:1)/first.weight;
+     const attempts=(1-entry.weight*entry.values[s.values[0]][1])/first.weight;
      expected=add(expected,reset,attempts);
      expected.forEach((x,k)=>close(x,model.stateValues[i][k]));
      assert.equal(model.actionBands[0].actions[i],'direct');

@@ -46,7 +46,7 @@ test('일반 재설정은 블서큘을 사용하고 심서큘을 배제한다',(
   assert.ok(r.expectedCirculators.black>0 && r.expectedCirculators.black<=20);
   close(r.expectedTotalMeso,r.expectedHonor*600);
   assert.ok(r.expectedHonor<none.expectedHonor);
-  close(r.expectedHonor,30987816.4642,1e-6);
+  close(r.expectedHonor,30941866.7076,1e-6);
   const half=calculate({...settings,halfHonor:true});
   close(half.expectedHonor,r.expectedHonor/2);
   close(half.expectedCirculators.black,r.expectedCirculators.black);

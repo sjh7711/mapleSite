@@ -219,6 +219,44 @@ function estimateRows(board) {
     .children.map(row => row.children.map(child => child.textContent));
 }
 
+test("일반 재설정에서 크확을 먼저 선택해야 보공 동시 잠금이 열리고 미달 수치는 숨긴다", t => {
+  const state = { ...setup(), useCirculator: false };
+  state.targets[1] = { type: "critical", minimum: 20, grade: "unique" };
+  const v = startGuide(t, 0, {}, state);
+  function checkChoices(expected) {
+    assert.deepEqual(v.stage.rows.filter(row => row.editable).map(row => row.name), expected);
+    assert.ok(!v.board.children.some(el => el.className === "ability-board-values"));
+  }
+  checkChoices(["크확"]);
+  assert.equal(v.button("lock-2").children.at(-1).textContent, "대기");
+  assert.match(v.stage.hint, /크확 20%/);
+  v.button("lock-1").click();
+  checkChoices(["크확", "보공"]);
+  assert.equal(v.button("lock-2").children.at(-1).textContent, "동시 잠금");
+  assert.match(v.stage.hint, /보공 10%/);
+  v.button("lock-2").click();
+  assert.ok(Math.abs(v.stage.remainingVector[0] - 8_349_670.90) < 1);
+  v.button("lock-1").click();
+  checkChoices(["크확"]);
+  assert.equal(v.button("next"), undefined);
+  assert.equal(v.stage.rows[2].value, null);
+  v.button("lock-1").click();
+  v.button("next").click();
+  checkChoices(["보공"]);
+  v.button("lock-2").click();
+  v.button("next").click();
+  checkChoices(["재사용"]);
+  v.button("previous").click();
+  v.button("previous").click();
+  v.button("lock-2").click();
+  v.button("next").click();
+  v.check("honor", 1);
+  checkChoices(["재사용"]);
+  v.button("lock-0").click();
+  v.button("next").click();
+  v.check("done", 2);
+});
+
 test("캡틴은 편집 가능한 수치를 모두 표시하고 현재 수치에 맞춰 남은 서큘레이터 필요량을 갱신한다", t => {
   const state = { ...setup(), useCirculator: true, normalCirculatorCount: 20 };
   const v = startGuide(t, 20, {}, state);
@@ -419,11 +457,11 @@ test("보공 한 줄 전략은 실제 수치를 바로 선택하고 달성 여�
   const values = () => all(board()).filter(n => n.dataset.key?.startsWith("ability-board-value-")).map(n => n.textContent);
   assert.deepEqual(values(), ["10%", "9%", "8%", "7%", "6%", "5%"]);
   action("lock-2").click();
-  assert.equal(cost(), 7666);
+  assert.equal(cost(), 7654);
   assert.equal(values().length, 6);
   action("value-2-9").click();
   assert.equal(action("value-2-9")["aria-pressed"], "true");
-  assert.equal(cost(), 7775);
+  assert.equal(cost(), 7752);
   assert.equal(estimateRows(board())[2][1], "40.95%");
   assert.ok(!action("complete-2"));
   action("exhausted").click();
@@ -433,7 +471,7 @@ test("보공 한 줄 전략은 실제 수치를 바로 선택하고 달성 여�
   action("previous").click();
   assert.equal(action("value-2-9")["aria-pressed"], "true");
   action("lock-2").click();
-  assert.equal(cost(), 8220);
+  assert.equal(cost(), 8209);
   action("value-2-10").click();
   const afterLock = strategy({ ...state, ...setup(4) }, 5);
   assert.equal(cost(), Math.round(afterLock.expectedTotalMeso / 1e6));
@@ -464,20 +502,18 @@ test("한 옵션을 먼저 맞추는 전략에서도 서큘레이터를 다 쓰�
   assert.ok(!action("skip"));
 });
 
-test("조건 미달 수치를 자동 보정하지 않고 동시 확보와 이전 단계 수정도 반영한다", t => {
+test("서큘레이터를 끄면 목표 미만 선택지를 숨기고 동시 잠금과 이전 단계 수정을 지원한다", t => {
   const v = startGuide(t, 0);
   v.button("lock-2").click();
-  v.button("value-2-5").click();
-  assert.ok(!v.button("next"));
+  assert.ok(!v.button("value-2-5"));
   assert.ok(!v.button("skip"));
-  v.button("value-2-10").click();
-  v.button("value-1-8").click();
+  v.button("lock-1").click();
   v.button("next").click();
   v.check("honor", 1);
   assert.ok(!v.button("skip"));
   assert.equal(v.stage.savedLocks, 6);
   v.button("previous").click();
-  v.button("clear-1").click();
+  v.button("lock-1").click();
   v.button("next").click();
   v.check("lower", 1);
   assert.equal(v.stage.savedLocks, 4);
@@ -570,7 +606,7 @@ test("서큘레이터가 없으면 더 싼 경로를 표시하고 보공 잠금 
     const options = strategies(state, 0);
     const result = recommendedAbilityStrategy(options, false);
     assert.ok(result.expectedTotalMeso < options.practicalStrategy.expectedTotalMeso);
-    assert.ok(Math.abs(result.expectedTotalMeso - 10_045_066_301) < 1);
+    assert.ok(Math.abs(result.expectedTotalMeso - 10_022_572_887) < 1);
     const lines = orderLines(abilityLockBoard({ state, result }));
     assert.equal(lines.length, 2);
     assert.match(lines[0], /보공 10%/);
@@ -585,12 +621,12 @@ test("일반 공격력 12 이상은 저장 등급과 무관하게 에픽 12와 �
     const state = setup();
     state.targets[1] = { type: "attack", grade, minimum: 12 };
     const result = strategy(state, 0);
-    assert.ok(Math.abs(result.expectedTotalMeso - 7_318_801_022) < 1);
+    assert.ok(Math.abs(result.expectedTotalMeso - 7_309_481_724) < 1);
     assert.equal(abilityLockPlan(state, result).rows[1].grade, "epic");
     assert.ok(Math.abs(strategy({ ...state, halfHonor: true }, 0).expectedTotalMeso * 2 - result.expectedTotalMeso) < 1);
     state.targets[2].locked = true;
     assert.deepEqual(recommended(calculate(state)), [0, 1]);
-    assert.ok(Math.abs(strategy(state, 0).expectedTotalMeso - 1_771_668_409) < 1);
+    assert.ok(Math.abs(strategy(state, 0).expectedTotalMeso - 1_762_350_482) < 1);
   }
 });
 
@@ -605,7 +641,7 @@ test("서큘레이터 사용 횟수 입력 없이 수치만 바꾸고 소진 또
   v.button("next").click();
   v.check("chaos", 2);
   const cost = () => Math.round(remainingAbilityCost(state, v.result, v.stage) / 1e6);
-  assert.equal(cost(), 4036);
+  assert.equal(cost(), 4027);
   v.button("value-2-21").click();
   assert.ok(!v.button("use-chaos"));
   assert.ok(!v.button("remaining"));
@@ -614,12 +650,12 @@ test("서큘레이터 사용 횟수 입력 없이 수치만 바꾸고 소진 또
   v.button("exhausted").click();
   v.check("honor", 3);
   assert.equal(v.stage.savedLocks, 4);
-  assert.equal(cost(), 4367);
+  assert.equal(cost(), 4358);
   v.button("previous").click();
-  assert.equal(cost(), 4036);
+  assert.equal(cost(), 4027);
   v.check("chaos", 2);
   v.button("value-1-8").click();
-  assert.equal(cost(), 1326);
+  assert.equal(cost(), 1317);
   assert.ok(!v.button("exhausted"));
   v.button("next").click();
   v.check("honor", 3);
@@ -707,8 +743,8 @@ test("두 줄 추천은 결과 비교 없이 바뀐 수치만 선택하고 두 �
 test("한 줄을 먼저 확보한 경우 해당 줄을 띄우는 비용을 제외한다", () => {
   const state = setup();
   const result = strategy(state, 5);
-  assert.equal(Math.round(remainingAbilityCost(state, result) / 1e6), 8220);
-  assert.equal(Math.round(remainingAbilityCost(state, result, null, 2) / 1e6), 7666);
+  assert.equal(Math.round(remainingAbilityCost(state, result) / 1e6), 8209);
+  assert.equal(Math.round(remainingAbilityCost(state, result, null, 2) / 1e6), 7654);
 });
 
 test("패스파인더는 실제 아랫줄 수치와 단계에 따라 남은 평균 비용과 심서큘 필요량을 갱신한다", t => {

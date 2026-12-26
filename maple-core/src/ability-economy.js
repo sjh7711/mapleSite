@@ -215,7 +215,7 @@ function buildPair(targets, pairMask, count, api) {
     const otherStates = tuples([entry.values.map(([, p], i) => [i, p]), ...distributions.slice(1)], (i, v) => i > 0 && v >= ordered[i].minimum);
     const acquireFirst = (s, remaining) => {
       const li = lowerStates.findIndex((l) => l.values[0] === s.values[1] && l.values[1] === s.values[2]);
-      const attempts = (api.method === "advanced" ? 1 - entry.weight * entry.values[s.values[0]][1] : 1) / firstChance;
+      const attempts = (1 - entry.weight * entry.values[s.values[0]][1]) / firstChance;
       return add(firstAfter[Math.min(remaining, firstAfter.length - 1)][li], api.resetCost(2), attempts);
     };
     if (api.acquireBeforeTuning) {
@@ -349,6 +349,12 @@ export function expand(event, locked, targets, api) {
   }
   return list.map((e) => ({ ...e, probability: e.probability * e.factor, collision: e.collision * e.momentFactor }));
 }
+// Average over the previous, unsuccessful full roll. For success mass p,
+// the mean wait is (1 - sum(failure probability²) / (1 - p)) / p.
+export function abilityResetFactor(p, failureCollision) {
+  return p < 1 - 1e-12 ? 1 - Math.max(0, failureCollision) / (1 - p) : 1;
+}
+
 function solve(events, cost, locked, api, fixedDecisions) {
   if (fixedDecisions) {
     const accepted = events.filter((e) => e.choice && fixedDecisions.some((d) => d.found === e.mask && d.keep === e.choice.keep && d.keep !== locked
@@ -357,16 +363,16 @@ function solve(events, cost, locked, api, fixedDecisions) {
     if (!mass) return null;
     const future = accepted.reduce((v, e) => add(v, e.choice.vector, e.probability), zero());
     const failMoment = events.reduce((sum, e) => sum + e.collision, 0) - accepted.reduce((sum, e) => sum + e.collision, 0);
-    const factor = api.method === "advanced" && mass < 1 - 1e-12 ? 1 - Math.max(0, failMoment) / (1 - mass) : 1;
+    const factor = abilityResetFactor(mass, failMoment);
     return { vector: add(future, cost, factor).map((v) => v / mass), decisions: fixedDecisions };
   }
   const progress = events.filter((e) => e.choice).sort((a, b) => api.compare(a.choice.vector, b.choice.vector));
-  let mass = 0, future = zero(), failMoment = api.method === "advanced" ? events.reduce((sum, e) => sum + e.collision, 0) : 0;
+  let mass = 0, future = zero(), failMoment = events.reduce((sum, e) => sum + e.collision, 0);
   let best = null;
   for (let i = 0; i < progress.length; i++) {
     const e = progress[i]; mass += e.probability; future = add(future, e.choice.vector, e.probability);
-    if (api.method === "advanced") failMoment -= e.collision;
-    const factor = api.method === "advanced" && mass < 1 - 1e-12 ? 1 - Math.max(0, failMoment) / (1 - mass) : 1;
+    failMoment -= e.collision;
+    const factor = abilityResetFactor(mass, failMoment);
     const vector = add(future, cost, factor).map((v) => v / mass);
     if (!best || api.compare(vector, best.vector) < 0) best = { vector, accepted: i + 1 };
   }

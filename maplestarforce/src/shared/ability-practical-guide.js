@@ -93,9 +93,28 @@ export function abilityPracticalGuide(guide, progress, onStage) {
     const lockedGoal = bits(f.locked)[0];
     const rule = f.locked ? guide.one.find(s => s.targetIndex === lockedGoal && s.value === slotFor(lockedGoal)?.value) : guide.start;
     const selected = f.slots.slice(1).filter(s => s.goal >= 0 && !(f.locked & (1 << s.goal)));
+    const selectedMask = selected.reduce((mask, slot) => mask | (1 << slot.goal), f.locked);
+    // With no value rerolls, a click means the target was met. Only show
+    // a second option when this exact pair can be kept on the same roll.
+    const canLock = mask => rule.decisions.some(d => d.found === mask && d.keep === mask &&
+      Object.entries(d.values).every(([i, value]) => value === guide.targets[i].minimum));
     for (const [i, row] of stage.rows.entries()) {
       if (row.locked) continue;
       const bit = 1 << i;
+      if (stage.goalOnly) {
+        row.editable = canLock(selectedMask | bit);
+        row.quickLock = row.editable;
+        row.simultaneous = row.editable && selected.length > 0 && row.value === null;
+        row.priority = row.editable && !row.simultaneous;
+        if (row.value !== null && selected.length > 1 && !canLock(selectedMask & ~bit)) {
+          // Cancelling the prerequisite also clears its dependent selection.
+          row.select = () => {
+            for (const slot of selected) { slot.goal = -1; slot.value = null; }
+            invalidate();
+          };
+        }
+        continue;
+      }
       const possible = rule.decisions.filter(d => d.keep & bit);
       row.editable = possible.length > 0 && (Boolean(slotFor(i)) || f.slots.slice(1).some(s => s.goal < 0));
       const accepted = possible.filter(d => (d.found & ~rule.mask) === bit);
@@ -105,7 +124,8 @@ export function abilityPracticalGuide(guide, progress, onStage) {
       row.quickLock = !stage.acquiring && values.length === 1 && values[0] === row.minimum && i !== 0;
     }
     nextState = lowerResult(f, rule);
-    const names = stage.rows.filter(r => r.priority).map(r => r.name);
+    const goalName = row => `${row.name} ${row.minimum}${row.unit}`;
+    const names = stage.rows.filter(r => r.priority).map(r => stage.goalOnly ? goalName(r) : r.name);
     const choices = names.join(", ");
     if (guide.reference) {
       stage.title = f.locked ? "유효옵 한 줄 더 띄우기" : guide.acquisitionLines
@@ -115,7 +135,9 @@ export function abilityPracticalGuide(guide, progress, onStage) {
       stage.hint = `${where}에 ${legendary}${options} 뜨면 해당 수치를 선택하세요.`;
     } else {
       stage.title = f.locked ? "남은 옵션 확보" : "옵션 확보";
-      stage.hint = names.length === 1
+      stage.hint = stage.goalOnly
+        ? `${method} · ${choices}${names.length > 1 ? " 중 먼저 뜬 옵션" : " 이상"}을 잠그세요.`
+        : names.length === 1
         ? `${method} · ${choices} 옵션이 나오면 ${stage.rows.some(row => row.quickLock) ? "잠그세요." : "수치를 선택하세요."}`
         : `${method} · ${choices} 중 먼저 나온 옵션을 선택하세요.`;
     }
@@ -125,6 +147,8 @@ export function abilityPracticalGuide(guide, progress, onStage) {
       const adjusting = ["roll", "chaos"].includes(nextState.kind) || (lowerFirst && nextState.kind === "reference");
       stage.hint = adjusting ? "옵션을 확보했습니다. 다음 단계에서 수치를 맞추세요."
         : kept ? `${kept} 잠금 후 다음 단계로 진행하세요.` : "다음 단계에서 목표 수치를 맞추세요.";
+      const extra = stage.rows.find(row => row.simultaneous);
+      if (extra) stage.hint = `${goalName(extra)}도 같이 떴다면 함께 선택하세요. 아니면 그대로 다음 단계로 진행하세요.`;
       stage.nextLabel = adjusting || !kept ? "다음 단계" : "잠금 후 다음";
     } else if (selected.length) {
       stage.hint = "이 수치는 잠금 조건에 맞지 않습니다. 다시 재설정하세요.";
@@ -348,6 +372,7 @@ export function abilityPracticalGuide(guide, progress, onStage) {
     const f = frame(), pair = pairFor();
     const acquiring = (guide.count > 0 || guide.unlimited) && !["honor", "done"].includes(f.kind);
     stage = {
+      goalOnly: guide.method === "honor" && !guide.count && !guide.unlimited,
       kind: f.kind, index, acquiring, previous: index ? back : null,
       acquisitionCosts: guide.acquisitionCosts, acquisitionLines: guide.acquisitionLines,
       rows: guide.targets.map((target, i) => ({

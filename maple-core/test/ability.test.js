@@ -31,8 +31,40 @@ test("레전드리 첫 줄 보공 20%는 종류 확률과 최대 수치 확률�
   });
 
   const roundedWeightTotal = getAbilityWeightTotals("honor").legendary;
-  assert.ok(Math.abs(honor.probability - 0.023127 / roundedWeightTotal * 0.1) < 1e-12);
+  assert.ok(Math.abs(honor.rawProbability - 0.023127 / roundedWeightTotal * 0.1) < 1e-12);
+  assert.equal(honor.sameResultExcluded, true);
+  assert.ok(honor.probability > honor.rawProbability);
+  assert.equal(miracle.sameResultExcluded, false);
   assert.ok(Math.abs(miracle.probability - 0.023127 / roundedWeightTotal) < 1e-12);
+});
+
+test("패스파인더 보스용 일반 재설정은 잠금 수별로 동일한 전체 결과를 제외한다", () => {
+  const targets = [
+    { type: "cooldown-skip", minimum: 20, grade: "legendary" },
+    { type: "critical", minimum: 20, grade: "unique" },
+    { type: "boss-damage", minimum: 10, grade: "unique" },
+  ];
+  const options = { targets, allowChaos: false, allowMiracle: false, allowBlack: false,
+    honorPricePer5000: 3_500_000, includePractical: true, swapLower: true };
+  // Independent enumeration of the official grade, type and grouped value tables.
+  const expected = [140_186_483.8914, 85_516_169.8135, 8_349_670.9008];
+  for (let locks = 0; locks <= 2; locks++) {
+    const locked = targets.map((t, i) => ({ ...t, locked: i > 0 && i <= locks }));
+    const best = calculateAbilityOptimalStrategy({ ...options, targets: locked });
+    assert.ok(Math.abs(best.expectedHonor - expected[locks]) < 1);
+    if (!locks) {
+      const practical = best.practicalStrategy;
+      assert.equal((practical.expectedTotalMeso / 1e8).toFixed(2), "981.31");
+      assert.ok(Math.abs(practical.expectedHonor - best.expectedHonor) < 1);
+    }
+    if (locks === 2) {
+      const roll = calculateAbilityExpected({ targets: locked });
+      const raw = 0.018501 * 0.1 / (getAbilityWeightTotals("honor").legendary - 0.004625 - 0.023127);
+      assert.ok(Math.abs(raw - roll.rawProbability) < 1e-12);
+      assert.ok(Math.abs(roll.expectedResets - 521.8544313) < 1e-6);
+      assert.ok(Math.abs(roll.expectedResource - best.expectedHonor) < 1e-6);
+    }
+  }
 });
 
 test("명성치 잠금 수에 따라 재설정 비용을 적용한다", () => {
@@ -171,8 +203,8 @@ test("명성치 전략은 우연히 완성된 줄을 잠글지 버릴지 상태�
   });
 
   assert.equal(result.strategyMode, "adaptive-state");
-  assert.ok(Math.abs(result.expectedHonor - 76_781_952.54571307) < 1e-6);
-  assert.ok(Math.abs(result.expectedHonorResets - 8_652.75871576387) < 1e-9);
+  assert.ok(Math.abs(result.expectedHonor - 76_735_452.49421228) < 1e-6);
+  assert.ok(Math.abs(result.expectedHonorResets - 8_649.833100708885) < 1e-9);
 });
 
 test("미라클 허용 전략은 한 줄을 선행 확보하고 반값은 명성치만 절반으로 만든다", () => {

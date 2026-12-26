@@ -1,4 +1,4 @@
-import { calculateAbilityEconomicCandidate, calculateAbilityPracticalCandidate, calculateAbilityStationaryPolicy, calculateAbilityUnlimitedCandidate, abilityPhaseMetrics, compareAbilityVectors } from "./ability-economy.js";
+import { abilityResetFactor, calculateAbilityEconomicCandidate, calculateAbilityPracticalCandidate, calculateAbilityStationaryPolicy, calculateAbilityUnlimitedCandidate, abilityPhaseMetrics, compareAbilityVectors } from "./ability-economy.js";
 import { abilityResultApplies } from "./ability-result-preference.js";
 export { abilityPairContinuation, chooseAbilityEconomicAction } from "./ability-economy.js";
 export { getAbilityChaosStageUnlimitedAverage } from "./ability-mixed-circulators.js";
@@ -346,70 +346,6 @@ function abilityResetMesoCost(method, lockCount) {
   return method === "advanced" ? [2_000_000, 6_000_000, 15_000_000][lockCount] ?? 0 : 0;
 }
 
-// Σ p(실패 결과)^2. 동일 수치가 여러 가중치 칸에 있으면 먼저 합쳐야 한다.
-function abilityFailureCollision(targets, swapLower) {
-  const locked = new Set(targets.filter((target) => target.locked).map((target) => target.type));
-  const lowerLocked = targets.slice(1).some((target) => target.locked);
-  const valuesByOption = new Map();
-  for (const grade of ["epic", "unique", "legendary"]) {
-    for (const entry of ABILITY_OPTIONS) {
-      const values = entry.valueGroup ? rawValues(entry, grade)
-        : grade === "legendary" ? [16, 14, 14, 12, 12, 10] : [];
-      const distribution = new Map();
-      values.forEach((value, index) => distribution.set(value, (distribution.get(value) ?? 0) + VALUE_CHANCES[index]));
-      valuesByOption.set(`${entry.id}:${grade}`, [...distribution]);
-    }
-  }
-  const choices = targets.map((target, line) => target.locked ? [null]
-    : lineGradeDistribution(line, "advanced").flatMap(([grade, gradeChance]) =>
-      ABILITY_OPTIONS.filter((entry) => !locked.has(entry.id)).flatMap((entry) => {
-        const weight = optionWeight(entry, grade, "advanced");
-        const distribution = valuesByOption.get(`${entry.id}:${grade}`);
-        if (!(weight > 0) || !distribution.length) return [];
-        const moment = distribution.reduce((sum, [, chance]) => sum + chance ** 2, 0);
-        const matches = targets.map((goal) => {
-          if (!goal.type) return moment;
-          if (entry.id !== goal.type || gradeIndex(grade) < gradeIndex(goal.grade)) return 0;
-          return distribution.reduce((sum, [value, chance]) => sum + (value >= goal.minimum ? chance ** 2 : 0), 0);
-        });
-        return [{ type: entry.id, grade, weight, gradeChance, moment, matches }];
-      })));
-  let failure = 0;
-  const selected = [];
-  const used = new Set(locked);
-  function visit(line, probability) {
-    if (line === 3) {
-      const all = selected.reduce((v, entry) => v * (entry?.moment ?? 1), 1);
-      const match = (position, goal) => targets[position].locked ? 1 : selected[position].matches[goal];
-      let success = match(0, 0);
-      if (!swapLower || lowerLocked) success *= match(1, 1) * match(2, 2);
-      else {
-        const lowerGoals = [1, 2].filter((index) => targets[index].type);
-        success *= lowerGoals.length === 2
-          ? match(1, 1) * match(2, 2) + match(1, 2) * match(2, 1)
-          : lowerGoals.length === 1
-            ? match(1, lowerGoals[0]) * selected[2].moment + match(2, lowerGoals[0]) * selected[1].moment
-            : selected[1].moment * selected[2].moment;
-      }
-      failure += probability ** 2 * Math.max(0, all - success);
-      return;
-    }
-    if (targets[line].locked) { selected[line] = null; visit(line + 1, probability); return; }
-    const denominators = new Map();
-    for (const entry of choices[line]) {
-      if (!used.has(entry.type)) denominators.set(entry.grade, (denominators.get(entry.grade) ?? 0) + entry.weight);
-    }
-    for (const entry of choices[line]) {
-      if (used.has(entry.type)) continue;
-      selected[line] = entry; used.add(entry.type);
-      visit(line + 1, probability * entry.gradeChance * entry.weight / denominators.get(entry.grade));
-      used.delete(entry.type);
-    }
-  }
-  visit(0, 1);
-  return failure;
-}
-
 export function calculateAbilityAttemptsForChance(probability, targetChance) {
   if (!Number.isFinite(probability) || probability <= 0) return Infinity;
   if (probability >= 1) return 1;
@@ -419,46 +355,6 @@ export function calculateAbilityAttemptsForChance(probability, targetChance) {
   return Math.ceil(Math.log1p(-target) / Math.log1p(-probability));
 }
 
-function lineMatchProbability(outcome, target, method) {
-  if (!target?.type) return 1;
-  if (target.locked) return 1;
-  if (outcome?.type !== target.type) return 0;
-  if (method === "advanced" && gradeIndex(outcome.grade) < gradeIndex(target.grade)) return 0;
-  const entry = OPTIONS_BY_ID.get(target.type);
-  return valueTailProbability(entry, outcome.grade, Number(target.minimum), method);
-}
-
-function targetsMatchProbability(outcomes, targets, swapLower, method) {
-  const first = lineMatchProbability(outcomes[0], targets[0], method);
-  if (!first) return 0;
-
-  const lowerLocked = targets.slice(1).some((target) => target?.locked);
-  if (!swapLower || lowerLocked) {
-    return first *
-      lineMatchProbability(outcomes[1], targets[1], method) *
-      lineMatchProbability(outcomes[2], targets[2], method);
-  }
-
-  const lowerTargets = targets.slice(1).filter((target) => target?.type);
-  if (!lowerTargets.length) return first;
-  if (lowerTargets.length === 1) {
-    return first * (
-      lineMatchProbability(outcomes[1], lowerTargets[0], method) +
-      lineMatchProbability(outcomes[2], lowerTargets[0], method)
-    );
-  }
-  return first * (
-    lineMatchProbability(outcomes[1], lowerTargets[0], method) *
-      lineMatchProbability(outcomes[2], lowerTargets[1], method) +
-    lineMatchProbability(outcomes[1], lowerTargets[1], method) *
-      lineMatchProbability(outcomes[2], lowerTargets[0], method)
-  );
-}
-
-/**
- * 레전드리 어빌리티 한 번의 재설정으로 목표 줄을 얻을 확률을 계산한다.
- * 고정된 줄은 이미 목표 수치 이상이라고 보고 확률 1로 유지한다.
- */
 // The shared official table, updated 2026-09-17, explicitly covers Abyss.
 // All three grades/types stay fixed. Identical full results are excluded.
 // Without current values, average over the official failing-value distribution;
@@ -613,102 +509,19 @@ export function calculateAbilityExpected({
     };
   }
 
-  const used = new Set(
-    normalizedTargets.filter((target) => target.locked).map((target) => target.type),
-  );
-  const outcomes = normalizedTargets.map((target, line) =>
-    target.locked ? { type: target.type, grade: line === 0 ? "legendary" : null } : null,
-  );
-  const hasUnlockedLowerTarget = normalizedTargets
-    .slice(1)
-    .some((target) => target.type && !target.locked);
-  const unlockedLowerTargets = normalizedTargets
-    .slice(1)
-    .filter((target) => target.type && !target.locked);
-  const unlockedLowerTypes = new Set(unlockedLowerTargets.map((target) => target.type));
-  const lowerLocked = normalizedTargets
-    .slice(1)
-    .some((target) => target.locked);
-  let probability = 0;
-
-  function visit(line, pathProbability) {
-    if (line === 1 && !hasUnlockedLowerTarget) {
-      probability += pathProbability * lineMatchProbability(
-        outcomes[0],
-        normalizedTargets[0],
-        method,
-      );
-      return;
-    }
-    if (line >= 3) {
-      probability += pathProbability * targetsMatchProbability(
-        outcomes,
-        normalizedTargets,
-        swapLower,
-        method,
-      );
-      return;
-    }
-    if (
-      line === 2 && swapLower && !lowerLocked &&
-      unlockedLowerTargets.length === 1 &&
-      outcomes[1]?.type === unlockedLowerTargets[0].type
-    ) {
-      probability += pathProbability *
-        lineMatchProbability(outcomes[0], normalizedTargets[0], method) *
-        lineMatchProbability(outcomes[1], unlockedLowerTargets[0], method);
-      return;
-    }
-    if (normalizedTargets[line].locked) {
-      visit(line + 1, pathProbability);
-      return;
-    }
-    for (const [grade, gradeProbability] of lineGradeDistribution(line, method)) {
-      const available = ABILITY_OPTIONS
-        .filter((entry) => !used.has(entry.id))
-        .map((entry) => [entry, optionWeight(entry, grade, method)])
-        .filter(([, weight]) => weight > 0);
-      const totalWeight = available.reduce((sum, [, weight]) => sum + weight, 0);
-      const fixedTarget = line === 0 || !swapLower || lowerLocked
-        ? normalizedTargets[line]?.type
-        : "";
-      let candidates = fixedTarget
-        ? available.filter(([entry]) => entry.id === fixedTarget)
-        : available;
-      // 순서 무관인 아랫줄 두 개를 검사할 때 마지막 줄은 목표 옵션만
-      // 성공에 기여한다. 목표가 둘이면 두 번째 줄도 그 둘 중 하나여야 한다.
-      // 결과 확률은 그대로 두고 무관한 조합의 전개만 제거한다.
-      if (
-        !fixedTarget && swapLower && !lowerLocked &&
-        (line === 2 || (line === 1 && unlockedLowerTargets.length === 2))
-      ) {
-        candidates = candidates.filter(([entry]) => unlockedLowerTypes.has(entry.id));
-      }
-      for (const [entry, weight] of candidates) {
-        const nextProbability = pathProbability * gradeProbability * weight / totalWeight;
-        if (nextProbability <= 0) continue;
-        outcomes[line] = { type: entry.id, grade };
-        used.add(entry.id);
-        visit(line + 1, nextProbability);
-        used.delete(entry.id);
-      }
-    }
-  }
-
-  visit(0, 1);
-  probability = Math.max(0, Math.min(1, probability));
-  const rawProbability = probability;
-  // 동일 결과 제외: 현재 미달 옵션을 공식 분포로 평균한 실패 상태의
-  // 방정식을 2차 모멘트로 풀어 평균 재설정 횟수를 계산한다.
-  const failureCollision = method === "advanced" && probability > 0 && probability < 1
-    ? abilityFailureCollision(normalizedTargets, swapLower) : 0;
-  const expectedResets = probability > 0
-    ? (1 - failureCollision / (1 - probability || 1)) / probability : Infinity;
-  probability = expectedResets > 0 ? Math.min(1, 1 / expectedResets) : rawProbability;
+  const goalMask = normalizedTargets.reduce((mask, t, i) => t.type ? mask | (1 << i) : mask, 0);
+  const lockedMask = normalizedTargets.reduce((mask, t, i) => t.locked ? mask | (1 << i) : mask, 0);
+  const { distribution, collisions } = resetTransitionDistribution(normalizedTargets, lockedMask, swapLower, method);
+  const rawProbability = Math.max(0, Math.min(1, distribution[goalMask]));
+  const sameResultExcluded = method === "honor" || method === "advanced";
+  const failureCollision = collisions.reduce((sum, value, mask) => mask === goalMask ? sum : sum + value, 0);
+  const factor = sameResultExcluded ? abilityResetFactor(rawProbability, failureCollision) : 1;
+  const expectedResets = rawProbability > 0 ? factor / rawProbability : Infinity;
+  const probability = Math.min(1, 1 / expectedResets);
   const mesoPerReset = abilityResetMesoCost(method, lockCount);
   return {
     rawProbability,
-    sameResultExcluded: method === "advanced",
+    sameResultExcluded,
     mesoPerReset,
     expectedMeso: expectedResets * mesoPerReset,
     probability,
@@ -769,158 +582,79 @@ function matchingTargetBit(outcome, line, targets, swapLower, lowerLocked) {
   );
 }
 
-const HONOR_TRANSITION_CACHE = new Map();
+const RESET_TRANSITION_CACHE = new Map();
 
 /**
  * 이미 완성된 줄은 모두 잠근다는 정책에서 한 번의 명성치 재설정 뒤
  * 새로 완성되는 목표 줄 조합의 확률을 계산한다.
  */
-function honorTransitionDistribution(targets, achievedMask, swapLower, method = "honor", exactGrades = false) {
+function resetTransitionDistribution(targets, achievedMask, swapLower, method = "honor", exactGrades = false) {
   const cacheKey = `${method}/${targets.map((target) => (
     `${target.type}:${target.minimum}:${target.grade}`
   )).join("|")}/${achievedMask}/${swapLower ? 1 : 0}/${exactGrades ? 1 : 0}`;
-  const cached = HONOR_TRANSITION_CACHE.get(cacheKey);
+  const cached = RESET_TRANSITION_CACHE.get(cacheKey);
   if (cached) return cached;
-  const used = new Set();
-  const outcomes = [null, null, null];
-  for (let line = 0; line < 3; line += 1) {
-    if (!(achievedMask & (1 << line))) continue;
-    used.add(targets[line].type);
-    outcomes[line] = {
-      type: targets[line].type,
-      grade: line === 0 ? "legendary" : targets[line].grade,
-    };
-  }
+  const used = new Set(targets.filter((_, i) => achievedMask & (1 << i)).map(t => t.type));
   const lowerLocked = Boolean(achievedMask & 0b110);
   const distribution = new Float64Array(8);
-  // 고급 재설정의 동일 결과 제외 보정에는 옵션 수치까지 포함한 Σp²가 필요하다.
   const collisions = new Float64Array(8);
-  const valueDistributions = new Map();
-  if (method === "advanced") {
-    for (const grade of ["legendary", "unique", "epic"]) {
-      for (const entry of ABILITY_OPTIONS) {
-        const values = entry.valueGroup ? rawValues(entry, grade)
-          : grade === "legendary" ? [16, 14, 14, 12, 12, 10] : [];
-        const chances = new Map();
-        values.forEach((value, index) => chances.set(value, (chances.get(value) ?? 0) + VALUE_CHANCES[index]));
-        valueDistributions.set(`${entry.id}:${grade}`, [...chances]);
-      }
-    }
-  }
-  const hasUnlockedLowerTarget = targets.slice(1).some(
-    (target, index) => target.type && !(achievedMask & (1 << (index + 1))),
-  );
-  const lastRelevantLine = method === "advanced" || (swapLower && !lowerLocked && hasUnlockedLowerTarget)
-    ? 2
-    : targets.reduce(
-      (last, target, line) => target.type && !(achievedMask & (1 << line))
-        ? Math.max(last, line)
-        : last,
-      0,
-    );
 
-  function record(pathProbability) {
-    const matches = [];
-    for (let line = 0; line < 3; line += 1) {
-      if (achievedMask & (1 << line)) continue;
-      const targetLine = matchingTargetBit(
-        outcomes[line],
-        line,
-        targets,
-        swapLower,
-        lowerLocked,
-      );
-      if (targetLine < 0 || (achievedMask & (1 << targetLine))) continue;
+  // Keep the probability and the sum of squared probabilities of each set
+  // of outcomes together. Even a line without a goal must repeat for the
+  // entire previous roll to be rejected. Equal values share one probability.
+  const lines = targets.map((_, line) => lineGradeDistribution(line, method).map(([grade, chance]) => {
+    const entries = [];
+    for (const entry of ABILITY_OPTIONS) {
+      const weight = optionWeight(entry, grade, method);
+      if (!weight || used.has(entry.id)) continue;
+      const targetLine = matchingTargetBit({ type: entry.id }, line, targets, swapLower, lowerLocked);
       const target = targets[targetLine];
-      if (!target?.type) continue;
-      if (exactGrades && outcomes[line].grade !== target.grade) continue;
-      if (method === "advanced" && gradeIndex(outcomes[line].grade) < gradeIndex(target.grade)) continue;
-      const probability = valueTailProbability(
-        OPTIONS_BY_ID.get(target.type),
-        outcomes[line].grade,
-        target.minimum,
-        method,
-      );
-      if (probability > 0) matches.push([targetLine, probability]);
-    }
-
-    function distributeMatch(index, mask, probability) {
-      if (index >= matches.length) {
-        distribution[mask] += probability;
-        return;
-      }
-      const [targetLine, hitProbability] = matches[index];
-      distributeMatch(index + 1, mask, probability * (1 - hitProbability));
-      distributeMatch(
-        index + 1,
-        mask | (1 << targetLine),
-        probability * hitProbability,
-      );
-    }
-    distributeMatch(0, achievedMask, pathProbability);
-    if (method === "advanced") {
-      // 정확히 같은 수치는 먼저 합산한다. 예: 공격력 27의 여러 확률 칸.
-      let moments = new Map([[achievedMask, pathProbability ** 2]]);
-      for (let line = 0; line < 3; line += 1) {
-        if (achievedMask & (1 << line)) continue;
-        const outcome = outcomes[line];
-        const targetLine = matchingTargetBit(outcome, line, targets, swapLower, lowerLocked);
-        const target = targets[targetLine];
-        let hit = 0;
-        let miss = 0;
-        for (const [value, chance] of valueDistributions.get(`${outcome.type}:${outcome.grade}`)) {
-          if (target?.type && (!exactGrades || outcome.grade === target.grade) && !(achievedMask & (1 << targetLine)) &&
-              gradeIndex(outcome.grade) >= gradeIndex(target.grade) && value >= target.minimum) hit += chance ** 2;
-          else miss += chance ** 2;
+      const eligible = target && (!exactGrades || grade === target.grade) &&
+        (method !== "advanced" || gradeIndex(grade) >= gradeIndex(target.grade));
+      const hit = eligible ? valueTailProbability(entry, grade, target.minimum, method) : 0;
+      let hitMoment = 0, missMoment = 0;
+      if (method !== "miracle") {
+        for (const [value, p] of abilityValueDistribution(entry.id, grade)) {
+          if (hit && value >= target.minimum) hitMoment += p * p;
+          else missMoment += p * p;
         }
-        const next = new Map();
-        for (const [mask, moment] of moments) {
-          next.set(mask, (next.get(mask) ?? 0) + moment * miss);
-          if (hit > 0) {
-            const hitMask = mask | (1 << targetLine);
-            next.set(hitMask, (next.get(hitMask) ?? 0) + moment * hit);
-          }
-        }
-        moments = next;
       }
-      for (const [mask, moment] of moments) collisions[mask] += moment;
+      entries.push({ type: entry.id, weight, bit: hit ? 1 << targetLine : 0, hit, hitMoment, missMoment });
     }
-  }
+    return { chance, entries };
+  }));
 
-  function visit(line, pathProbability) {
-    if (line > lastRelevantLine) {
-      record(pathProbability);
+  function visit(line, mask, probability, moment) {
+    if (line === 3) {
+      distribution[mask] += probability;
+      collisions[mask] += moment;
       return;
     }
     if (achievedMask & (1 << line)) {
-      visit(line + 1, pathProbability);
+      visit(line + 1, mask, probability, moment);
       return;
     }
-    for (const [grade, gradeProbability] of lineGradeDistribution(line, method)) {
-      let totalWeight = 0;
-      for (const entry of ABILITY_OPTIONS) {
-        if (!used.has(entry.id)) totalWeight += optionWeight(entry, grade, method);
-      }
-      for (const entry of ABILITY_OPTIONS) {
-        if (used.has(entry.id)) continue;
-        const weight = optionWeight(entry, grade, method);
-        if (weight <= 0) continue;
-        const nextProbability = pathProbability * gradeProbability * weight / totalWeight;
-        if (nextProbability <= 0) continue;
-        outcomes[line] = { type: entry.id, grade };
-        used.add(entry.id);
-        visit(line + 1, nextProbability);
-        used.delete(entry.id);
+    for (const { chance, entries } of lines[line]) {
+      let total = 0;
+      for (const entry of entries) if (!used.has(entry.type)) total += entry.weight;
+      for (const entry of entries) {
+        if (used.has(entry.type)) continue;
+        const p = chance * entry.weight / total;
+        const next = probability * p, squared = moment * p * p;
+        used.add(entry.type);
+        if (entry.hit < 1) visit(line + 1, mask, next * (1 - entry.hit), squared * entry.missMoment);
+        if (entry.hit > 0) visit(line + 1, mask | entry.bit, next * entry.hit, squared * entry.hitMoment);
+        used.delete(entry.type);
       }
     }
   }
 
-  visit(0, 1);
-  if (HONOR_TRANSITION_CACHE.size >= 256) {
-    HONOR_TRANSITION_CACHE.delete(HONOR_TRANSITION_CACHE.keys().next().value);
+  visit(0, achievedMask, 1, 1);
+  if (RESET_TRANSITION_CACHE.size >= 256) {
+    RESET_TRANSITION_CACHE.delete(RESET_TRANSITION_CACHE.keys().next().value);
   }
   const result = { distribution, collisions };
-  HONOR_TRANSITION_CACHE.set(cacheKey, result);
+  RESET_TRANSITION_CACHE.set(cacheKey, result);
   return result;
 }
 
@@ -951,7 +685,7 @@ function calculateHonorCompletionPlan({
   for (let completed = popcount(goalMask) - 1; completed >= 0; completed -= 1) {
     for (let mask = 0; mask < 8; mask += 1) {
       if ((mask & ~goalMask) || (mask & initialMask) !== initialMask || popcount(mask) !== completed) continue;
-      const { distribution, collisions } = honorTransitionDistribution(targets, mask, swapLower, method, exactGrades);
+      const { distribution, collisions } = resetTransitionDistribution(targets, mask, swapLower, method, exactGrades);
       const progressEvents = [];
       for (let outcomeMask = 0; outcomeMask < distribution.length; outcomeMask += 1) {
         const probability = distribution[outcomeMask];
@@ -990,44 +724,28 @@ function calculateHonorCompletionPlan({
       const resetCost = honorPricePer5000 === undefined ? resetHonor
         : resetHonor * honorPricePer5000 / 5000 + abilityResetMesoCost(method, popcount(mask));
       const resetMeso = abilityResetMesoCost(method, popcount(mask));
-      let acceptedProbability = 0;
-      let acceptedFutureHonor = 0;
       let stateHonor = Infinity;
       let acceptedSelection = 0;
       let resetFactor = 1;
-      for (let index = 0; method !== "advanced" && index < progressEvents.length; index += 1) {
-        const event = progressEvents[index];
-        acceptedProbability += event.probability;
-        acceptedFutureHonor += event.probability * event.futureHonor;
-        const candidate = (resetCost + acceptedFutureHonor) / acceptedProbability;
-        const nextBoundary = progressEvents[index + 1]?.futureHonor ?? Infinity;
-        if (candidate <= nextBoundary + 1e-9) {
+      // Identical results are excluded for both types of reset. The failure
+      // set depends on which outcomes we keep, so compare all (at most 127).
+      const totalCollision = collisions.reduce((sum, value) => sum + value, 0);
+      for (let selection = 1; selection < (1 << progressEvents.length); selection += 1) {
+        let probability = 0;
+        let futureHonor = 0;
+        let failureCollision = totalCollision;
+        progressEvents.forEach((event, index) => {
+          if (!(selection & (1 << index))) return;
+          probability += event.probability;
+          futureHonor += event.probability * event.futureHonor;
+          failureCollision -= collisions[event.outcomeMask];
+        });
+        const factor = abilityResetFactor(probability, failureCollision);
+        const candidate = (resetCost * factor + futureHonor) / probability;
+        if (candidate < stateHonor) {
           stateHonor = candidate;
-          acceptedSelection = (1 << (index + 1)) - 1;
-          break;
-        }
-      }
-      if (method === "advanced") {
-        // 동일 결과 제외 보정은 채택할 결과 집합에 따라 달라진다.
-        // 목표가 세 줄이라 최대 127개 집합만 전부 비교하면 된다.
-        const totalCollision = collisions.reduce((sum, value) => sum + value, 0);
-        for (let selection = 1; selection < (1 << progressEvents.length); selection += 1) {
-          let probability = 0;
-          let futureHonor = 0;
-          let failureCollision = totalCollision;
-          progressEvents.forEach((event, index) => {
-            if (!(selection & (1 << index))) return;
-            probability += event.probability;
-            futureHonor += event.probability * event.futureHonor;
-            failureCollision -= collisions[event.outcomeMask];
-          });
-          const factor = probability < 1 ? 1 - Math.max(0, failureCollision) / (1 - probability) : 1;
-          const candidate = (resetCost * factor + futureHonor) / probability;
-          if (candidate < stateHonor) {
-            stateHonor = candidate;
-            acceptedSelection = selection;
-            resetFactor = factor;
-          }
+          acceptedSelection = selection;
+          resetFactor = factor;
         }
       }
       if (!Number.isFinite(stateHonor) || !acceptedSelection) continue;
@@ -1299,22 +1017,16 @@ function calculateOrderedAbilityPlan({
     allowSingleLineRefinement && initialMask === 0 && first?.canRefine &&
     first.valueProbability > 0 && (blackCount > 0 || chaosCount > 0)
   ) {
-    const probabilityFull = first.full.probability;
-    const probabilityAcquire = first.acquisition.probability;
-    const probabilityPartial = Math.max(0, probabilityAcquire - probabilityFull);
-    const partialAfterAcquire = probabilityAcquire > 0
-      ? probabilityPartial / probabilityAcquire
-      : 0;
+    // The repeat correction changes waiting time, not the mix of accepted values.
+    const partialAfterAcquire = Math.max(0, 1 - first.full.rawProbability / first.acquisition.rawProbability);
     const black = limitedAttemptStats(first.valueProbability, blackCount);
     const chaos = limitedAttemptStats(first.valueProbability, chaosCount);
     const refinementFailure = black.failureProbability * chaos.failureProbability;
-    const acquisitionHonor = first.acquisition.resourcePerReset / probabilityAcquire;
-    const fallbackHonor = refinementFailure * first.full.resourcePerReset / probabilityFull;
+    const acquisitionHonor = first.acquisition.expectedResource;
+    const fallbackHonor = refinementFailure * first.full.expectedResource;
     const expectedFirstHonor = acquisitionHonor + partialAfterAcquire * fallbackHonor;
-    const expectedFirstResets = (
-      1 / probabilityAcquire +
-      partialAfterAcquire * refinementFailure / probabilityFull
-    );
+    const expectedFirstResets = first.acquisition.expectedResets +
+      partialAfterAcquire * refinementFailure * first.full.expectedResets;
     if (expectedFirstHonor < first.full.expectedResource) {
       expectedHonor += expectedFirstHonor - first.full.expectedResource;
       expectedHonorResets += expectedFirstResets - first.full.expectedResets;
@@ -2672,7 +2384,7 @@ export function createAbilityRouteSimulationApi(method, settings = {}) {
     method, options: ABILITY_OPTIONS, values: abilityValueDistribution,
     weight: (type, grade) => optionWeight(OPTIONS_BY_ID.get(type), grade, method),
     resetCost: (locks) => [getAbilityResetHonorCost(method, locks, settings.halfHonor), abilityResetMesoCost(method, locks)],
-    transitions: (targets, mask) => honorTransitionDistribution(targets, mask, true, method),
+    transitions: (targets, mask) => resetTransitionDistribution(targets, mask, true, method),
     plan: (targets) => {
       const key = JSON.stringify(targets);
       if (!plans.has(key)) plans.set(key, calculateHonorCompletionPlan({ targets, method, swapLower: true,
