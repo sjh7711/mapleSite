@@ -199,7 +199,9 @@ function startGuide(t, count, progress = {}, state = setup()) {
   const view = { progress, result };
   abilityPracticalGuide(guide, progress, stage => {
     view.stage = stage;
-    view.board = abilityLockBoard({ state, result, stage, onAccept: (kept, first) => { view.kept = kept; view.first = first; } });
+    view.board = abilityLockBoard({ state, result, stage,
+      onCirculatorEstimate: text => { view.estimate = text; },
+      onAccept: (kept, first) => { view.kept = kept; view.first = first; } });
   });
   const all = node => [node, ...node.children.flatMap(all)];
   view.button = key => all(view.board).find(node => node.dataset.key === "ability-board-" + key);
@@ -224,6 +226,7 @@ test("캡틴은 편집 가능한 수치를 모두 표시하고 현재 수치에 
     const [cost, items, chance] = estimateRows(v.board);
     assert.equal(cost[0], "목표 완성까지 남은 평균 비용");
     assert.deepEqual(items, ["예상 서큘레이터 필요량", count]);
+    assert.equal(v.estimate, count);
     assert.deepEqual(chance, count === "0개" ? undefined : ["보유량 내 성공 확률", "39.73%"]);
     const panels = v.board.children.filter(el => el.className === "ability-board-values");
     assert.equal(panels.length, 2);
@@ -243,6 +246,7 @@ test("캡틴은 편집 가능한 수치를 모두 표시하고 현재 수치에 
   assert.equal(v.button("value-2-9")["aria-pressed"], "true");
   v.button("exhausted").click();
   assert.equal(estimateRows(v.board)[1][1], "0개");
+  assert.equal(v.estimate, "0개");
   assert.equal(estimateRows(v.board).length, 2);
   v.button("previous").click();
   check("40개");
@@ -254,10 +258,32 @@ test("캡틴은 편집 가능한 수치를 모두 표시하고 현재 수치에 
   assert.equal(v.button("value-2-10")["aria-pressed"], "true");
 });
 
-test("같은 두 줄 목표는 보유량이 달라도 40개이며 상단 사용량은 보유량을 반영한다", t => {
+test("메카닉은 5개 보유 시에도 상단과 추천 단계에 평균 16개를 표시한다", t => {
+  const state = { ...setup(), useCirculator: true, normalCirculatorCount: 5 };
+  state.targets[0].type = "boss-damage";
+  state.targets[2] = { type: "attack", minimum: 21, grade: "unique", locked: false };
+  const v = startGuide(t, 5, {}, state);
+  assert.equal(v.result.expectedCirculators.chaos.toFixed(1), "3.2");
+  assert.equal(v.estimate, "16개");
+  v.button("value-1-8").click();
+  v.button("next").click();
+  v.button("value-2-15").click();
+  v.button("next").click();
+  v.check("chaos", 2);
+  assert.equal(v.estimate, "16개");
+  assert.equal(estimateRows(v.board)[1][1], v.estimate);
+  assert.equal(estimateRows(v.board)[2][1], "27.58%");
+  v.button("value-2-21").click();
+  assert.equal(v.estimate, "0개");
+  v.button("value-2-15").click();
+  assert.equal(v.estimate, "16개");
+});
+
+test("같은 두 줄 목표는 보유량이 달라도 상단과 추천 단계에 평균 40개를 표시한다", t => {
   const state = { ...setup(), useCirculator: true, normalCirculatorCount: 50 };
   const v = startGuide(t, 50, {}, state);
   assert.equal(v.result.expectedCirculators.chaos.toFixed(1), "24.5");
+  assert.equal(v.estimate, "40개");
   assert.equal(estimateRows(v.board)[1][1], "40개");
   assert.equal(estimateRows(v.board)[2][1], "71.80%");
   v.button("value-1-8").click();
@@ -372,6 +398,51 @@ test("서큘레이터 후 목표에 도달한 줄과 미달한 줄만 유지하�
   assert.equal(v.button("skip").textContent, "그대로 넘어가기");
   v.button("skip").click();
   assert.deepEqual([...v.kept], [[1, 8], [2, 9]]);
+});
+
+test("보공 한 줄 전략은 실제 수치를 바로 선택하고 달성 여부에 따라 남은 비용과 잠금 동작을 바꾼다", t => {
+  useDocument(t);
+  const state = { ...setup(), useCirculator: true, normalCirculatorCount: 5 };
+  const result = strategy(state, 5);
+  const fallback = strategy(state, 0);
+  let selection = {}, locked, kept;
+  const board = () => abilityLockBoard({
+    state, result: selection.singleExhausted ? fallback : result, ...selection,
+    onAcquire(line, exhausted = false, value = null) {
+      selection = { acquiredLine: line, acquiredValue: value, singleExhausted: exhausted };
+    },
+    onToggle: line => { locked = line; }, onAccept: values => { kept = values; },
+  });
+  const all = el => [el, ...el.children.flatMap(all)];
+  const action = key => all(board()).find(el => el.dataset.key === "ability-board-" + key);
+  const cost = () => Math.round(remainingAbilityCost(state, result, null, selection.acquiredLine, selection.acquiredValue) / 1e6);
+  const values = () => all(board()).filter(n => n.dataset.key?.startsWith("ability-board-value-")).map(n => n.textContent);
+  assert.deepEqual(values(), ["10%", "9%", "8%", "7%", "6%", "5%"]);
+  action("lock-2").click();
+  assert.equal(cost(), 7666);
+  assert.equal(values().length, 6);
+  action("value-2-9").click();
+  assert.equal(action("value-2-9")["aria-pressed"], "true");
+  assert.equal(cost(), 7775);
+  assert.equal(estimateRows(board())[2][1], "40.95%");
+  assert.ok(!action("complete-2"));
+  action("exhausted").click();
+  assert.equal(values().length, 0);
+  action("skip").click();
+  assert.deepEqual([...kept], [[2, 9]]);
+  action("previous").click();
+  assert.equal(action("value-2-9")["aria-pressed"], "true");
+  action("lock-2").click();
+  assert.equal(cost(), 8220);
+  action("value-2-10").click();
+  const afterLock = strategy({ ...state, ...setup(4) }, 5);
+  assert.equal(cost(), Math.round(afterLock.expectedTotalMeso / 1e6));
+  assert.equal(estimateRows(board())[1][1], "0개");
+  assert.equal(estimateRows(board()).length, 2);
+  assert.ok(!action("exhausted"));
+  assert.equal(locked, undefined);
+  action("complete-2").click();
+  assert.equal(locked, 2);
 });
 
 test("한 옵션을 먼저 맞추는 전략에서도 서큘레이터를 다 쓰기 전에는 넘어가기를 제공하지 않는다", t => {

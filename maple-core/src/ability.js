@@ -1308,11 +1308,9 @@ function calculateOrderedAbilityPlan({
     const black = limitedAttemptStats(first.valueProbability, blackCount);
     const chaos = limitedAttemptStats(first.valueProbability, chaosCount);
     const refinementFailure = black.failureProbability * chaos.failureProbability;
-    const expectedFirstHonor = (
-      first.acquisition.resourcePerReset / probabilityAcquire +
-      partialAfterAcquire * refinementFailure *
-        first.full.resourcePerReset / probabilityFull
-    );
+    const acquisitionHonor = first.acquisition.resourcePerReset / probabilityAcquire;
+    const fallbackHonor = refinementFailure * first.full.resourcePerReset / probabilityFull;
+    const expectedFirstHonor = acquisitionHonor + partialAfterAcquire * fallbackHonor;
     const expectedFirstResets = (
       1 / probabilityAcquire +
       partialAfterAcquire * refinementFailure / probabilityFull
@@ -1324,8 +1322,7 @@ function calculateOrderedAbilityPlan({
       expectedChaos = (
         partialAfterAcquire * black.failureProbability * chaos.expectedUses
       );
-      circulatorRefinement = { unlimitedAverage: 1 / first.valueProbability,
-        acquisitionHonor: first.acquisition.resourcePerReset / probabilityAcquire };
+      circulatorRefinement = { unlimitedAverage: 1 / first.valueProbability, acquisitionHonor, fallbackHonor };
       firstFallbackChance = partialAfterAcquire * refinementFailure;
     }
   }
@@ -1812,6 +1809,14 @@ function calculateAbilityOptimalStrategyOrdered({
     });
   }
   if (best.expectedHonorResets > 0) {
+    const refinement = best.miracleLine < 0 && regular.circulatorRefinement;
+    if (refinement) {
+      // Preview the same adaptive continuation that confirming this lock will use.
+      const initialMask = 1 << regular.order[0];
+      refinement.remainingHonor = calculateHonorCompletionPlan({
+        targets: normalizedTargets, initialMask, halfHonor, swapLower: swapLower && !(initialMask & 0b110),
+      }).expectedHonor;
+    }
     steps.push({
       method: "honor",
       title: "일반 재설정 진행 순서",
@@ -1821,7 +1826,7 @@ function calculateAbilityOptimalStrategyOrdered({
       lockNotes: best.lockNotes,
       fallbackPriority: best.miracleLine >= 0 ? best.fallbackPriority : [],
       fallbackLockNotes: best.miracleLine >= 0 ? best.fallbackLockNotes : [],
-      ...(best.miracleLine < 0 && regular.circulatorRefinement ? { circulatorRefinement: regular.circulatorRefinement } : {}),
+      ...(refinement ? { circulatorRefinement: refinement } : {}),
       expectedResets: best.expectedHonorResets,
       expectedHonor: best.expectedHonor,
     });

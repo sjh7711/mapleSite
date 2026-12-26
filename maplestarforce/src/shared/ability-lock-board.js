@@ -203,6 +203,11 @@ function appendStageRow(board, grade, row, stage) {
     header.addEventListener("click", () => row.select(row.minimum));
     return;
   }
+  appendValueChoices(board, row, !tuning && (stage.kind !== "reference" || row.canClear));
+}
+
+function appendValueChoices(board, row, canClear) {
+  const { name, line, value, unit } = row;
   const panel = element("div", "ability-board-values");
   const options = element("div", "ability-board-values__options");
   options.setAttribute("role", "group");
@@ -213,7 +218,7 @@ function appendStageRow(board, grade, row, stage) {
     choice.setAttribute("aria-pressed", String(value === v));
     options.append(choice);
   }
-  if (value !== null && !tuning && (stage.kind !== "reference" || row.canClear)) {
+  if (value !== null && canClear) {
     options.append(stageAction("입력 취소", () => row.select(null), `clear-${line}`));
   }
   board.append(panel);
@@ -297,7 +302,7 @@ function orderDetails(lines, stage) {
   return details;
 }
 
-export function remainingAbilityCost(state, result, stage, acquiredLine) {
+export function remainingAbilityCost(state, result, stage, acquiredLine, acquiredValue = null) {
   if (stage?.kind === "done" || result?.complete) return 0;
   const honorPricePer5000 = result?.honorPricePer5000 ?? state.honorPriceMan * 10000;
   if (stage?.remainingVector) {
@@ -309,6 +314,11 @@ export function remainingAbilityCost(state, result, stage, acquiredLine) {
   if (!result) return null;
   if (Number.isInteger(acquiredLine)) {
     const step = result.steps[0];
+    const refinement = step.circulatorRefinement;
+    if (refinement && acquiredValue != null && step.firstTargetLine === acquiredLine) {
+      const reached = acquiredValue >= state.targets[acquiredLine].minimum;
+      return (refinement.remainingHonor + (reached ? 0 : refinement.fallbackHonor)) * honorPricePer5000 / 5000;
+    }
     const saved = step.acquisitionSavings?.[acquiredLine];
     const honor = saved?.honor ?? step.circulatorRefinement?.acquisitionHonor;
     if (Number.isFinite(honor)) {
@@ -343,11 +353,14 @@ function remainingCirculators(state, result, stage, singleExhausted) {
   return usage ? usage.abyss ?? 0 : null;
 }
 
-export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, onAcquire, stage, onAccept, onUndoAccept, singleExhausted }) {
+export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, acquiredValue = null, onAcquire, stage, onAccept, onUndoAccept, singleExhausted, onCirculatorEstimate }) {
   const { rows, hint, acquiring } = stage ? stagePlan(state, stage) : abilityLockPlan(state, result);
   const acquired = rows.find(row => row.interim && row.line === acquiredLine);
+  const firstStep = result?.steps?.[0];
+  const refinementLine = !stage && !state.useAdvanced && firstStep?.circulatorRefinement ? firstStep.firstTargetLine : null;
+  const reached = acquired && acquired.line === refinementLine && acquiredValue != null && acquiredValue >= state.targets[acquired.line].minimum;
   const exhausted = singleExhausted && rows.find(row => row.line === acquiredLine);
-  const rolled = exhausted ? new Map([[state.targets[exhausted.line].type, null]]) : stage?.rolled;
+  const rolled = exhausted ? new Map([[state.targets[exhausted.line].type, acquiredValue]]) : stage?.rolled;
   const board = element("section", "ability-lock-board");
   board.setAttribute("aria-label", title);
   const head = element("div", "ability-lock-board__head");
@@ -357,16 +370,18 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   const estimates = element("div", "ability-lock-board__estimates");
   estimates.setAttribute("aria-live", "polite");
   const cost = element("div", "ability-lock-board__cost");
-  const remaining = remainingAbilityCost(state, result, stage, acquired?.line);
+  const remaining = remainingAbilityCost(state, result, stage, acquired?.line, acquiredValue);
   cost.append(element("span", "", "목표 완성까지 남은 평균 비용"),
     element("strong", "", Number.isFinite(remaining) ? formatMeso(remaining) : "계산 중…"));
   estimates.append(cost);
   if (state.useCirculator) {
-    const count = remainingCirculators(state, result, stage, singleExhausted);
+    const count = reached ? 0 : remainingCirculators(state, result, stage, singleExhausted);
+    const estimate = count == null ? "계산 중…" : formatCirculatorCount(count);
+    onCirculatorEstimate?.(estimate);
     const usage = element("div", "ability-lock-board__circulators");
     if (!state.useAdvanced) usage.title = "보유량 제한 없이 추천 단계의 목표 수치를 모두 맞출 때까지 필요한 평균 개수입니다.";
     usage.append(element("span", "", state.useAdvanced ? "예상 심서큘 필요량" : "예상 서큘레이터 필요량"),
-      element("strong", "", count == null ? "계산 중…" : formatCirculatorCount(count)));
+      element("strong", "", estimate));
     estimates.append(usage);
     if (!state.useAdvanced && count > 0) {
       const chance = element("div", "ability-lock-board__chance");
@@ -380,7 +395,7 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   if (onUndoAccept || exhausted) {
     const nav = element("div", "ability-lock-board__stage");
     nav.append(element("strong", "", exhausted ? "남은 목표 달성" : "기존 수치 유지"),
-      stageAction("이전 단계", onUndoAccept ?? (() => onAcquire(acquiredLine)), "previous"));
+      stageAction("이전 단계", onUndoAccept ?? (() => onAcquire(acquiredLine, false, acquiredValue)), "previous"));
     board.append(nav);
   }
   if (stage) {
@@ -405,11 +420,12 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
     if (grade) button.dataset.grade = grade.id;
     // Acquiring the option type is not a guarantee that its value is complete.
     const pending = acquired?.line === line;
+    const single = interim && line === refinementLine;
     if (interim) button.setAttribute("aria-expanded", String(pending));
     else button.setAttribute("aria-pressed", String(locked));
     button.disabled = !result && !locked;
     const status = row.accepted ? "수치 유지" : locked ? "잠금 중" : recommended ? "추천 잠금"
-      : pending ? "종류 확보" : interim ? "우선 확보" : "잠금";
+      : pending && reached ? "목표 달성" : pending ? "종류 확보" : interim ? "우선 확보" : "잠금";
     button.title = interim ? pending ? "확보 취소" : "목표 수치를 잠그지 않고 다음 단계 확인"
       : locked ? "잠금 해제" : "목표 수치를 달성한 줄만 잠그세요.";
     if (row.accepted) button.title = `원래 목표 ${goal} · 클릭하면 잠금을 해제합니다.`;
@@ -420,26 +436,42 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
     action.append(icon);
     const gradeLabel = !state.useAdvanced && row.grade === "epic" && !interim && !row.accepted
       ? "에픽 이상" : grade?.label ?? "";
-    button.append(element("span", "ability-option__grade", gradeLabel),
-      element("strong", "ability-option", name), action);
+    const text = element("strong", "ability-option", name);
+    const target = state.targets[line];
+    const unit = single ? getAbilityOption(target.type)?.unit ?? "" : "";
+    if (single && pending && acquiredValue != null) {
+      const goalValue = reached ? "" : ` → ${target.minimum}${unit}`;
+      text.append(element("small", "", `${acquiredValue}${unit}${goalValue}`));
+    }
+    button.append(element("span", "ability-option__grade", gradeLabel), text, action);
     button.addEventListener("click", () => interim ? onAcquire(pending ? null : line) : onToggle(line));
     board.append(button);
+    if (single) {
+      appendValueChoices(board, {
+        line, name: row.name, unit, value: pending ? acquiredValue : null,
+        values: getAbilityTargetValues(target.type, line, "black", row.grade),
+        select: value => onAcquire(line, false, value),
+      }, false);
+    }
     if (pending) {
       const actions = element("div", "ability-lock-board__actions");
-      if (result?.steps?.[0]?.circulatorRefinement) {
-        actions.append(stageAction("서큘레이터 모두 사용", () => onAcquire(line, true), "exhausted"));
+      if (firstStep?.circulatorRefinement) {
+        if (!reached) actions.append(stageAction("서큘레이터 모두 사용", () => onAcquire(line, true, acquiredValue), "exhausted"));
       } else {
         actions.append(stageAction("확보 취소", () => onAcquire(null), "cancel"));
       }
-      const finish = stageAction(`${acquiring ? "목표" : goal} 달성 · 잠금`, () => onToggle(line), `complete-${line}`);
-      finish.title = "이 줄의 수치를 유지하고 남은 목표를 다시 계산합니다.";
-      actions.append(finish);
+      if (!single || acquiredValue == null || reached) {
+        const finish = stageAction(`${acquiring ? "목표" : goal} 달성 · 잠금`, () => onToggle(line), `complete-${line}`);
+        finish.title = "이 줄의 수치를 유지하고 남은 목표를 다시 계산합니다.";
+        actions.append(finish);
+      }
       board.append(actions);
     }
   }
   const next = element("div", "ability-lock-board__hint");
   next.setAttribute("role", "status");
-  next.append(element("strong", "", result?.complete ? "완료" : "다음"), element("span", "", acquired?.afterAcquire ?? hint));
+  const guidance = reached ? `${acquired.name} 목표 수치에 도달했습니다. 이 줄을 잠그세요.` : acquired?.afterAcquire ?? hint;
+  next.append(element("strong", "", result?.complete ? "완료" : "다음"), element("span", "", guidance));
   board.append(next);
   if (stage?.next || stage?.exhaust) {
     const actions = element("div", "ability-lock-board__actions");
