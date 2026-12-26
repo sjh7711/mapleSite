@@ -1,7 +1,7 @@
 import { calculateAbilityRouteReach } from "../src/ability-route-reach.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calculateAbilityExpected, calculateAbilityOptimalStrategy, getAbilityChaosStageUnlimitedAverage } from "../src/ability.js";
+import { calculateAbilityChaosChanceWithin, calculateAbilityExpected, calculateAbilityOptimalStrategy, getAbilityChaosStageUnlimitedAverage } from "../src/ability.js";
 import { calculateAbilityStationaryPolicy, compareAbilityVectors } from "../src/ability-economy.js";
 
 const normal = [
@@ -59,6 +59,14 @@ test("고급 재설정의 심서큘 평균은 무제한 경로에서 보유량�
   assert.equal(zero.expectedTotalMeso, many.expectedTotalMeso);
   assert.ok(zero.steps.every(step => !Number.isFinite(step.maximumUses)));
   assert.equal(calculateAbilityOptimalStrategy({ ...settings, allowAbyss: false }).expectedCirculators.abyss ?? 0, 0);
+});
+
+test("보유량 내 수치 달성 확률은 반올림 전 평균과 실제 시도 횟수를 사용한다", () => {
+  assert.equal(calculateAbilityChaosChanceWithin(40, 0), 0);
+  assert.equal(calculateAbilityChaosChanceWithin(1, 1), 1);
+  assert.equal(calculateAbilityChaosChanceWithin(Infinity, 100), 0);
+  assert.equal(calculateAbilityChaosChanceWithin(40, 20), 1 - 0.975 ** 20);
+  assert.ok(Math.abs(calculateAbilityChaosChanceWithin(10 / 3, 5) - (1 - 0.7 ** 5)) < 1e-12);
 });
 
 test("레테 아랫줄 단계의 무제한 평균은 보유량과 첫 줄 수치에 관계없이 40개다", () => {

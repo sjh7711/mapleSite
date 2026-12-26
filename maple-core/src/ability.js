@@ -1142,6 +1142,13 @@ function availableCirculators(allowed, stock, unlimited) {
   return allowed === false ? 0 : unlimited ? Infinity : normalizeInventory(stock);
 }
 
+// Chaos replaces the entire tuple on each attempt. The unrounded mean for
+// this stage is 1/p, independent of the stock and the cost-optimal stopping rule.
+export function calculateAbilityChaosChanceWithin(unlimitedAverage, attempts) {
+  if (!(unlimitedAverage > 0)) return 0;
+  return limitedAttemptStats(1 / unlimitedAverage, attempts).successProbability;
+}
+
 function limitedAttemptStats(probability, limit) {
   const count = limit === Infinity ? Infinity : normalizeInventory(limit);
   if (count <= 0 || !Number.isFinite(probability) || probability <= 0) {

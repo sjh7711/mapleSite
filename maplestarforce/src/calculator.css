@@ -519,7 +519,8 @@
   color: var(--accent);
 }
 
-.page--ability .ability-lock-board__circulators strong {
+.page--ability .ability-lock-board__circulators strong,
+.page--ability .ability-lock-board__chance strong {
   font-size: .95rem;
   color: var(--text-strong);
 }
