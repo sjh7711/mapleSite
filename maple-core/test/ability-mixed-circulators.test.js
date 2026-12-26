@@ -31,7 +31,7 @@ test('카서큘은 완성된 줄도 잃을 수 있으며 좋은 기존 상태에
 
 test('제로 보스용2의 블서큘 7개와 카서큘 6개는 각각의 재고를 사용한다', () => {
   const mixed = calculate(), black = calculate({ chaosCount: 0 });
-  close(black.expectedTotalMeso, 12763462273.581068);
+  close(black.expectedTotalMeso, 12736283050.563389);
   assert.ok(mixed.expectedTotalMeso < black.expectedTotalMeso);
   assert.ok(calculateAbilityOptimalStrategy(options).expectedTotalMeso <= mixed.expectedTotalMeso);
   assert.ok(mixed.expectedCirculators.black > 0 && mixed.expectedCirculators.black <= 7);

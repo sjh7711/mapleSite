@@ -1,5 +1,5 @@
 import { createAbilityRouteSimulationApi } from './ability.js';
-import { lowerRolls, expand } from './ability-economy.js';
+import { abilityResetFactor, lowerRolls, expand } from './ability-economy.js';
 import { abilityRepeatProbability, abilityResultApplies } from './ability-result-preference.js';
 
 const bits = (m) => [0, 1, 2].filter((i) => m & (1 << i));
@@ -28,11 +28,10 @@ function geometric(p, random) {
   if (!(p > 0 && p <= 1 + 1e-9)) throw new Error('다음 단계로 진행할 확률이 유효하지 않습니다.');
   return p >= 1 ? 1 : Math.floor(Math.log1p(-random()) / Math.log1p(-p)) + 1;
 }
-function correctedChance(events, accepted, method) {
+function correctedChance(events, accepted) {
   const p = accepted.reduce((s, e) => s + e.probability, 0);
   const collision = events.reduce((s, e) => s + e.collision, 0) - accepted.reduce((s, e) => s + e.collision, 0);
-  const factor = method === 'advanced' && p < 1 - 1e-12 ? 1 - Math.max(0, collision) / (1 - p) : 1;
-  return p / factor;
+  return p / abilityResetFactor(p, collision);
 }
 function compile(guide, api) {
   const targets = guide.targets;
@@ -43,7 +42,7 @@ function compile(guide, api) {
       const d = decisions.find((d) => d.found === e.mask && Object.entries(d.values).every(([k, v]) => e.values[k] === v));
       if (d && d.keep !== locked) accepted.push({ ...e, keep: d.keep, first: sampler(Object.entries(e.first)) });
     }
-    return { probability: correctedChance(events, accepted, api.method),
+    return { probability: correctedChance(events, accepted),
       draw: sampler(accepted.map((e) => [e, e.probability])), locks: bits(locked).length };
   }
   function model(m) {
@@ -68,7 +67,7 @@ function compile(guide, api) {
         const events = [...distribution].map((probability, found) => ({ probability, collision: collisions[found],
           keep: plan.decisionsByMask[mask].get(found) ?? mask }));
         const accepted = events.filter((e) => e.keep !== mask && e.probability > 0);
-        return { probability: correctedChance(events, accepted, api.method),
+        return { probability: correctedChance(events, accepted),
           draw: sampler(accepted.map((e) => [e.keep, e.probability])), locks: bits(mask).length };
       });
       return [pair.pairMask, { ...pair, terminal, full: model(pair.full), lowerOnly: pair.lowerOnly && model(pair.lowerOnly),
@@ -156,7 +155,7 @@ export function calculateAbilityRouteReach(result, settings = {}, { trials = 100
       }
       if (action === 'acquire') {
         const old = entry.values[state.values[0]], goal = pair.entries.get(pair.targets[0].type);
-        charge({ probability: goal.weight / (api.method === 'advanced' ? 1 - entry.weight * old[1] : 1), locks: 2 });
+        charge({ probability: goal.weight / (1 - entry.weight * old[1]), locks: 2 });
         tuple = [goal.draw(random), ...state.values.slice(1)]; entry = goal; same = true; m = pair.full; index = indexOf();
         continue;
       }
