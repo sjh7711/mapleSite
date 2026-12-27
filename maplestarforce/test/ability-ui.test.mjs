@@ -78,7 +78,9 @@ test("최적 전략은 보유량 설정을 유지하고 추천 단계의 무제�
   assert.match(source, /onCirculatorEstimate:/u);
   assert.match(source, /result\.expectedCirculators\.abyss/u);
   assert.doesNotMatch(source, /result\.expectedCirculators\.chaos|평균 서큘레이터 사용량/u);
-  assert.match(source, /metricGrid\(\.\.\.metrics, \.\.\.usage\)/u);
+  assert.match(source, /metric\("평균 심서큘 사용량", [^\n]+\n\s*metric\("심서큘 구매 비용", formatMeso\(result\.expectedAbyssMeso\)\)/u);
+  assert.match(source, /metric\("명성치 구매 비용", [^\n]+\n\s*\.\.\.usage,\s*\];\s*if \(state\.useAdvanced\) metrics\.push\(metric\("재설정 메소"/u);
+  assert.doesNotMatch(source, /평균 고급 재설정|심서큘 가치 합계/u);
   assert.match(source, /잠근 줄의 수치를 유지/u);
   assert.match(source, /recommendedAbilityStrategy\(detailedResult, state\.useAdvanced\)/u);
   assert.match(worker, /recommendedAbilityStrategy\(/u);
