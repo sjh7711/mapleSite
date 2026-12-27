@@ -226,12 +226,14 @@
   .cf .cf-settings-grid { grid-template-columns: 1fr 1fr; }
 }
 @media(max-width:900px) {
-  .cf-columns { grid-template-columns: minmax(0,1fr); }
   .cf-order { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   .cf-order #cf-picker, .cf-order .cf-price { grid-column: 1 / -1; }
+  .cf { font-size: 14px; gap: 10px; }
+}
+@media(max-width:760px) {
+  .cf-columns { grid-template-columns: minmax(0,1fr); }
   .cf-left, .cf-results { display: contents; }
   #cf-presets { order: 1; }
-  .cf { font-size: 14px; gap: 10px; }
 }
 @media(max-width:540px) {
   .cf-card { padding: 13px 12px; }

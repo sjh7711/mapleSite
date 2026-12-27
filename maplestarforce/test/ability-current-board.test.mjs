@@ -1,13 +1,41 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { boardOrder, positionChoices, changePosition, lowerLinesFirst } from "../src/shared/ability-current-board.js";
+import { boardOrder, startingOrder, positionChoices, changePosition, lowerLinesFirst } from "../src/shared/ability-current-board.js";
 import { remainingAbilityTargets } from "../src/shared/ability-lock-board.js";
 
 const targets = ["passive-level", "cooldown-skip", "boss-damage"].map(type => ({ type, grade: "legendary" }));
 const settings = { useAdvanced: true, comparePlacements: true, swapLower: true, targets };
 const positions = options => options.targets.map((_, i) => positionChoices(options, i));
 const all = positions(settings);
+
+test("고급 우선 확보 두 옵션은 획득 처리 없이 2·3줄에 놓고 실제 줄 입력을 우선한다", () => {
+  const indices = [0,1,2];
+  const picks = [null, null, null];
+  for (const first of indices) {
+    const pair = indices.filter(i => i !== first);
+    const plan = { action: "start", types: pair.map(i => targets[i].type) };
+    const order = startingOrder(settings, plan);
+    assert.deepEqual(boardOrder(picks, indices, order), [first, ...pair]);
+    const moved = changePosition(picks, all, pair[0], 2);
+    assert.deepEqual(boardOrder(moved, indices, order), [first, pair[1], pair[0]]);
+    assert.deepEqual(boardOrder(picks, indices, order), [first, ...pair]);
+  }
+  assert.deepEqual(picks, [null, null, null]);
+});
+
+test("일반 재설정, 순서 고정, 잠긴 줄 및 우선 확보 후보가 한 개나 세 개인 경우는 기존 배치를 유지한다", () => {
+  const indices = [0,1,2];
+  const plan = { action: "start", types: targets.slice(0,2).map(t => t.type) };
+  for (const changes of [
+    { useAdvanced: false }, { swapLower: false }, { comparePlacements: false },
+    { targets: targets.map((t,i) => ({...t, locked: i === 2})) },
+    { targets: targets.map((t,i) => i === 2 ? {...t, grade: "unique"} : t) },
+  ]) assert.deepEqual(startingOrder({ ...settings, ...changes }, plan), indices);
+  for (const count of [0, 1, 3]) {
+    assert.deepEqual(startingOrder(settings, { ...plan, types: targets.slice(0,count).map(t => t.type) }), indices);
+  }
+});
 
 test("아랫줄만 우선인 단계에서 첫 줄을 보류하고 첫 줄이 후보가 되면 허용한다", () => {
   for (const action of ["start", "acquire", "reset", "tune"]) {
@@ -61,7 +89,10 @@ test("고급 재설정의 줄 배치 제한, 목표 잠금, 순서 고정을 구
   const mixed = targets.map((t,i) => i === 1 ? { ...t, grade: "unique" } : t);
   assert.deepEqual(positions({ ...settings, targets: mixed }), [[0,1,2],[1,2],[0,1,2]]);
   const locked = targets.map((t,i) => ({ ...t, locked: i === 2 }));
-  assert.deepEqual(positions({ ...settings, targets: locked }), [[0],[1],[2]]);
+  assert.deepEqual(positions({ ...settings, targets: locked }), [[0,1],[0,1],[2]]);
+  assert.deepEqual(positions({ ...settings, swapLower: false, targets: locked }), [[0],[1],[2]]);
+  assert.deepEqual(positions({ ...settings, targets: locked.map((t, i) =>
+    i === 1 ? { ...t, grade: "unique" } : t) }), [[0],[1],[2]]);
 });
 
 test("줄을 교환할 때 수치를 유지하고 직전 입력은 변경하지 않는다", () => {

@@ -295,17 +295,13 @@
 }
 
 @media (min-width: 1041px) {
-  .page--ability .calculator-grid--ability:has(> .ability-progress) {
+  .page--ability .calculator-grid--ability {
     grid-template-columns: minmax(0, 1.4fr) minmax(338px, 1.16fr) minmax(284px, .93fr);
     gap: 14px;
   }
 
-  .page--ability .calculator-grid--ability:has(> .ability-progress) .card {
+  .page--ability .calculator-grid--ability .card {
     padding: 16px;
-  }
-
-  .page--ability .ability-progress + .calculator-result {
-    container: ability-totals / inline-size;
   }
 }
 
@@ -314,12 +310,6 @@
   color: var(--muted);
   font-size: 0.76rem;
   font-weight: 600;
-}
-
-.page--ability .ability-reset-options {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(148, 163, 184, 0.14);
 }
 
 .page--ability .ability-strategy-options {
@@ -476,10 +466,6 @@
   background: var(--surface-soft, #161920);
 }
 
-.page--ability .ability-target-row[data-mode="value"] {
-  grid-template-columns: 70px minmax(220px, 1fr) minmax(112px, 0.38fr);
-}
-
 .page--ability .ability-target-row__label {
   color: var(--text-gold, #d8c477);
   font-size: 0.78rem;
@@ -507,14 +493,18 @@
   margin-top: 10px;
 }
 
+/* 실제 항목 너비가 반 칸을 넘을 때만 한 줄을 사용한다. */
+.page--scroll .metric-grid:has(> .metric--support),
 .page--ability .ability-result-card .metric-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
 }
 
-@container ability-totals (max-width: 355px) {
-  .page--ability .ability-result-card .metric-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.page--scroll .metric-grid:has(> .metric--support) > .metric,
+.page--ability .ability-result-card .metric {
+  flex: 1 1 calc((100% - var(--metric-gap, 7px)) / 2);
+  min-inline-size: max-content;
+  padding-inline: 7px;
 }
 
 .page--ability .ability-lock-board {
@@ -1645,7 +1635,8 @@
 .page--calculator .metric-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  --metric-gap: 7px;
+  gap: var(--metric-gap);
   margin: 0 0 10px;
 }
 
@@ -2600,9 +2591,36 @@
   display: none;
 }
 
-.page--calculator .reach-control[data-mode="average"] .reach-comparison__highlight strong,
-.page--calculator .reach-control[data-mode="chance"] .reach-comparison__highlight .reach-comparison__target {
-  color: var(--accent);
+/* Highlight the active result without changing the card or table dimensions. */
+.page--calculator {
+  --estimate-bg: #2a313d;
+  --estimate-border: #64748b;
+  --estimate-value: #ffc526;
+}
+
+:root[data-theme="light"] .page--calculator {
+  --estimate-bg: #e6edf7;
+  --estimate-border: #a6b9d2;
+  --estimate-value: #875800;
+}
+
+.page--calculator .reach-control[data-mode="average"] :is(.reach-comparison__highlight, .add-option-estimate),
+.page--calculator .reach-control[data-mode="chance"] :is(.reach-comparison__highlight.reach-comparison__selected, .add-option-estimate[aria-hidden="false"]),
+.page--calculator .result-card .result-hero,
+.page--calculator .cf .cf-break-even {
+  background-color: var(--estimate-bg);
+  border-color: var(--estimate-border);
+  --active-estimate-value: var(--estimate-value);
+}
+
+.page--calculator .reach-comparison .reach-comparison__highlight strong,
+.page--calculator .add-option-result-table .add-option-estimate strong {
+  color: var(--active-estimate-value, var(--text));
+}
+
+.page--calculator .result-card .result-hero strong,
+.page--calculator .cf .cf-break-even strong {
+  color: var(--estimate-value);
 }
 
 .page--calculator .success-conditions {
@@ -4979,35 +4997,35 @@ html[data-equipment-tooltip-layout] {
   z-index: 0;
 }
 
-@media (max-width: 1040px) {
-  /* 좁은 화면에서는 설정, 진행 순서, 기댓값을 세로로 배치한다. */
-  .page--ability .calculator-grid--ability {
-    grid-template-columns: minmax(0, 1fr);
+@media (min-width: 761px) and (max-width: 1040px) {
+  .page--calculator .calculator-grid {
+    grid-template-columns: minmax(0, 1fr) 41%;
+    gap: 12px;
   }
 
+  .page--calculator .calculator-grid .card:not(.add-option-setup-card, .scroll-settings-card) {
+    padding: 14px;
+  }
+
+  /* 설정과 진행 순서를 왼쪽에 쌓고 기댓값은 오른쪽 두 행에 걸쳐 유지한다. */
   .page--ability .calculator-grid--ability .calculator-result {
-    position: static;
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
+}
 
-  .page--calculator .calculator-grid--add-option {
+@media (max-width: 1040px) {
+  .page--calculator .add-option-setup-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .page--calculator .calculator-grid--add-option .calculator-column {
-    display: contents;
-  }
-
-  .page--calculator .calculator-grid--add-option .add-option-setup-card {
-    order: 1;
-  }
-
-  .page--calculator .calculator-grid--add-option .calculator-result {
-    order: 2;
-    position: static;
-  }
-
-  .page--calculator .calculator-grid--add-option .profile-card {
-    order: 3;
+  .page--calculator .add-option-setup-section--market::before {
+    top: 0;
+    right: 20px;
+    bottom: auto;
+    left: 20px;
+    width: auto;
+    height: 1px;
   }
 
   .page--scroll .scroll-settings-grid {
@@ -5053,7 +5071,7 @@ html[data-equipment-tooltip-layout] {
   }
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1140px) {
   .page--calculator .potential-setup-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -5067,7 +5085,28 @@ html[data-equipment-tooltip-layout] {
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 760px) {
+  .page--calculator .calculator-grid--add-option {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page--calculator .calculator-grid--add-option .calculator-column {
+    display: contents;
+  }
+
+  .page--calculator .calculator-grid--add-option .add-option-setup-card {
+    order: 1;
+  }
+
+  .page--calculator .calculator-grid--add-option .calculator-result {
+    order: 2;
+    position: static;
+  }
+
+  .page--calculator .calculator-grid--add-option .profile-card {
+    order: 3;
+  }
+
   .page--pet .calculator-grid > .calculator-column {
     display: contents;
   }
@@ -5204,19 +5243,6 @@ html[data-equipment-tooltip-layout] {
     padding: 20px;
   }
 
-  .page--calculator .add-option-setup-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .page--calculator .add-option-setup-section--market::before {
-    top: 0;
-    right: 20px;
-    bottom: auto;
-    left: 20px;
-    width: auto;
-    height: 1px;
-  }
-
   .page--scroll .scroll-methods {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5279,10 +5305,6 @@ html[data-equipment-tooltip-layout] {
 
   .page--ability .ability-strategy-stock > .ability-strategy-stock__field {
     padding-top: 0;
-  }
-
-  .page--ability .ability-result-card .metric-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .page--scroll .scroll-policy__current {
@@ -5439,8 +5461,7 @@ html[data-equipment-tooltip-layout] {
     font-size: .81rem;
   }
 
-  .page--ability .ability-target-row[data-mode="full"],
-  .page--ability .ability-target-row[data-mode="value"] {
+  .page--ability .ability-target-row {
     grid-template-columns: minmax(0, 1fr) 108px;
   }
 
@@ -5474,14 +5495,13 @@ html[data-equipment-tooltip-layout] {
     grid-column: 1 / -1;
   }
 
-  .page--ability .ability-target-row[data-mode="full"],
-  .page--ability .ability-target-row[data-mode="value"] {
+  .page--ability .ability-target-row {
     grid-template-columns: minmax(0, 1fr) 96px;
   }
 }
 
 @container ability-inputs (width < 300px) {
-  .page--ability .ability-target-row[data-mode="full"] {
+  .page--ability .ability-target-row {
     grid-template-columns: minmax(0, 1fr) 88px 64px;
     gap: 6px;
     padding: 9px;
@@ -5501,18 +5521,6 @@ html[data-equipment-tooltip-layout] {
 
   .page--ability .ability-target-row .ability-lock {
     grid-column: 3;
-  }
-
-  .page--ability .ability-target-row[data-mode="value"] {
-    grid-template-columns: minmax(0, 1fr) 104px;
-  }
-
-  .page--ability .ability-target-row[data-mode="value"] .ability-target-type {
-    grid-column: 1;
-  }
-
-  .page--ability .ability-target-row[data-mode="value"] .ability-target-minimum {
-    grid-column: 2;
   }
 }
 
