@@ -37,7 +37,7 @@ import { chip, field, numberInput, switchButton, toggleChip } from "../shared/ui
 import { formatHonorAmount } from "../shared/korean-large-number.js";
 import { DEFAULT_ABILITY_HONOR_PRICE_MAN, fetchPublishedAbilityHonorPrice, PUBLISHED_PRICE_UPDATE_KEY } from "../shared/ability-price-defaults.js";
 
-import { actualLineBoard } from "../shared/ability-current-board.js";
+import { actualLineBoard, applyAbilityLock } from "../shared/ability-current-board.js";
 
 const STORAGE_KEY = "maplestarforce:ability:v2";
 const MAN_PER_EOK = 10_000;
@@ -104,7 +104,6 @@ const defaults = {
   honorPriceMan: DEFAULT_ABILITY_HONOR_PRICE_MAN,
   honorPriceOverride: false,
   abyssPriceEok: 2.2,
-  swapLower: true,
   halfHonor: false,
   targetChancePercent: TARGET_CHANCE_DEFAULT,
   targetChanceAverage: true,
@@ -159,7 +158,7 @@ for (const mode of Object.keys(circulatorUse)) {
   if (typeof state.circulatorUse?.[mode] === "boolean") circulatorUse[mode] = state.circulatorUse[mode];
 }
 delete state.circulatorUse;
-state.swapLower = state.swapLower !== false;
+delete state.swapLower;
 state.halfHonor = Boolean(state.halfHonor);
 state.useCirculator = state.useCirculator !== false;
 state.honorPriceMan = Number.isFinite(Number(state.honorPriceMan))
@@ -196,6 +195,7 @@ state.targets = Array.from({ length: 3 }, (_, line) => {
     grade: inferTargetGrade(type, line, targetMethod, minimum, grade),
     locked: Boolean(type) && Boolean(target?.locked),
   };
+  if (normalized.locked && values.includes(target.lockedValue)) normalized.lockedValue = target.lockedValue;
   if (normalized.locked && target.acceptedValue != null) {
     if (lowerAbilityValues(normalized, line, state.useAdvanced).includes(target.acceptedValue)) {
       normalized.acceptedValue = target.acceptedValue;
@@ -309,6 +309,7 @@ function normalizeCirculatorCount(value) {
 
 function clearInactiveAcceptances() {
   for (const target of state.targets) if (!target.locked) {
+    delete target.lockedValue;
     delete target.acceptedValue;
     delete target.keepCurrent;
   }
@@ -319,7 +320,7 @@ function clearInactiveAcceptances() {
 }
 
 function positionIdentity() {
-  return JSON.stringify([state.useAdvanced, state.targets, state.swapLower, state.job, state.presetMode]);
+  return JSON.stringify([state.useAdvanced, state.targets, state.job, state.presetMode]);
 }
 
 function acceptValues(accepted) {
@@ -328,6 +329,7 @@ function acceptValues(accepted) {
   for (const [line, value] of accepted) {
     const target = state.targets[line];
     target.locked = true;
+    target.lockedValue = value;
     if (value < target.minimum) target.acceptedValue = value;
   }
   actual = { identity: positionIdentity(), accepted: actual.picks, history: [], exhausted: false };
@@ -358,7 +360,6 @@ function update(mutator) {
 function resetTargets() {
   pendingPresetPlacement = "";
   state.targets = structuredClone(defaults.targets);
-  state.swapLower = true;
   state.presetMode = "";
 }
 
@@ -459,7 +460,12 @@ function toggleTargetLock(line) {
   update(() => {
     state.presetMode = "";
     pendingPresetPlacement = "";
-    state.targets[line].locked = !state.targets[line].locked;
+    const { targets, picks } = applyAbilityLock(state.targets, actual?.picks, line);
+    state.targets = targets;
+    if (actual) {
+      actual.worker?.terminate();
+      actual = { identity: positionIdentity(), picks, history: [], exhausted: actual.exhausted, stock: actual.stock };
+    }
   });
 }
 
@@ -575,7 +581,6 @@ function applyJobPreset(mode) {
   const job = JOB_USAGE_BY_ID.get(state.job);
   if (!job || !["boss", "boss-legendary", "hunt"].includes(mode)) return;
   state.presetMode = mode;
-  state.swapLower = true;
   pendingPresetPlacement = "";
   const presets = customJobs[job.id] ?? originalJob(job.id);
   if (mode === "boss-legendary") {
@@ -652,6 +657,7 @@ function normalizeMethodTargets() {
     const available = targetOptionsFor(line, method, target.grade);
     const values = available.some((entry) => entry.id === target.type)
       ? targetValuesFor(target.type, line, method, target.grade) : [];
+    if (target.lockedValue != null && !values.includes(target.lockedValue)) target.locked = false;
     if (!values.length) {
       Object.assign(target, { type: "", minimum: 0, locked: false });
     } else if (!values.includes(Number(target.minimum))) {
@@ -739,19 +745,6 @@ function setupCard() {
 
 function targetsCard() {
   const reset = resetAction("목표 초기화", () => update(resetTargets));
-  const lowerLocked = state.targets.slice(1).some((target) => target.locked);
-  const canReorder = state.useAdvanced && !state.targets[0].locked &&
-    state.targets.every(t => t.type && t.acceptedValue == null && !t.keepCurrent) &&
-    state.targets.slice(1).some(t => !t.locked && t.grade === "legendary");
-  const orderFixed = lowerLocked && !canReorder;
-  const order = switchButton(
-    "2·3번째 줄 순서 무관",
-    state.swapLower && !orderFixed,
-    () => update(() => { state.swapLower = !state.swapLower; }),
-    { key: "ability-swap-lower", disabled: orderFixed },
-  );
-  const targetSwitches = chipRow(order);
-  targetSwitches.classList.add("ability-order");
   const controls = element("div", "ability-target-list");
   controls.append(...[0, 1, 2].map(targetRow));
   const section = cardWithHead(
@@ -759,7 +752,6 @@ function targetsCard() {
     reset,
     jobPresetPanel(),
     controls,
-    targetSwitches,
   );
   section.classList.replace("card", "ability-target-card");
   return section;
@@ -832,13 +824,14 @@ function optimalResultCard(progress) {
     compareAcquisition: unlimitedAbyss,
     includePractical: !unlimitedAbyss,
     targets: remainingAbilityTargets(state, actual.accepted),
-    swapLower: state.swapLower,
+    swapLower: true,
+    optimizePositions: true,
     halfHonor: state.halfHonor,
     honorPricePer5000: state.honorPriceMan * 10000,
     abyssPrice: state.abyssPriceEok * 100000000,
     allowMiracle: false,
     allowBlack: false,
-    allowChaos: useCirculator && !state.useAdvanced && !finishing,
+    allowChaos: useCirculator && !state.useAdvanced && !finishing && !satisfied,
     allowAbyss: unlimitedAbyss,
     chaosCount: useCirculator && !state.useAdvanced && !finishing ? state.normalCirculatorCount : 0,
   };
@@ -848,6 +841,7 @@ function optimalResultCard(progress) {
   const board = result => actualLineBoard({
     title, state, options: strategyOptions, result, session: actual,
     job: JOB_USAGE_BY_ID.get(state.job)?.name,
+    onToggleLock: toggleTargetLock,
     onAccept: acceptValues, onUndoAccept: beforeSkip ? undoAcceptance : null,
     onExhaust: value => { actual.exhausted = value; render(); },
     onCirculatorEstimate: normalNeed ? text => { normalNeed.querySelector("strong").textContent = text; } : undefined,
@@ -904,7 +898,7 @@ function optimalResultCard(progress) {
   if (useCirculator && hasLocks() && !satisfied && !finishing &&
       (state.useAdvanced || state.normalCirculatorCount > 0)) {
     const item = state.useAdvanced ? "심서큘" : "서큘레이터";
-    section.append(note("재설정할 때는 잠근 줄을 유지합니다. " + item + " 사용 시 잠근 줄의 수치도 바뀔 수 있습니다."));
+    section.append(note("잠금 해제 안내가 뜨면 해당 줄을 풀고 재설정하세요. " + item + " 사용 시 잠근 줄의 수치도 바뀔 수 있습니다."));
   }
   if (result.objective !== "meso" && result.honorSaved > 0.5) {
     section.append(resultLine(

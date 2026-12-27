@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { boardOrder, startingOrder, positionChoices, changePosition, lowerLinesFirst } from "../src/shared/ability-current-board.js";
+import { applyAbilityLock, boardOrder, startingOrder, positionChoices, changePosition, lowerLinesFirst } from "../src/shared/ability-current-board.js";
 import { remainingAbilityTargets } from "../src/shared/ability-lock-board.js";
 
 const targets = ["passive-level", "cooldown-skip", "boss-damage"].map(type => ({ type, grade: "legendary" }));
@@ -124,4 +124,20 @@ test("수치가 하나면 자동 적용하고 미리 고른 수치도 보존한�
   const second = changePosition(first, all, 1, 0);
   assert.deepEqual(second[1], {slot: 0, value: 19});
   assert.deepEqual(changePosition(second, all, 2, 1)[2], {slot: 1, value: null});
+});
+
+test("목표와 추천 모두 실제 위치와 수치를 보존하며 잠금을 해제하면 관측값만 지운다", () => {
+  const goals = targets.map((t,i) => ({ ...t, minimum: i ? 20 : 1, locked: false }));
+  const placed = applyAbilityLock(goals, [null, null, { slot: 1, value: 18 }], 2);
+  assert.equal(placed.targets[1].type, "boss-damage");
+  assert.equal(placed.targets[1].locked, true);
+  assert.equal(placed.targets[1].lockedValue, 18);
+  assert.equal(placed.targets[1].minimum, 20);
+  assert.deepEqual(placed.picks[1], { slot:1, value:18 });
+  const clear = applyAbilityLock(placed.targets, placed.picks, 1);
+  assert.equal(clear.targets[1].locked, false);
+  assert.equal(clear.targets[1].lockedValue, undefined);
+  assert.deepEqual(clear.picks, [null,null,null]);
+  assert.deepEqual(applyAbilityLock(goals, undefined, 1),
+    applyAbilityLock(goals, [null, {slot:1,value:20}, null], 1));
 });
