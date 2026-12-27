@@ -380,3 +380,23 @@ test('제논도 소울 잠재를 공퍼 역산에 포함하고 API 최종 공격
   // 기존 정수 올림 역산 오차는 1 공 × 1.13 이내다. 소울 공 20을 다시 더하면 안 된다.
   assert.ok(Math.abs(result.details.dopedAttack-1130)<=1.13+1e-8);
 });
+
+test("제논 프리셋 교체 시 렙당 DEX의 +1을 고정 DEX로 중복 합산하지 않는다", () => {
+  const activeSnapshot = emptySnapshot({ STR: 1000, DEX: 1000, LUK: 1000, 공격력: 1000, 데미지: 100 });
+  const snapshot = {
+    ...activeSnapshot,
+    equipmentData: { item_equipment: [{
+      item_equipment_slot: "엠블렘",
+      additional_potential_option_2: "DEX +12",
+      additional_potential_option_3: "캐릭터 기준 9레벨 당 DEX +1 (최대 300레벨)",
+    }] },
+  };
+  for (const [level, dex] of [[285, 1043], [315, 1045]]) {
+    const { details } = calculateSpecialAddOptionConversion({
+      character: { character_class: "제논", character_level: level },
+      snapshot, activeSnapshot, statModel: "xenon",
+    });
+    assert.equal(details.base.DEX, dex);
+    assert.equal(details.base.STR, 1000);
+  }
+});

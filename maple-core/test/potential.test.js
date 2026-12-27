@@ -1784,3 +1784,17 @@ test("보스 환산은 개인 방무 컨텍스트와 유효한 적 방어율을 
     /적 방어율/,
   );
 });
+
+test("레벨 상한 표기가 붙은 렙당 옵션과 구형 옵션은 같은 잠재 수치로 읽는다", () => {
+  for (const stat of ["STR", "DEX", "INT", "LUK"]) {
+    for (const amount of [1, 2]) {
+      const value = stat + " +" + amount;
+      const standard = parsePotentialOption("캐릭터 기준 9레벨 당 " + value);
+      for (const name of [
+        "캐릭터 기준 9레벨 당 " + value + " (최대 300레벨)",
+        "캐릭터 기준 9레벨당 " + value + " (최대 300 레벨)",
+        value + " (캐릭터 기준 9레벨 당)",
+      ]) assert.deepEqual(parsePotentialOption(name), standard);
+    }
+  }
+});

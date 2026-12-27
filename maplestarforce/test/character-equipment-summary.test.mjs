@@ -1555,3 +1555,38 @@ test("레어 소울 증폭은 세 줄 모두 레어 색상으로 표시한다", 
   assert.deepEqual(getCharacterEquipmentTooltipModel(item).soulPotential.lineGrades, grades);
   assert.deepEqual(getCharacterEquipmentTooltipModel(item, resolved).soulPotential.lineGrades, grades);
 });
+
+test("200제 엠블렘 렙당 옵션은 원문을 유지하고 표 로딩 전후에 실제 줄 등급을 표시한다", async () => {
+  const index = JSON.parse(await read("../public/potential-tables/index.json"));
+  const packed = JSON.parse(await read("../public/potential-tables/additional-legendary-2-120.json"));
+  const tables = packed.map(row => row.map(([id, probability]) => ({ name: index.names[id], probability })));
+  for (const stat of ["STR", "DEX", "INT", "LUK"]) {
+    for (const suffix of ["", " (최대 300레벨)"]) {
+      const label = "캐릭터 기준 9레벨 당 " + stat;
+      const lines = ["공격력 +12%", "공격력 +9%", label + " +1" + suffix];
+      const item = {
+        name: "미트라의 분노 : 해적", part: "엠블렘", itemLevel: 200,
+        additionalPotentialGrade: "레전드리", tooltip: { additionalPotentialLines: lines },
+      };
+      const expected = ["레전드리", "유니크", "유니크"];
+      assert.equal(getCharacterEquipmentTooltipModel(item).additionalPotential.lineGrades[2], "유니크");
+      const offline = await resolveCharacterEquipmentPotentialLineGrades(item, { loadTables: async () => null });
+      assert.equal(offline.additionalPotential[2], "유니크");
+      for (const loadTables of [async () => tables, async () => {
+        return tables.map(row => row.map(({ name }) => ({
+          name: name.includes("9레벨") ? name + " (최대 300레벨)" : name,
+        })));
+      }]) {
+        const grades = await resolveCharacterEquipmentPotentialLineGrades(item, { loadTables });
+        const model = getCharacterEquipmentTooltipModel(item, grades);
+        assert.deepEqual(model.additionalPotential.lineGrades, expected);
+        assert.deepEqual(model.additionalPotential.lines, lines);
+      }
+      const other = { ...item, tooltip: { additionalPotentialLines: [
+        lines[0], lines[2], label + " +2" + suffix,
+      ] } };
+      const grades = await resolveCharacterEquipmentPotentialLineGrades(other, { loadTables: async () => tables });
+      assert.deepEqual(grades.additionalPotential, ["레전드리", "유니크", "레전드리"]);
+    }
+  }
+});

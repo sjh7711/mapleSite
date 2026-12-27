@@ -321,5 +321,7 @@ declare module "maple-core/potential" {
   export function calculatePotentialOptionsStatEquivalent(
     input: Record<string, unknown>,
   ): number;
+  export function parseLevelPotential(line: string): { stat: string; amount: number } | null;
+  export function levelPotentialGroups(level: number): number;
   export function parsePotentialOption(optionName: string): ParsedPotentialOption;
 }

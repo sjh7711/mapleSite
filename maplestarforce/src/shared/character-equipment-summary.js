@@ -10,6 +10,7 @@ import {
   calculatePotentialOptionsStatEquivalent,
   getPotentialBossTargetType,
   hasPotentialBossProfile,
+  parseLevelPotential,
 } from "maple-core/potential";
 import { calculateCharacterIgnoreDefenseEquivalent } from "maple-core/stat-efficiency";
 import { element, formatMeso } from "./calculator-ui.js";
@@ -478,10 +479,21 @@ function potentialPart(item) {
 }
 
 function normalizedPotentialLineName(value) {
+  const perNine = parseLevelPotential(value);
+  if (perNine) return "9레벨당" + perNine.stat + "+" + perNine.amount;
   return String(value ?? "")
     .normalize("NFC")
     .replace(/\s+/gu, "")
     .replace("보스몬스터공격시데미지", "보스몬스터데미지");
+}
+
+// Until the table loads, do not show a lower roll as legendary.
+// In the additional pool +1 belongs to unique and +2 to legendary.
+function initialLineGrade(line, index, grade, additional) {
+  if (additional && index > 0 && grade === "레전드리" && parseLevelPotential(line)?.amount === 1) {
+    return "유니크";
+  }
+  return grade;
 }
 
 function lowerPotentialGradeLabel(gradeLabel) {
@@ -511,7 +523,9 @@ async function resolvePotentialLineGradesForKind(
   const itemLevel = metricNumber(item?.itemLevel);
   // 현재 표에서 사라진 구형 옵션은 줄 등급을 역추적할 수 없다. 이 경우에는
   // 중립색으로 바꾸기보다 API가 보장하는 장비 잠재 등급색을 유지한다.
-  const unresolved = lines.map(() => gradeLabel);
+  const unresolved = lines.map((line, index) =>
+    initialLineGrade(line, index, gradeLabel, system === "additional")
+  );
   if (!grade || !part || !Number.isInteger(itemLevel) || itemLevel < 0) {
     return unresolved;
   }
@@ -531,7 +545,7 @@ async function resolvePotentialLineGradesForKind(
         (Array.isArray(tables[index]) ? tables[index] : [])
           .map(({ name }) => normalizedPotentialLineName(name)),
       );
-      return lineOptions.has(normalized) ? lowerGradeLabel : gradeLabel;
+      return lineOptions.has(normalized) ? lowerGradeLabel : unresolved[index];
     });
   } catch {
     return unresolved;
@@ -1318,7 +1332,9 @@ export function getCharacterEquipmentTooltipModel(item, lineGrades = null) {
       lines: rawLower,
       lineGrades: Array.isArray(lineGrades?.additionalPotential)
         ? lineGrades.additionalPotential
-        : rawLower.map(() => item?.additionalPotentialGrade),
+        : rawLower.map((line, index) =>
+          initialLineGrade(line, index, item?.additionalPotentialGrade, true)
+        ),
     },
     exceptional: tooltipExceptionalModel(raw, sourceOptions),
     scroll,
