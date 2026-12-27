@@ -5,7 +5,7 @@ import { boardOrder, positionChoices, changePosition, lowerLinesFirst } from "..
 import { remainingAbilityTargets } from "../src/shared/ability-lock-board.js";
 
 const targets = ["passive-level", "cooldown-skip", "boss-damage"].map(type => ({ type, grade: "legendary" }));
-const settings = { comparePlacements: true, swapLower: true, targets };
+const settings = { useAdvanced: true, comparePlacements: true, swapLower: true, targets };
 const positions = options => options.targets.map((_, i) => positionChoices(options, i));
 const all = positions(settings);
 
@@ -47,7 +47,14 @@ test("추천 진행 순서가 뜬 줄을 바로 선택하는 유일한 입력 �
   assert.match(board, /current-value-/);
 });
 
-test("일반과 고급의 줄 배치 제한, 목표 잠금, 순서 고정을 구분한다", () => {
+test("일반 재설정은 수치만 선택하면 각 목표 위치에 자동 입력한다", () => {
+  const normal = { useAdvanced: false, comparePlacements: false, targets, swapLower: true };
+  assert.deepEqual(positions(normal), [[0], [1], [2]]);
+  assert.deepEqual(positions({ ...normal, swapLower: false }), [[0], [1], [2]]);
+  assert.deepEqual(positions({ ...normal, targets: [targets[0], {}, targets[2]] }), [[0], [], [2]]);
+});
+
+test("고급 재설정의 줄 배치 제한, 목표 잠금, 순서 고정을 구분한다", () => {
   assert.deepEqual(all, [[0,1,2],[0,1,2],[0,1,2]]);
   assert.deepEqual(positions({ ...settings, comparePlacements: false }), [[0],[1,2],[1,2]]);
   assert.deepEqual(positions({ ...settings, swapLower: false }), [[0],[1],[2]]);
