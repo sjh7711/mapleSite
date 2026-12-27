@@ -1,3 +1,4 @@
+import { automaticAbilityPolicy } from "./ability-policy.js";
 import { abilityResetFactor, calculateAbilityEconomicCandidate, calculateAbilityPracticalCandidate, calculateAbilityStationaryPolicy, calculateAbilityUnlimitedCandidate, abilityPhaseMetrics, compareAbilityVectors } from "./ability-economy.js";
 import { abilityResultApplies } from "./ability-result-preference.js";
 export { abilityPairContinuation, chooseAbilityEconomicAction } from "./ability-economy.js";
@@ -2253,6 +2254,7 @@ function withFlexibleAbilityStrategy(options, current) {
  * 가격이 있으면 명성치 환산액 + 재설정 메소, 없으면 기대 명성치로 비교한다.
  */
 export function calculateAbilityOptimalStrategy(options = {}) {
+  if (options.optimizePositions) return automaticAbilityPolicy(options, createAbilityRouteSimulationApi).result();
   if (!options.useAdvanced && (options.unlimitedCirculators || options.honorPricePer5000 !== undefined))
     options = { ...options, allowAbyss: false, abyssCount: 0 };
   if (options.honorPricePer5000 !== undefined) {
@@ -2298,6 +2300,7 @@ function economicAbilityApi(options, method, count = 0) {
 }
 
 export function createAbilityLinePlanner(options, baseline, capture) {
+  if (options.optimizePositions) return automaticAbilityPolicy(options, createAbilityRouteSimulationApi).plan;
   const method = options.useAdvanced ? "advanced" : "honor";
   const targets = normalizeStrategyTargets(options.targets, method);
   const api = economicAbilityApi(options, method);

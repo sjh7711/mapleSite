@@ -12,7 +12,7 @@ self.onmessage = ({ data }) => {
       return;
     }
     const result = calculateAbilityOptimalStrategy({ ...options, includeReachModel: true });
-    if (!result.error && !result.complete) {
+    if (!result.error && !result.complete && !result.goalReach) {
       const strategy = recommendedAbilityStrategy(result, options.useAdvanced);
       try {
         result.goalReach = calculateAbilityStrategyReach(strategy, options);
