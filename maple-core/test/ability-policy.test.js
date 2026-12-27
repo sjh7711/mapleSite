@@ -126,3 +126,59 @@ test("서큘로 무료 완성하는 비율이 높아도 소진 후 유료 재설
   assert.equal(roll.goalReach.quantiles[9900],0);
   assert.ok(roll.goalReach.quantiles[9999] > 2 * reset.expectedTotalMeso);
 });
+
+test("캡틴 보공 유지 후 낮은 수치는 제외하고 보유량이 충분해 서큘을 권할 때는 다시 허용한다", () => {
+  for (const [minimum, stock, use] of [[9, 5, false], [10, 5, true], [10, 120, true]]) {
+    const targets = [normal[0], { type: "abnormal-damage", grade: "unique", minimum: 8 },
+      { ...normal[2], minimum, locked: true }];
+    const opts = { ...settings, targets, useAdvanced: false, halfHonor: true,
+      allowAbyss: false, allowChaos: use, chaosCount: stock };
+    const original = calculateAbilityOptimalStrategy(opts);
+    const policy = automaticAbilityPolicy({ ...opts, includeValueChoices: true }, createAbilityRouteSimulationApi);
+    const { valueSlots, ...plan } = policy.result().currentPlan;
+    assert.deepEqual(plan, original.currentPlan);
+    assert.deepEqual(valueSlots[0], { 20: 1 });
+    assert.deepEqual(valueSlots[1], stock === 120 ? { 7: 2, 8: 2 } : { 8: 2 });
+    const hit = policy.plan([null, { type: "abnormal-damage", value: 7 }, { type: "boss-damage", value: minimum }]);
+    assert.equal(hit.action === "tune", stock === 120);
+  }
+});
+
+test("고급 재설정은 심서큘 전략과 실제 위치에 따라 선택 가능한 수치를 다시 판정한다", () => {
+  for (const allowAbyss of [false, true]) {
+    const opts = { ...settings, targets: boss, allowAbyss, includeValueChoices: true };
+    const plan = createAbilityLinePlanner(opts);
+    const initial = plan([null, null, null]);
+    assert.equal(initial.valueSlots[1][20], 0b110);
+    assert.equal(initial.valueSlots[1][18], allowAbyss ? 0b110 : undefined);
+    for (const held of [1, 2]) {
+      const lines = [null, null, null];
+      lines[held] = { type: "boss-damage", value: 20 };
+      const after = plan(lines);
+      const free = 3 - held;
+      assert.equal(after.valueSlots[0][1], 1 << free);
+      assert.equal(after.valueSlots[2][10], 1 << free);
+      lines[free] = { type: "abnormal-damage", value: 10 };
+      assert.equal(plan(lines).valueSlots[0][1], 1);
+      lines[0] = { type: "passive-level", value: 1 };
+      assert.equal(plan(lines).action, "done");
+    }
+  }
+});
+
+test("패스파인더 고급 보공 2줄 잠금은 같은 재사용 수치도 실제 줄별로 구분한다", () => {
+  const targets = [normal[0], { ...boss[1], locked: true }, { type: "critical", minimum: 30, grade: "legendary" }];
+  const policy = createAbilityLinePlanner({ ...settings, targets, includeValueChoices: true });
+  const held = { type: "boss-damage", value: 20 };
+  const { valueSlots } = policy([null, held, null]);
+  for (const slot of [0, 2]) {
+    for (const value of [19, 20]) {
+      const lines = [null, held, null];
+      lines[slot] = { type: "cooldown-skip", value };
+      const result = policy(lines);
+      assert.equal(Boolean(valueSlots[0][value] & (1 << slot)),
+        result.action === "tune" || Boolean(result.keep & (1 << slot)));
+    }
+  }
+  assert.equal(valueSlots[0][20], 4);
+});

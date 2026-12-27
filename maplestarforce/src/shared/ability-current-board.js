@@ -111,6 +111,15 @@ export function positionChoices(options, index) {
   return target.grade === "legendary" ? slots : [1, 2];
 }
 
+// Before a position is chosen, one useful free slot is enough. Once a slot
+// is selected, judge only the hit at that position. Always allow undo and
+// recording actual values on existing lines while using a circulator.
+export function valueIsDiscarded(useful, available, pick, value, recording) {
+  if (!useful || pick?.value === value || (recording && pick?.value != null)) return false;
+  const slots = pick?.slot == null ? available : 1 << pick.slot;
+  return !(useful[value] & slots);
+}
+
 // Suggested positions are display defaults, never rolls reported to the planner.
 export function startingOrder(options, baseline) {
   if (!options.useAdvanced) return slots;
@@ -213,50 +222,59 @@ export function actualLineBoard({ title, state, options, result, session, job,
     ? { slot, value: session.accepted?.[goalIndices[slot]]?.value ?? t.lockedValue ?? t.minimum } : null);
   session.picks ??= empty();
   session.lowerFirst ??= lowerLinesFirst(baseline);
-  const hasNewRoll = () => session.picks.some((pick, i) => pick && (!targets[i].locked ||
+  const hasNewRoll = (completeOnly = false) => session.picks.some((pick, i) =>
+    pick && (!completeOnly || (pick.slot != null && pick.value != null)) && (!targets[i].locked ||
     pick.value !== (session.accepted?.[goalIndices[i]]?.value ?? targets[i].lockedValue ?? targets[i].minimum)));
   const fixed = targets.reduce((mask, t, i) => t.locked ? mask | (1 << i) : mask, 0);
-  let requestId = 0, plan, message, lines;
+  let requestId = 0, plan, message, lines, valueSlots, pending;
+  function receive(result) {
+    pending = false;
+    valueSlots = result?.valueSlots;
+    // A partial input needs choices for the known lines, but no estimate yet.
+    plan = message ? null : result;
+  }
   function calculate() {
     const id = ++requestId;
     plan = null;
+    valueSlots = null;
     message = "";
     lines = [null, null, null];
     for (const [index, pick] of session.picks.entries()) {
       if (!pick) continue;
       if (pick.slot == null || pick.value == null) {
-        message = strategyTargetName(targets[index]) + (pick.slot == null ? " 옵션이 뜬 줄을 선택하세요." : " 수치를 선택하세요.");
-        break;
+        message ||= strategyTargetName(targets[index]) + (pick.slot == null ? " 옵션이 뜬 줄을 선택하세요." : " 수치를 선택하세요.");
+        continue;
       }
       lines[pick.slot] = { type: targets[index].type, value: pick.value };
     }
-    if (!message) {
-      if (!hasNewRoll()) plan = baseline;
-      else {
-        try {
-          if (!session.worker) {
-            const worker = new Worker(new URL("../workers/ability-optimal.worker.js", import.meta.url),
-              { type: "module", name: "ability-current-lines" });
-            session.worker = worker;
-            worker.onmessage = ({ data }) => {
-              if (data.requestId !== requestId || !board.isConnected) return;
-              plan = data.result;
-              message = data.error;
-              paint();
-            };
-            worker.onerror = () => {
-              if (!board.isConnected) return;
-              message = "계산을 불러오지 못했습니다. 다시 시도해 주세요.";
-              worker.terminate();
-              session.worker = null;
-              paint();
-            };
-          }
-          session.worker.postMessage({ requestId: id, lines,
-            options: { ...options, trackCirculatorValues: true }, baseline });
-        } catch {
-          message = "현재 줄 계산을 시작하지 못했습니다.";
+    pending = hasNewRoll(true);
+    if (!pending) receive(baseline);
+    else {
+      try {
+        if (!session.worker) {
+          const worker = new Worker(new URL("../workers/ability-optimal.worker.js", import.meta.url),
+            { type: "module", name: "ability-current-lines" });
+          session.worker = worker;
+          worker.onmessage = ({ data }) => {
+            if (data.requestId !== requestId || !board.isConnected) return;
+            if (data.error) message = data.error;
+            receive(data.result);
+            paint();
+          };
+          worker.onerror = () => {
+            if (!board.isConnected) return;
+            pending = false;
+            message = "계산을 불러오지 못했습니다. 다시 시도해 주세요.";
+            worker.terminate();
+            session.worker = null;
+            paint();
+          };
         }
+        session.worker.postMessage({ requestId: id, lines,
+          options: { ...options, trackCirculatorValues: true }, baseline });
+      } catch {
+        pending = false;
+        message = "현재 줄 계산을 시작하지 못했습니다.";
       }
     }
     paint();
@@ -301,21 +319,27 @@ export function actualLineBoard({ title, state, options, result, session, job,
     label.append(element("strong", "ability-option", name + suffix));
     if (status) label.append(element("span", "ability-option__action", status));
     row.append(element("span", "ability-option__grade", ABILITY_GRADES[grade].label), label);
-    let canSelect = i !== 0 || !waitForLower;
+    let available = i === 0 && waitForLower ? 0 : 1 << i;
     if (state.useAdvanced) {
       const buttons = element("div", "ability-current__slots");
       buttons.setAttribute("role", "group");
       buttons.setAttribute("aria-label", name + " 옵션이 뜬 줄");
-      canSelect = false;
+      available = 0;
       for (const slot of slots) {
         const pressed = pick?.slot === slot;
         const deferred = slot === 0 && waitForLower && choices[i].includes(slot);
         const updated = deferred ? null : changePosition(session.picks, choices, i, slot, single ? values[i][0] : null, fixed);
-        if (updated) canSelect = true;
-        const button = chip(slotName(slot), pressed, () => change(updated), t.locked || !updated,
+        if (updated) available |= 1 << slot;
+        // A value can be entered before its slot. Check that combination
+        // again, without blocking edits or swaps of already placed lines.
+        const value = pick?.value ?? (single ? values[i][0] : null);
+        const placing = updated && pick?.slot == null && value != null;
+        const discard = placing && valueIsDiscarded(valueSlots?.[i], 1 << slot, null, value);
+        const button = chip(slotName(slot), pressed, () => change(updated), t.locked || !updated || discard || (placing && pending),
           { key: "current-slot-" + goal + "-" + slot });
         button.setAttribute("aria-label", name + " " + (slot + 1) + "번째 줄");
         if (deferred) button.title = "2·3번째 줄을 먼저 확보하세요.";
+        if (discard) button.title = "이 줄에서 해당 수치가 뜨면 다시 뽑으세요.";
         if (pressed && !button.disabled) button.title = "다시 누르면 이 옵션의 입력을 지웁니다.";
         if (updated && !pressed && lines[slot]) button.title = strategyTargetName(lines[slot]) + " 옵션과 줄을 바꿉니다.";
         buttons.append(button);
@@ -327,15 +351,18 @@ export function actualLineBoard({ title, state, options, result, session, job,
       const group = element("div", "ability-board-values__options");
       group.setAttribute("role", "group");
       group.setAttribute("aria-label", name + " 실제 수치");
+      const recording = plan?.action === "tune" || session.rolling || session.exhausted;
       for (const value of values[i]) {
         const pressed = value === pick?.value;
+        const discard = valueIsDiscarded(valueSlots?.[i], available, pick, value, recording);
         const button = chip(String(value) + unit, pressed, () => {
           if ((t.locked || state.useAdvanced) && pressed && pick.slot != null) return;
           const slot = pick?.slot ?? (choices[i].length === 1 ? choices[i][0] : null);
           const next = session.picks.slice();
           next[i] = pressed ? null : { slot, value };
           change(next, session.rolling || plan?.action === "tune");
-        }, !pick && !canSelect, { key: "current-value-" + goal + "-" + value });
+        }, (!pick && !available) || discard || (pending && !pressed), { key: "current-value-" + goal + "-" + value });
+        if (discard && available) button.title = "지금은 이 수치가 뜨면 다시 뽑으세요.";
         button.setAttribute("aria-label", name + " " + value + unit);
         if (!state.useAdvanced && !t.locked && pressed && !button.disabled) button.title = "다시 누르면 이 옵션의 입력을 지웁니다.";
         group.append(button);

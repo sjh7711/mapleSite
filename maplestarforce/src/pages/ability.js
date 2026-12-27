@@ -826,6 +826,7 @@ function optimalResultCard(progress) {
     targets: remainingAbilityTargets(state, actual.accepted),
     swapLower: true,
     optimizePositions: true,
+    includeValueChoices: true,
     halfHonor: state.halfHonor,
     honorPricePer5000: state.honorPriceMan * 10000,
     abyssPrice: state.abyssPriceEok * 100000000,
