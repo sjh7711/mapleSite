@@ -45,6 +45,7 @@ import { formatHonorAmount } from "../shared/korean-large-number.js";
 import { DEFAULT_ABILITY_HONOR_PRICE_MAN, fetchPublishedAbilityHonorPrice, PUBLISHED_PRICE_UPDATE_KEY } from "../shared/ability-price-defaults.js";
 
 import { abilityPracticalGuide } from "../shared/ability-practical-guide.js";
+import { actualLineBoard } from "../shared/ability-current-board.js";
 
 const STORAGE_KEY = "maplestarforce:ability:v2";
 const MAN_PER_EOK = 10_000;
@@ -214,6 +215,7 @@ let acquiredLine = null;
 let acquiredValue = null;
 let singleExhausted = false;
 let guideSession = null;
+let actual = null;
 let beforeSkip = null;
 
 renderToolNav(document.querySelector("#toolnav"), "ability");
@@ -861,11 +863,13 @@ function optimalReachChanceControl(reach, expectedCost) {
 }
 
 function optimalResultCard() {
+  const identity = JSON.stringify([state.useAdvanced, state.targets, state.swapLower, state.job, state.presetMode]);
+  if (actual && actual.identity !== identity) actual = null;
   const useCirculator = state.useCirculator;
   const finishing = singleExhausted ? { targets: state.targets, kept: 0 } : guideSession?.finishing;
   const satisfied = state.targets.some(t => t.acceptedValue != null || t.keepCurrent);
   const unlimitedAbyss = state.useAdvanced && useCirculator && !finishing;
-  const request = requestOptimalStrategy({
+  const strategyOptions = {
     useAdvanced: state.useAdvanced,
     comparePlacements: state.useAdvanced && !finishing && !satisfied,
     flexiblePlacement: state.useAdvanced && !finishing && !satisfied,
@@ -882,14 +886,20 @@ function optimalResultCard() {
     allowChaos: useCirculator && !state.useAdvanced && !finishing,
     allowAbyss: unlimitedAbyss,
     chaosCount: useCirculator && !state.useAdvanced && !finishing ? state.normalCirculatorCount : 0,
-  });
-  const section = createResultCard("기댓값");
+  };
+  const request = requestOptimalStrategy(strategyOptions);
+  const section = createResultCard(actual?.open ? "기댓값 · 시작 기준" : "기댓값");
   section.classList.add("ability-result-card", "ability-strategy-result");
   // Guide steps can change without re-rendering the result card.
   const normalNeed = useCirculator && !state.useAdvanced ? metric("평균 서큘 필요량 (무제한)", "") : null;
   const board = (result, stage) => abilityLockBoard({
     title: "추천 진행 순서", state, result, stage, onToggle: toggleTargetLock, acquiredLine, acquiredValue,
     onAccept: acceptValues, onUndoAccept: beforeSkip ? undoAcceptance : null,
+    onOpenLines: result && !result.complete && !finishing ? () => {
+      actual ??= { identity, history: [] };
+      actual.open = true;
+      render();
+    } : null,
     singleExhausted,
     onCirculatorEstimate: normalNeed ? text => { normalNeed.querySelector("strong").textContent = text; } : undefined,
     onAcquire(line, exhausted = false, value = null) {
@@ -904,7 +914,7 @@ function optimalResultCard() {
     const loading = element("div", "result-empty", "최적 전략을 계산하는 중…");
     section.append(loading);
     const previous = root.querySelector(".ability-lock-board");
-    if (previous && state.targets.some((target) => target.type)) {
+    if (previous && !actual?.open && state.targets.some((target) => target.type)) {
       // Keep the lock controls available and in place while the worker recomputes.
       const first = previous.parentElement.firstElementChild;
       loading.style.minHeight = Math.max(0, previous.offsetTop - first.offsetTop - 14) + "px";
@@ -1006,6 +1016,13 @@ function optimalResultCard() {
     section.append(current);
   }
 
+  if (actual?.open) {
+    section.append(actualLineBoard(state, strategyOptions, result, actual, () => {
+      actual.open = false;
+      render();
+    }, text => { if (normalNeed) normalNeed.querySelector("strong").textContent = text; }));
+    return section;
+  }
   const guide = result.steps[0]?.economicGuide;
   if (!singleExhausted && !guideSession && (guide?.practical || guide?.reference)) guideSession = { guide, progress: {} };
   if (guideSession) appendGuide(result);
@@ -1131,7 +1148,11 @@ function render() {
   }
   jobSearchRenderObserver?.disconnect();
   jobSearchRenderObserver = null;
-  if (state.method !== "optimal") stopOptimalStrategyWorker();
+  actual?.worker?.terminate();
+  if (state.method !== "optimal") {
+    actual = null;
+    stopOptimalStrategyWorker();
+  }
   const grid = element("div", "calculator-grid calculator-grid--ability");
   const controls = element("div", "calculator-column");
   controls.append(setupCard(), targetsCard());

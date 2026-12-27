@@ -55,7 +55,7 @@ export function economicValueRoll(states, values, api, fixedRanks) {
   }
   return next;
 }
-function tuples(distributions, match) {
+export function abilityValueTuples(distributions, match) {
   const states = [];
   function visit(line, values, probability) {
     if (line === 3) { states.push({ values, probability, mask: values.reduce((m, v, i) => match(i, v) ? m | (1 << i) : m, 0) }); return; }
@@ -181,7 +181,7 @@ function buildPair(targets, pairMask, count, api) {
     const best = choose(choices, api); keepMasks.push(best.keep); return best.vector;
   });
   const distributions = ordered.map((t) => api.values(t.type, t.grade));
-  const states = tuples(distributions, (i, v) => v >= ordered[i].minimum);
+  const states = abilityValueTuples(distributions, (i, v) => v >= ordered[i].minimum);
   const fullChance = states.filter((s) => s.mask === 7).reduce((sum, s) => sum + s.probability, 0);
   const bound = Math.max(1 / fullChance, ...terminal.flat());
   const reference = api.referenceGuide?.pairs.find((p) => p.pairMask === pairMask);
@@ -212,7 +212,7 @@ function buildPair(targets, pairMask, count, api) {
       ...(api.preferImprovedResults ? [entry.values.map(([v]) => entry.values.filter(([other]) => other < v).length)] : [])]);
     entry.profile = profile;
     if (models[profile]) continue;
-    const otherStates = tuples([entry.values.map(([, p], i) => [i, p]), ...distributions.slice(1)], (i, v) => i > 0 && v >= ordered[i].minimum);
+    const otherStates = abilityValueTuples([entry.values.map(([, p], i) => [i, p]), ...distributions.slice(1)], (i, v) => i > 0 && v >= ordered[i].minimum);
     const acquireFirst = (s, remaining) => {
       const li = lowerStates.findIndex((l) => l.values[0] === s.values[1] && l.values[1] === s.values[2]);
       const attempts = (1 - entry.weight * entry.values[s.values[0]][1]) / firstChance;
@@ -355,7 +355,7 @@ export function abilityResetFactor(p, failureCollision) {
   return p < 1 - 1e-12 ? 1 - Math.max(0, failureCollision) / (1 - p) : 1;
 }
 
-function solve(events, cost, locked, api, fixedDecisions) {
+export function solveAbilityAcquisition(events, cost, locked, api, fixedDecisions) {
   if (fixedDecisions) {
     const accepted = events.filter((e) => e.choice && fixedDecisions.some((d) => d.found === e.mask && d.keep === e.choice.keep && d.keep !== locked
       && Object.entries(d.values).every(([i, v]) => e.values[i] === v)));
@@ -415,7 +415,7 @@ export function calculateAbilityEconomicCandidate(options, api) {
       return { ...e, choice: vector ? { vector, keep: e.mask } : null };
     });
     const fixed = api.referenceGuide?.one.find((s) => s.targetIndex === i && s.value === value)?.decisions;
-    const solved = solve(events, api.resetCost(1), locked, api, fixed);
+    const solved = solveAbilityAcquisition(events, api.resetCost(1), locked, api, fixed);
     if (solved) one.set(`${i}/${value}`, { ...solved, mask: locked, targetIndex: i, value,
       label: `${api.describe(targets[i], -1)} ${value}${api.unit(targets[i].type)}` });
   }
@@ -425,7 +425,7 @@ export function calculateAbilityEconomicCandidate(options, api) {
     const fixed = api.referenceGuide?.start.decisions.find((d) => d.found === e.mask && Object.entries(d.values).every(([i, v]) => e.values[i] === v));
     return { ...e, choice: api.referenceGuide ? choices.find((c) => c.keep === fixed?.keep) : choose(choices, api) };
   });
-  const start = solve(events, api.resetCost(0), 0, api, api.referenceGuide?.start.decisions);
+  const start = solveAbilityAcquisition(events, api.resetCost(0), 0, api, api.referenceGuide?.start.decisions);
   if (!start) return null;
   return { vector: start.vector, guide: { targets, method: api.method, itemMethod: api.itemMethod, count,
     ...(api.chaosCount && api.practicalMode ? { mixed: true, blackCount: api.blackCount, chaosCount: api.chaosCount } : {}),
@@ -506,19 +506,29 @@ function lowerOnlyPair(pair, api) {
   return { ...pair, models: {}, lowerOnly };
 }
 
-export function calculateAbilityUnlimitedCandidate(options, api) {
+export function abilityAcquisitionRoutes(options, api) {
   const compare = api.itemMethod === "abyss" && options.compareAcquisition === true;
   const settings = { ...api, count: 1, stationary: true,
     acquireBeforeTuning: compare || (api.itemMethod === "abyss" && options.acquireBeforeTuning === true),
     preferImprovedResults: api.preferImprovedResults !== false,
     trackOutcomes: false, pairs: new Map() };
-  let candidate = calculateAbilityEconomicCandidate(options, settings);
-  if (!candidate) return null;
+  const three = calculateAbilityEconomicCandidate(options, settings);
+  if (!three) return {};
+  let two;
   if (compare) {
     // Reuse the three-type policy for incidental first-line hits. Re-optimize
     // both lower-line acquisition decisions for each route from the start.
     const pairs = new Map([...settings.pairs].map(([k, p]) => [k, lowerOnlyPair(p, settings)]));
-    const two = calculateAbilityEconomicCandidate(options, { ...settings, pairs });
+    two = calculateAbilityEconomicCandidate(options, { ...settings, pairs });
+  }
+  return { two, three };
+}
+
+export function calculateAbilityUnlimitedCandidate(options, api) {
+  const { two, three } = abilityAcquisitionRoutes(options, api);
+  let candidate = three;
+  if (!candidate) return null;
+  if (api.itemMethod === "abyss" && options.compareAcquisition === true) {
     const useTwo = two && api.compare(two.vector, candidate.vector) <= 0;
     const costs = { two: two && api.cost(two.vector), three: api.cost(candidate.vector) };
     if (useTwo) candidate = two;

@@ -3,6 +3,7 @@ import { abilityResultApplies } from "./ability-result-preference.js";
 export { abilityPairContinuation, chooseAbilityEconomicAction } from "./ability-economy.js";
 export { getAbilityChaosStageUnlimitedAverage } from "./ability-mixed-circulators.js";
 import { calculateFlexibleAbilityCandidate } from "./ability-flexible.js";
+import { currentLinePlanner } from "./ability-current.js";
 export { chooseFlexibleAbilityStart } from "./ability-flexible.js";
 
 const GRADES = ["rare", "epic", "unique", "legendary"];
@@ -2272,6 +2273,62 @@ export function recommendedAbilityStrategy(result, useAdvanced) {
   return followable && result.expectedTotalMeso < practical.expectedTotalMeso - 1 ? result : practical;
 }
 
+function economicAbilityApi(options, method, count = 0) {
+  const plans = new Map();
+  const itemMethod = method === "advanced" ? "abyss" : "black";
+  return { method, itemMethod, count, abyssPrice: options.abyssPrice, itemIndex: itemMethod === "abyss" ? 7 : 5,
+    cost: (v) => v[0] * options.honorPricePer5000 / 5000 + v[1] + v[7] * options.abyssPrice,
+    compare: (a, b) => compareAbilityVectors(a, b, options.honorPricePer5000, options.abyssPrice),
+    options: ABILITY_OPTIONS, values: abilityValueDistribution, shortName: strategyTargetName,
+    unit: (type) => OPTIONS_BY_ID.get(type)?.unit ?? "",
+    weight: (type, grade) => optionWeight(OPTIONS_BY_ID.get(type), grade, method),
+    resetCost: (locks) => [getAbilityResetHonorCost(method, locks, options.halfHonor), abilityResetMesoCost(method, locks),
+      method === "honor" ? 1 : 0, method === "advanced" ? 1 : 0, 0, 0, 0, 0, 0],
+    plan: (ordered) => {
+      const key = JSON.stringify(ordered);
+      if (!plans.has(key)) plans.set(key, calculateHonorCompletionPlan({ targets: ordered, method, swapLower: options.swapLower !== false,
+        halfHonor: options.halfHonor, honorPricePer5000: options.honorPricePer5000 }));
+      return plans.get(key);
+    },
+    vector: (plan, mask) => abyssPlanVector(plan, mask, method),
+    describe: (target, line) => line < 0 ? `${strategyTargetName(target)} (${ABILITY_GRADES[target.grade].label})`
+      : describeStrategyTarget(target, line, { swapLower: true, includeGrade: true }),
+    guide: (ordered, plan, mask) => describeAbilityLockGuide({ targets: ordered, plan, initialMask: mask, swapLower: true }),
+  };
+}
+
+export function createAbilityLinePlanner(options, baseline) {
+  const method = options.useAdvanced ? "advanced" : "honor";
+  const targets = normalizeStrategyTargets(options.targets, method);
+  const api = economicAbilityApi(options, method);
+  // Average the chance that unreported lines also repeat when using Abyss.
+  api.otherRepeat = ordered => {
+    const known = ordered.flatMap((t, i) => t.type ? [i] : []);
+    if (known.length === 3) return 1;
+    if (known.length === 1) {
+      const i = known[0];
+      return abyssOtherValueProducts(ordered[i], i, method, false).reduce((sum, [p, w]) => sum + p * w, 0);
+    }
+    const missing = ordered.findIndex(t => !t.type);
+    const used = new Set(known.map(i => ordered[i].type));
+    let total = 0, repeat = 0;
+    for (const [grade, chance] of lineGradeDistribution(missing, method)) {
+      for (const entry of ABILITY_OPTIONS) {
+        if (used.has(entry.id)) continue;
+        const weight = chance * api.weight(entry.id, grade);
+        if (!weight) continue;
+        total += weight;
+        repeat += weight * api.values(entry.id, grade).reduce((sum, [, p]) => sum + p * p, 0);
+      }
+    }
+    return repeat / total;
+  };
+  api.transitions = (ordered, mask) =>
+    resetTransitionDistribution(ordered, mask, options.swapLower !== false, method, true);
+  const locked = options.targets.reduce((m, t, i) => t.type && t.locked ? m | (1 << i) : m, 0);
+  return currentLinePlanner({ ...options, targets, locked }, api, baseline);
+}
+
 function withEconomicAbilityStrategy(options, current) {
   if (current.error) return current;
   const priced = (result) => ({ ...result, objective: "meso", honorPricePer5000: options.honorPricePer5000,
@@ -2289,26 +2346,7 @@ function withEconomicAbilityStrategy(options, current) {
   if (method === "honor" && targets.slice(1).some(t => honorLowerGrades(t).length > 1)) return priced(current);
   const itemMethod = method === "advanced" ? "abyss" : "black";
   const count = options[itemMethod === "abyss" ? "allowAbyss" : "allowBlack"] === false ? 0 : normalizeInventory(options[`${itemMethod}Count`]);
-  const plans = new Map();
-  const api = { method, itemMethod, count, abyssPrice: options.abyssPrice, itemIndex: itemMethod === "abyss" ? 7 : 5,
-    cost: (v) => v[0] * options.honorPricePer5000 / 5000 + v[1] + v[7] * options.abyssPrice,
-    compare: (a, b) => compareAbilityVectors(a, b, options.honorPricePer5000, options.abyssPrice),
-    options: ABILITY_OPTIONS, values: abilityValueDistribution, shortName: strategyTargetName,
-    unit: (type) => OPTIONS_BY_ID.get(type)?.unit ?? "",
-    weight: (type, grade) => optionWeight(OPTIONS_BY_ID.get(type), grade, method),
-    resetCost: (locks) => [getAbilityResetHonorCost(method, locks, options.halfHonor), abilityResetMesoCost(method, locks),
-      method === "honor" ? 1 : 0, method === "advanced" ? 1 : 0, 0, 0, 0, 0, 0],
-    plan: (ordered) => {
-      const key = JSON.stringify(ordered);
-      if (!plans.has(key)) plans.set(key, calculateHonorCompletionPlan({ targets: ordered, method, swapLower: true,
-        halfHonor: options.halfHonor, honorPricePer5000: options.honorPricePer5000 }));
-      return plans.get(key);
-    },
-    vector: (plan, mask) => abyssPlanVector(plan, mask, method),
-    describe: (target, line) => line < 0 ? `${strategyTargetName(target)} (${ABILITY_GRADES[target.grade].label})`
-      : describeStrategyTarget(target, line, { swapLower: true, includeGrade: true }),
-    guide: (ordered, plan, mask) => describeAbilityLockGuide({ targets: ordered, plan, initialMask: mask, swapLower: true }),
-  };
+  const api = economicAbilityApi(options, method, count);
   if (options.unlimitedCirculators) {
     let best = priced(current);
     const methods = method === "advanced" ? [["abyss", options.allowAbyss, 7]]
