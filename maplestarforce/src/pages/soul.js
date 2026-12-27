@@ -275,7 +275,7 @@ function soulSuccessConditions(options) {
 function soulReachControl(quantity, average, averageChance, calculate, onSelectionChange = () => {}) {
   const comparison = createReachComparison([
     { label: quantity, average: formatAttempts(average.attempts) },
-    { label: "비용", average: formatMeso(average.cost) },
+    { label: "비용", average: formatMeso(average.cost), highlight: true },
   ]);
   return createReachChanceControl({
     id: "soul-target-chance", value: state.chance,

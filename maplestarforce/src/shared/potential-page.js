@@ -1399,7 +1399,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       ? count.toLocaleString("ko-KR", { maximumFractionDigits: 1 }) + "개"
       : "도달 불가";
     const comparison = createReachComparison([
-      { label: label + " 사용량", average: formatCubeCount(prime.expectedResets) },
+      { label: label + " 사용량", average: formatCubeCount(prime.expectedResets), highlight: true },
     ]);
     return createReachChanceControl({
       id: toolId + "-prime-target-chance-range",
@@ -1617,8 +1617,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     const hasCost = methodInfo.usesMeso && result.resetCost !== null;
     const expectedCounts = result.dependsOnFirstLine ? result.expectedResetsRange : [result.expectedResets];
     const comparison = createReachComparison([
-      { label: methodInfo.usesMeso ? "재설정 횟수" : "큐브 사용량", average: formatRange(expectedCounts, formatAttempts) },
-      ...(hasCost ? [{ label: "비용", average: formatRange(
+      { label: methodInfo.usesMeso ? "재설정 횟수" : "큐브 사용량", average: formatRange(expectedCounts, formatAttempts), highlight: !hasCost },
+      ...(hasCost ? [{ label: "비용", highlight: true, average: formatRange(
         result.dependsOnFirstLine ? result.expectedCostRange : [result.expectedCost], formatMeso,
       ) }] : []),
     ]);
@@ -1663,8 +1663,8 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
   function rankUpReachChanceSection(plan, methodInfo, onSelectionChange) {
     const hasCost = methodInfo.usesMeso && plan.expectedCost !== null;
     const comparison = createReachComparison([
-      { label: methodInfo.usesMeso ? "재설정 횟수" : "큐브 사용량", average: formatAttempts(plan.expectedAttempts) },
-      ...(hasCost ? [{ label: "비용", average: formatMeso(plan.expectedCost) }] : []),
+      { label: methodInfo.usesMeso ? "재설정 횟수" : "큐브 사용량", average: formatAttempts(plan.expectedAttempts), highlight: !hasCost },
+      ...(hasCost ? [{ label: "비용", highlight: true, average: formatMeso(plan.expectedCost) }] : []),
     ]);
     const averageChance = calculatePotentialRankUpChanceWithinBudget(plan,
       hasCost ? plan.expectedCost : plan.expectedAttempts, { attempts: !hasCost }) * 100;

@@ -100,7 +100,7 @@ function render() {
 
   const budget = createHexaStatBudget(result, grade, main);
   const comparison = createReachComparison([
-    { label: "필요 솔 에르다 조각", average: formatFragments(average) },
+    { label: "필요 솔 에르다 조각", average: formatFragments(average), highlight: true },
   ]);
   reach.replaceChildren(createReachChanceControl({
     id: "hexa-goal-probability",

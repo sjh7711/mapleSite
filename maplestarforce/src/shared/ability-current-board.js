@@ -10,6 +10,7 @@ const formatSlots = mask => slots.filter(i => mask & (1 << i)).map(i => i + 1).j
 const action = (label, key, fn, disabled = false) => chip(label, false, fn, disabled, { key: "current-" + key });
 
 function initialPlan(state, result) {
+  if (result.currentPlan) return result.currentPlan;
   const guide = result.steps?.[0]?.economicGuide;
   let stage;
   if (guide?.reference || guide?.practical) abilityPracticalGuide(guide, {}, s => { stage = s; });
@@ -56,7 +57,10 @@ function instructions(plan, lines, targets, advanced, confirmed, swapLower) {
     const goal = plan.action === "acquire" ? " 띄우기" : " 맞추기";
     const choice = plan.types.length > 1 ? " 중 하나" : "";
     const where = showSlots && plan.next ? formatSlots(plan.next) + "에 " : "";
-    order.push(reset + "으로 " + where + (names || "남은 목표") + choice + goal);
+    const options = advanced && !swapLower && choice
+      ? slots.filter(i => plan.next & (1 << i)).map(i => formatSlots(1 << i) + " " + strategyTargetName(targets[i])).join(" · ")
+      : where + (names || "남은 목표");
+    order.push(reset + "으로 " + options + choice + goal);
     if (plan.route === "three" && !(plan.next & 1)) order.push("아랫줄 두 개를 잠그고 첫 줄 유효옵 띄우기");
     if (plan.count > 0) order.push("필요하면 " + item + " 사용");
   }
@@ -68,20 +72,37 @@ export function positionChoices(options, index) {
   const { targets, swapLower, comparePlacements } = options;
   const target = targets[index];
   if (!target?.type) return [];
-  if (!options.useAdvanced || target.locked || !swapLower || targets.slice(1).some(t => t.locked)) return [index];
+  if (!options.useAdvanced || target.locked || !swapLower) return [index];
+  if (targets.slice(1).some(t => t.locked)) {
+    const free = slots.filter(i => !targets[i].locked);
+    return comparePlacements && free.includes(0) && free.every(i => targets[i].type && targets[i].grade === "legendary")
+      ? free : [index];
+  }
   if (!comparePlacements || targets[0].locked || !targets.every(t => t.type)
       || !targets.slice(1).some(t => t.grade === "legendary")) return index === 0 ? [0] : [1, 2];
   return target.grade === "legendary" ? slots : [1, 2];
 }
 
+// Suggested positions are display defaults, never rolls reported to the planner.
+export function startingOrder(options, baseline) {
+  if (!options.useAdvanced || baseline.action !== "start") return slots;
+  const { targets } = options;
+  const priority = slots.filter(i => targets[i].type && !targets[i].locked && baseline.types.includes(targets[i].type));
+  if (priority.length !== 2) return slots;
+  const first = slots.find(i => !priority.includes(i));
+  const order = [first, ...priority];
+  return order.every((goal, slot) => !targets[goal].type || positionChoices(options, goal).includes(slot))
+    ? order : slots;
+}
+
 // Display in game order, while keeping the preset, input keys and solver indices stable.
-export function boardOrder(picks, goalIndices) {
+export function boardOrder(picks, goalIndices, defaults = slots) {
   const order = [null, null, null];
   picks.forEach((pick, i) => {
     if (pick?.slot != null) order[pick.slot] = goalIndices[i];
   });
-  const remaining = slots.filter(goal => !order.includes(goal));
-  for (const goal of remaining) if (order[goal] == null) order[goal] = goal;
+  const remaining = defaults.filter(goal => !order.includes(goal));
+  for (const slot of slots) if (order[slot] == null && remaining.includes(defaults[slot])) order[slot] = defaults[slot];
   for (const goal of remaining) if (!order.includes(goal)) order[order.indexOf(null)] = goal;
   return order;
 }
@@ -111,6 +132,7 @@ export function actualLineBoard({ title, state, options, result, session, job,
   board.setAttribute("aria-label", title);
   const { targets } = options;
   const baseline = initialPlan(session.accepted ? { ...state, targets } : state, result);
+  const defaults = startingOrder({ ...options, targets: state.targets }, baseline);
   const goalIndices = targets.map(t => state.targets.findIndex(goal => goal.type === t.type));
   const choices = targets.map((_, i) => positionChoices(options, i));
   const values = targets.map((t, i) => t.type
@@ -121,6 +143,8 @@ export function actualLineBoard({ title, state, options, result, session, job,
   session.lowerFirst ??= lowerLinesFirst(baseline);
   // Confirmations protect the current input only while the planner recommends keeping that slot.
   session.confirmed ??= 0;
+  const hasNewRoll = () => session.picks.some((pick, i) => pick && (!targets[i].locked ||
+    pick.value !== (session.accepted?.[goalIndices[i]]?.value ?? targets[i].minimum)));
   const fixed = targets.reduce((mask, t, i) => t.locked ? mask | (1 << i) : mask, 0);
   let requestId = 0, plan, message, lines;
   function calculate() {
@@ -137,7 +161,7 @@ export function actualLineBoard({ title, state, options, result, session, job,
       lines[pick.slot] = { type: targets[index].type, value: pick.value };
     }
     if (!message) {
-      if (!session.picks.some((pick, i) => pick && !targets[i].locked)) plan = baseline;
+      if (!hasNewRoll()) plan = baseline;
       else {
         try {
           if (!session.worker) {
@@ -158,7 +182,8 @@ export function actualLineBoard({ title, state, options, result, session, job,
               paint();
             };
           }
-          session.worker.postMessage({ requestId: id, lines, options, baseline });
+          session.worker.postMessage({ requestId: id, lines,
+            options: { ...options, trackCirculatorValues: true }, baseline });
         } catch {
           message = "현재 줄 계산을 시작하지 못했습니다.";
         }
@@ -168,11 +193,12 @@ export function actualLineBoard({ title, state, options, result, session, job,
   }
   function remember() {
     if (session.history.length >= 30) session.history.shift();
-    session.history.push({ picks: session.picks, confirmed: session.confirmed, lowerFirst: session.lowerFirst });
+    session.history.push({ picks: session.picks, confirmed: session.confirmed, lowerFirst: session.lowerFirst, rolling: session.rolling });
   }
-  function change(picks) {
+  function change(picks, rolling = session.rolling) {
     if (!picks) return;
     remember();
+    session.rolling = rolling;
     session.picks = picks;
     calculate();
   }
@@ -183,15 +209,17 @@ export function actualLineBoard({ title, state, options, result, session, job,
     const pick = session.picks[i], name = strategyTargetName(t), unit = getAbilityOption(t.type).unit ?? "";
     const bit = pick?.slot != null ? 1 << pick.slot : 0;
     const confirmed = !!(session.confirmed & bit);
-    const keep = !t.locked && plan?.action !== "done" && !!(plan?.keep & bit);
+    const prelocked = t.locked && pick.value >= t.minimum;
+    const canReroll = t.locked && (plan?.action === "tune" || session.rolling);
+    const keep = !prelocked && plan?.action !== "done" && !!(plan?.keep & bit);
     const tune = plan?.action === "tune" && !!(plan.next & bit);
     const priority = !pick && plan?.action !== "tune" && plan?.types?.includes(t.type);
-    const status = t.locked ? (t.acceptedValue != null || t.keepCurrent ? "수치 유지" : "잠금")
+    const status = prelocked ? (t.acceptedValue != null || t.keepCurrent ? "수치 유지" : "잠금")
       : plan?.action === "done" ? "달성" : keep || confirmed ? "" : tune ? "서큘"
       : priority ? "우선 확보" : pick?.slot == null && pick ? "줄 선택" : pick && pick.value == null ? "수치 선택"
       : pick && plan && plan.action !== "tune" ? "재설정" : "";
     const row = element("div", "ability-lock-board__row ability-current__line");
-    row.dataset.priority = String(Boolean(!t.locked && plan?.action !== "done" && (tune || priority)));
+    row.dataset.priority = String(Boolean(!prelocked && plan?.action !== "done" && (tune || priority)));
     if (keep || confirmed) row.dataset.lock = confirmed ? "confirmed" : "recommended";
     row.dataset.grade = t.grade;
     const label = element("div", "ability-current__label");
@@ -222,21 +250,21 @@ export function actualLineBoard({ title, state, options, result, session, job,
       row.append(buttons);
     }
     const bottom = element("div", "ability-current__bottom");
-    if (!single && !t.locked) {
+    if (!single && (!t.locked || canReroll)) {
       const group = element("div", "ability-board-values__options");
       group.setAttribute("role", "group");
       group.setAttribute("aria-label", name + " 실제 수치");
       for (const value of values[i]) {
         const pressed = value === pick?.value;
         const button = chip(String(value) + unit, pressed, () => {
-          if (state.useAdvanced && pressed && pick.slot != null) return;
+          if ((t.locked || state.useAdvanced) && pressed && pick.slot != null) return;
           const slot = pick?.slot ?? (choices[i].length === 1 ? choices[i][0] : null);
           const next = session.picks.slice();
           next[i] = pressed ? null : { slot, value };
-          change(next);
+          change(next, session.rolling || plan?.action === "tune");
         }, confirmed || (!pick && !canSelect), { key: "current-value-" + goal + "-" + value });
         button.setAttribute("aria-label", name + " " + value + unit);
-        if (!state.useAdvanced && pressed && !button.disabled) button.title = "다시 누르면 이 옵션의 입력을 지웁니다.";
+        if (!state.useAdvanced && !t.locked && pressed && !button.disabled) button.title = "다시 누르면 이 옵션의 입력을 지웁니다.";
         group.append(button);
       }
       bottom.append(group);
@@ -267,7 +295,7 @@ export function actualLineBoard({ title, state, options, result, session, job,
       const kept = new Map();
       const names = [];
       for (const [i, pick] of session.picks.entries()) {
-        if (!pick || targets[i].locked || !plan) continue;
+        if (!pick || (targets[i].locked && pick.value >= targets[i].minimum) || !plan) continue;
         kept.set(i, pick.value);
         if (pick.value < targets[i].minimum) names.push(strategyTargetName(targets[i]) + " " + pick.value + (getAbilityOption(targets[i].type).unit ?? ""));
       }
@@ -297,9 +325,9 @@ export function actualLineBoard({ title, state, options, result, session, job,
       calculate();
     }, !session.history.length);
     const clear = action("초기화", "clear", () => {
-      change(empty());
+      change(empty(), false);
       if (session.exhausted) onExhaust(false);
-    }, !session.exhausted && !session.picks.some((pick, i) => pick && !targets[i].locked));
+    }, !session.exhausted && !hasNewRoll());
     tools.append(element("span", "ability-current__help", state.useAdvanced ? "뜬 줄과 수치를 선택하세요." : "뜬 옵션의 수치를 선택하세요."), undo, clear);
     const guidance = element("div", "ability-lock-board__hint");
     guidance.setAttribute("role", "status");
@@ -309,9 +337,10 @@ export function actualLineBoard({ title, state, options, result, session, job,
     const estimates = abilityEstimates(state, plan?.cost, plan?.count, null, plan?.stockChance, message ? "—" : undefined);
     board.dataset.step = plan?.action ?? (message ? "input" : "loading");
     const lastSlot = Math.max(...session.picks.map(pick => pick?.slot ?? -1));
-    const rows = boardOrder(session.picks, goalIndices).map((goal, slot) => {
+    const showLowerPair = baseline.types.length === 2 && !state.targets[defaults[0]].type;
+    const rows = boardOrder(session.picks, goalIndices, defaults).map((goal, slot) => {
       const row = editor(state.targets[goal], goal, waitForLower);
-      if (row || !state.useAdvanced || slot >= lastSlot) return row;
+      if (row || !state.useAdvanced || (slot >= lastSlot && !showLowerPair)) return row;
       // A partial target list still needs a space before an observed 2nd or 3rd line.
       return element("div", "ability-current__help", slotName(slot) + " · 미입력");
     });

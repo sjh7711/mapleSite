@@ -2297,7 +2297,7 @@ function economicAbilityApi(options, method, count = 0) {
   };
 }
 
-export function createAbilityLinePlanner(options, baseline) {
+export function createAbilityLinePlanner(options, baseline, capture) {
   const method = options.useAdvanced ? "advanced" : "honor";
   const targets = normalizeStrategyTargets(options.targets, method);
   const api = economicAbilityApi(options, method);
@@ -2326,7 +2326,11 @@ export function createAbilityLinePlanner(options, baseline) {
   api.transitions = (ordered, mask) =>
     resetTransitionDistribution(ordered, mask, options.swapLower !== false, method, true);
   const locked = options.targets.reduce((m, t, i) => t.type && t.locked ? m | (1 << i) : m, 0);
-  return currentLinePlanner({ ...options, targets, locked }, api, baseline);
+  api.completion = abilityCompletionReachStep;
+  const keepValues = options.targets.some(t => t?.acceptedValue != null || t?.keepCurrent);
+  return currentLinePlanner({ ...options, targets, locked,
+    allowAbyss: !keepValues && options.allowAbyss, allowChaos: !keepValues && options.allowChaos,
+  }, api, baseline, capture);
 }
 
 function withEconomicAbilityStrategy(options, current) {
@@ -2338,7 +2342,33 @@ function withEconomicAbilityStrategy(options, current) {
     expectedTotalMeso: abilityStrategyScore(options, result) });
   const method = options.useAdvanced ? "advanced" : "honor";
   const targets = normalizeStrategyTargets(options.targets ?? [], method);
-  if (options.swapLower === false || options.targets?.some((t) => t?.locked) ||
+  if (current.lockCount) {
+    const baseline = priced(current);
+    if (current.complete || options.targets.some(t => t?.acceptedValue != null || t?.keepCurrent)) return baseline;
+    const allowAbyss = method === "advanced" && options.allowAbyss && options.unlimitedCirculators;
+    const chaosCount = method === "honor" && options.allowChaos ? normalizeInventory(options.chaosCount) : 0;
+    const canMove = method === "advanced" && options.comparePlacements && options.swapLower !== false;
+    if (!allowAbyss && !chaosCount && !canMove) return baseline;
+    // Treat each prelock as an observed roll at the selected threshold. The
+    // same planner powers both the initial metrics and subsequent live rolls.
+    const lines = targets.map((t, i) => {
+      if (!t.type || !options.targets[i]?.locked) return null;
+      const values = abilityValueDistribution(t.type, t.grade).map(([v]) => v);
+      return { type: t.type, value: Math.min(...values.filter(v => v >= t.minimum)) };
+    });
+    if (lines.some(line => line && !Number.isFinite(line.value))) return baseline;
+    let chosen;
+    const plan = createAbilityLinePlanner({ ...options, allowAbyss, chaosCount },
+      { cost: baseline.expectedTotalMeso }, choice => { chosen = choice; })(lines);
+    if (!chosen || plan.cost >= baseline.expectedTotalMeso - 1) return baseline;
+    const metrics = abyssResultMetrics(chosen.vector);
+    const step = { method, title: "잠근 줄에서 이어서 진행" };
+    if (chosen.economicGuide) step.economicGuide = chosen.economicGuide;
+    return priced({ ...current, ...metrics, currentPlan: plan, strategyMode: "locked-adaptive",
+      advancedUnnecessary: false, honorSaved: Math.max(0, current.baselineHonor - metrics.expectedHonor),
+      steps: [step], reachPlan: chosen.reach ? [chosen.reach] : undefined });
+  }
+  if (options.swapLower === false ||
       targets.some((t) => !t.type) || new Set(targets.map((t) => t.type)).size !== 3 ||
       (method === "advanced" && options.comparePlacements === false)) return priced(current);
   // Fixed-grade acquisition/roll models cannot represent an epic hit and a
@@ -2431,8 +2461,8 @@ export function createAbilityRouteSimulationApi(method, settings = {}) {
     },
   };
 }
-// A user lock is an already satisfied goal. Every next state must contain it.
-// Whole-result circulators and placement changes cannot preserve individual lines.
+// Reset-only baseline. The economic comparison also considers whole-result
+// circulators and alternative placements for the remaining unlocked targets.
 function lockedAbilityStrategy(options, initialMask) {
   const method = options.useAdvanced ? "advanced" : "honor";
   const targets = normalizeStrategyTargets(options.targets, method);

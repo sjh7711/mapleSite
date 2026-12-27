@@ -104,14 +104,14 @@ test("추가옵션 장비·목표와 환불 시세는 한 카드 안에서 반�
   );
 });
 
-test("좁은 화면에서는 계산 결과를 캐릭터 정보보다 먼저 배치한다", async () => {
+test("모바일에서는 계산 결과를 캐릭터 정보보다 먼저 배치한다", async () => {
   const css = await readFile(
     new URL("../src/calculator.css", import.meta.url),
     "utf8",
   );
   assert.match(
     css,
-    /@media \(max-width: 1040px\) \{[\s\S]*?calculator-grid--add-option \.calculator-column \{\s*display: contents;[\s\S]*?add-option-setup-card \{\s*order: 1;[\s\S]*?calculator-result \{\s*order: 2;[\s\S]*?profile-card \{\s*order: 3;/u,
+    /@media \(max-width: 760px\) \{[\s\S]*?calculator-grid--add-option \.calculator-column \{\s*display: contents;[\s\S]*?add-option-setup-card \{\s*order: 1;[\s\S]*?calculator-result \{\s*order: 2;[\s\S]*?profile-card \{\s*order: 3;/u,
   );
 });
 

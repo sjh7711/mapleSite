@@ -33,6 +33,15 @@ function correctedChance(events, accepted) {
   const collision = events.reduce((s, e) => s + e.collision, 0) - accepted.reduce((s, e) => s + e.collision, 0);
   return p / abilityResetFactor(p, collision);
 }
+function compileImprovements(m, method) {
+  const ranks = m.policyBands[0]?.ranks;
+  return m.states.map((s, i) => {
+    if (!ranks) return null;
+    const better = m.states.map((n, j) => [j, abilityResultApplies(m, i, j) ? n.probability : 0]).filter(([, p]) => p > 0);
+    const mass = better.reduce((s, [, p]) => s + p, 0);
+    return mass ? { probability: mass / (1 - abilityRepeatProbability(s, method)), draw: sampler(better) } : null;
+  });
+}
 function compile(guide, api) {
   const targets = guide.targets;
   function acquisition(locked, decisions) {
@@ -46,13 +55,7 @@ function compile(guide, api) {
       draw: sampler(accepted.map((e) => [e, e.probability])), locks: bits(locked).length };
   }
   function model(m) {
-    const ranks = m.policyBands[0]?.ranks;
-    const improvements = m.states.map((s, i) => {
-      if (!ranks) return null;
-      const better = m.states.map((n, j) => [j, abilityResultApplies(m, i, j) ? n.probability : 0]).filter(([, p]) => p > 0);
-      const mass = better.reduce((s, [, p]) => s + p, 0);
-      return mass ? { probability: mass / (1 - abilityRepeatProbability(s, api.method)), draw: sampler(better) } : null;
-    });
+    const improvements = compileImprovements(m, api.method);
     return { ...m, improvements, draw: sampler(m.states.map((s, i) => [i, s.probability])),
       indices: new Map(m.states.map((s, i) => [s.values.join('/'), i])) };
   }
@@ -89,6 +92,11 @@ export function calculateAbilityRouteReach(result, settings = {}, { trials = 100
   if (!guide) return null;
   if (!Number.isInteger(trials) || trials < 100) throw new Error('시뮬레이션 횟수가 유효하지 않습니다.');
   const api = createAbilityRouteSimulationApi(guide.method, settings), policy = compile(guide, api);
+  const initial = guide.initialValues;
+  const initialMask = initial ? Object.keys(initial).reduce((mask, i) => mask | (1 << i), 0) : 0;
+  const initialPair = policy.pairs.get(initialMask);
+  const missingFirst = initialPair && sampler(initialPair.firstOptions
+    .filter(entry => entry.type !== initialPair.targets[0].type).map(entry => [entry.type, entry.weight]));
   const random = randomGenerator(seed), costs = new Float64Array(trials);
   const useCounts = new Float64Array(trials);
   const honorCosts = new Float64Array(trials), resetCosts = new Float64Array(trials);
@@ -105,14 +113,19 @@ export function calculateAbilityRouteReach(result, settings = {}, { trials = 100
       const n = geometric(stage.probability, random), cost = api.resetCost(stage.locks);
       honor += n * cost[0]; resetMeso += n * cost[1];
     };
-    charge(policy.start);
-    let event = policy.start.draw(random), values = { ...event.values }, mask = event.keep;
+    let event, values = initial, mask = initialMask;
+    if (!mask) {
+      charge(policy.start);
+      event = policy.start.draw(random);
+      values = event.values;
+      mask = event.keep;
+    }
     if (bits(mask).length === 1) {
       const i = bits(mask)[0], stage = policy.one.get(`${i}/${values[i]}`);
       charge(stage); event = stage.draw(random); values = { ...values, ...event.values }; mask = event.keep;
     }
     const pair = policy.pairs.get(mask);
-    let entry = pair.entries.get(event.first(random));
+    let entry = pair.entries.get((missingFirst ?? event.first)(random));
     let tuple = [entry.draw(random), ...bits(mask).map((i) => values[i])];
     let same = entry.type === pair.targets[0].type;
     let m = same ? pair.full : pair.lowerOnly ?? pair.models.get(entry.profile);
@@ -236,6 +249,38 @@ function compileCompletion(step, prices) {
 
 function compileCostStep(step, prices) {
   switch (step.type) {
+    case "locked-acquire": {
+      const accepted = step.events.filter(e => e.then);
+      const probability = correctedChance(step.events, accepted);
+      const draw = sampler(accepted.map(e => [compileCostStep(e.then, prices), e.probability]));
+      const cost = step.cost[0] * prices.honor + step.cost[1];
+      return random => geometric(probability, random) * cost + draw(random)(random);
+    }
+    case "locked-chaos": {
+      // Chaos has no purchase price. Stop probabilities include exhaustion.
+      const draw = sampler(step.outcomes.map(([finish, p]) => [compileCompletion(finish, prices), p]));
+      return random => draw(random)(random);
+    }
+    case "locked-abyss": {
+      // Many acquisition branches enter the same policy at different tuples.
+      if (!prices.models.has(step.model)) {
+        prices.models.set(step.model, {
+          improvements: compileImprovements(step.model, "advanced"),
+          finishes: step.finishes.map(finish => compileCompletion(finish, prices)),
+        });
+      }
+      const { improvements, finishes } = prices.models.get(step.model);
+      const actions = step.model.actionBands[0].actions;
+      return random => {
+        let i = step.index, cost = 0;
+        while (actions[i] === "roll") {
+          const progress = improvements[i];
+          cost += geometric(progress.probability, random) * prices.abyss;
+          i = progress.draw(random);
+        }
+        return cost + finishes[i](random);
+      };
+    }
     case "roll":
       return (random) => geometric(step.probability, random) * step.honor * prices.honor;
     case "completion":
@@ -294,6 +339,7 @@ export function calculateAbilityStrategyReach(result, settings, { trials = 10000
   if (!result.reachPlan) return null;
   if (!Number.isInteger(trials) || trials < 100) throw new Error("시뮬레이션 횟수가 유효하지 않습니다.");
   const simulate = compileCostPlan(result.reachPlan, {
+    models: new Map(),
     honor: settings.honorPricePer5000 / 5000,
     abyss: settings.abyssPrice ?? 0,
   });

@@ -30,9 +30,9 @@ test("어빌리티 화면은 통합 블랙·카오스 방식과 잠금·반값·
   ]);
 
   assert.match(source, /\["honor", "advanced"\]\.map\(\(id\)/u);
-  assert.match(source, /selectMethod\(isOptimal \? "optimal" : id, id\)/u);
-  assert.match(source, /switchButton\("최적 전략", isOptimal, \(\) => selectMethod\(isOptimal \? family : "optimal", family\)/u);
-  assert.match(source, /const toggleRow = chipRow\(halfHonor, useOptimal, useCirculator\)/u);
+  assert.match(source, /selectMethod\(id\)/u);
+  assert.doesNotMatch(source, /ability-use-optimal|switchButton\("최적 전략"|state\.method\s*=/u);
+  assert.match(source, /const toggleRow = chipRow\(halfHonor, useCirculator\)/u);
   assert.match(source, /const targetSwitches = chipRow\(order\)/u);
   assert.doesNotMatch(source, /"고급 재설정 사용"/u);
   assert.match(core, /label: "일반 재설정"/u);
@@ -40,12 +40,13 @@ test("어빌리티 화면은 통합 블랙·카오스 방식과 잠금·반값·
   assert.doesNotMatch(source, /서큘레이터 1개 \(억 메소\)/u);
   assert.doesNotMatch(source, /대형 보스 명예의 훈장 가격/u);
   assert.match(source, /"잠금"/u);
-  assert.match(source, /switchButton\(\s*"2·3번째 줄 순서 무관",\s*state\.swapLower && !lowerLocked && !valueOnlyMethod\(\),/u);
+  assert.match(source, /switchButton\(\s*"2·3번째 줄 순서 무관",\s*state\.swapLower && !orderFixed,/u);
   assert.match(source, /switchButton\(\s*"어빌 반값 선데이",\s*state\.halfHonor,/u);
   assert.doesNotMatch(source, /field\("어빌리티 등급"/u);
-  assert.match(source, /calculateAbilityExpected/u);
-  assert.match(source, /calculateAbilityAttemptsForChance/u);
-  assert.match(source, /목표 도달 확률/u);
+  assert.doesNotMatch(source, /calculateAbilityExpected|calculateAbilityAttemptsForChance/u);
+  assert.match(source, /result\.append\(optimalResultCard\(progress\)\)/u);
+  assert.match(source, /\.\.\.saved, method: defaults\.method, useAdvanced/u);
+  assert.match(source, /method: "optimal"/u);
 });
 
 test("최적 전략은 보유량 설정을 유지하고 추천 단계의 무제한 서큘 필요량을 표시한다", async () => {
@@ -64,7 +65,7 @@ test("최적 전략은 보유량 설정을 유지하고 추천 단계의 무제�
   assert.match(core, /6개 이하의 순열/u);
   assert.match(core, /const STRATEGY_EXPECTED_CACHE = new Map/u);
   assert.match(core, /honor → value-only → honor/u);
-  assert.match(source, /switchButton\("서큘레이터 사용", circulatorEnabled/u);
+  assert.match(source, /switchButton\("서큘레이터 사용", state\.useCirculator/u);
   assert.doesNotMatch(source, /"미서큘 허용"|"블서큘 허용"|"카서큘 허용"|"심서큘 허용"|ability-strategy-stock/u);
   assert.match(source, /field\("명훈 가격 \(만 메소\)"[\s\S]*field\("서큘 보유량"[\s\S]*field\("심서큘 가격 \(만 메소\)"/u);
   assert.doesNotMatch(source, /"심서큘 보유량"|"심서큘 제한 가정"|"심서큘 무제한 가정"|"무제한 기준"/u);
@@ -82,7 +83,8 @@ test("최적 전략은 보유량 설정을 유지하고 추천 단계의 무제�
   assert.match(source, /metric\("평균 심서큘 사용량", [^\n]+\n\s*metric\("심서큘 구매 비용", formatMeso\(result\.expectedAbyssMeso\)\)/u);
   assert.match(source, /metric\("명성치 구매 비용", [^\n]+\n\s*\.\.\.usage,\s*\];\s*if \(state\.useAdvanced\) metrics\.push\(metric\("재설정 메소"/u);
   assert.doesNotMatch(source, /평균 고급 재설정|심서큘 가치 합계/u);
-  assert.match(source, /잠근 줄의 수치를 유지/u);
+  assert.match(source, /잠근 줄의 수치도 바뀔 수 있습니다/u);
+  assert.doesNotMatch(source, /서큘레이터를 사용하지 않습니다/u);
   assert.match(source, /recommendedAbilityStrategy\(detailedResult, state\.useAdvanced\)/u);
   assert.match(worker, /recommendedAbilityStrategy\(/u);
   assert.match(worker, /calculateAbilityStrategyReach\(strategy, options\)/u);
@@ -93,9 +95,9 @@ test("최적 전략은 보유량 설정을 유지하고 추천 단계의 무제�
   assert.doesNotMatch(source, /"진행 순서"/u);
   assert.doesNotMatch(source, /자동 잠금|ability-lock-strategy/u);
   assert.match(source, /item\.append\(label, type, minimum, lock\)/u);
-  assert.match(source, /locked: supportsLocks\(\) && Boolean\(type\)/u);
+  assert.match(source, /locked: Boolean\(type\) && Boolean\(target\?\.locked\)/u);
   assert.match(source, /const useCirculator = state\.useCirculator;/u);
-  assert.match(source, /"ability-use-circulator", disabled: !isOptimal && locked/u);
+  assert.match(source, /"ability-use-circulator" \}/u);
   assert.match(source, /if \(result\.complete\) \{\s+section\.append\(resultHero\(satisfied \? "진행 완료" : "목표 달성"/u);
   assert.match(css, /\.page--ability \.ability-strategy-options/u);
   assert.match(css, /\.page--ability \.ability-lock-board__skip/u);
@@ -148,7 +150,7 @@ test("어빌리티 목표 선택지는 지정한 인기 순서를 적용한다",
     source,
     /"abnormal-damage",\s*"boss-damage",\s*"passive-level",\s*"buff-duration",\s*"critical",\s*"cooldown-skip",\s*"attack",\s*"magic",\s*"item-drop",\s*"meso-drop"/u,
   );
-  assert.match(source, /const bossMode = state\.method === "optimal" && state\.useAdvanced \? "boss-legendary" : "boss"/u);
+  assert.match(source, /const bossMode = state\.useAdvanced \? "boss-legendary" : "boss"/u);
   assert.match(source, /\[\[bossMode, "보스용 적용"\], \["hunt", "사냥용 적용"\]\]/u);
   assert.doesNotMatch(source, /보스용\s*[12]\s+적용/u);
   assert.match(source, /applyJobPreset/u);
@@ -171,7 +173,7 @@ test("어빌리티의 모든 드롭다운은 검색형이며 목록 높이를 �
   assert.match(css, /\.search-select__options\s*\{[^}]*max-height:\s*min\(380px, 52dvh\);/su);
 });
 
-test("블랙·카오스 목표는 등급 선택 없이 목표 수치로 등급을 자동 판별한다", async () => {
+test("일반 목표는 수치로 등급을 판별하고 고급 아랫줄은 레전드리 수치도 제공한다", async () => {
   const source = await read("../src/pages/ability.js");
   assert.match(source, /function inferTargetGrade/u);
   assert.match(source, /function targetValueOptions/u);
@@ -181,7 +183,8 @@ test("블랙·카오스 목표는 등급 선택 없이 목표 수치로 등급�
   assert.match(source, /\.sort\(\(left, right\) => right - left\)\.forEach/u);
   assert.match(source, /targetValueOptions\(target\.type, line, values, optionInfo\)/u);
   assert.doesNotMatch(source, /gradeOptions/u);
-  assert.match(source, /lowerLegendaryMethod\(\) && line > 0/u);
+  assert.match(source, /state\.useAdvanced && line > 0/u);
+  assert.match(source, /return honorTargetGrade\(type, line, minimum, fallback\)/u);
 });
 
 test("어빌리티 목표 수치는 드롭다운 안에서 등급별 머리글로 구분한다", async () => {
@@ -204,8 +207,16 @@ test("어빌리티 목표 수치는 드롭다운 안에서 등급별 머리글�
 test("잠금 전에도 고급 모드를 복원하고 과거 레전드리 아랫줄 저장값을 복구한다", async () => {
   const source = await read("../src/pages/ability.js");
   assert.match(source, /saved\.targets\.slice\(1, 3\)\.some\(t => t\?\.type && t\.grade === "legendary"\)/u);
-  assert.match(source, /saved\?\.useAdvanced === true \|\| \(!isSharedResult\(\) && legendaryLower\)/u);
-  assert.match(source, /state\.useAdvanced = resetFamily === "advanced";\s*normalizeMethodTargets\(\);/u);
+  assert.match(source, /saved\?\.useAdvanced === true \|\| \["advanced", "abyss"\]\.includes\(saved\?\.method\)\s*\|\| \(!isSharedResult\(\) && legendaryLower\)/u);
+  assert.match(source, /state\.useAdvanced = resetFamily === "advanced";\s*state\.useCirculator = circulatorUse\[resetFamily\];\s*normalizeMethodTargets\(\);/u);
+});
+
+test("고급 재설정의 서큘레이터는 처음과 초기화 시 켜고 일반과 별도로 기억한다", async () => {
+  const source = await read("../src/pages/ability.js");
+  assert.match(source, /DEFAULT_CIRCULATOR_USE = \{ honor: false, advanced: true \}/u);
+  assert.match(source, /circulatorUse\[probabilityMethod\(\)\] = value\.useCirculator/u);
+  assert.match(source, /state\.useCirculator = DEFAULT_CIRCULATOR_USE\[family\]/u);
+  assert.match(source, /typeof saved\.useCirculator === "boolean" \? saved\.useCirculator/u);
 });
 
 test("목표 초기화는 세 줄을 모두 선택 안 함으로 되돌린다", async () => {
@@ -234,7 +245,7 @@ test("계산 결과에는 입력 영역과 중복되는 줄별 목표 옵션을 
   assert.doesNotMatch(source, /section\.append\(resultLine\(LINE_NAMES\[line\]/u);
 });
 
-test("목표 도달 확률의 평균으로 보기는 평균 재설정과 같은 기댓값을 표시한다", async () => {
+test("목표 도달 확률의 평균으로 보기는 최적 전략의 평균 비용을 표시한다", async () => {
   const [source, component] = await Promise.all([
     read("../src/pages/ability.js"),
     read("../src/shared/reach-control.js"),
@@ -244,14 +255,13 @@ test("목표 도달 확률의 평균으로 보기는 평균 재설정과 같은 
   assert.match(component, /modeStatus\.hidden = !averageMode/u);
   assert.match(component, /reset\.hidden = averageMode/u);
   assert.match(source, /targetChanceAverage: true/u);
-  assert.match(source, /function averageEquivalentTargetChancePercent/u);
-  assert.match(source, /calculateGeometricMeanChance\(probability\)/u);
-  assert.match(source, /average: formatAttempts\(result\.expectedResets\)/u);
+  assert.match(source, /reach\.averageChance \* 100/u);
+  assert.match(source, /average: formatMeso\(expectedCost\)/u);
+  assert.match(source, /abilityRouteCostForChance\(reach, value \/ 100\)/u);
   assert.match(source, /metric\("명성치 구매 비용", formatMeso\(result\.expectedHonorMeso\)\)/u);
   assert.doesNotMatch(source, /명성치 환산 비용/u);
   assert.doesNotMatch(source, /평균 일반 재설정/u);
-  assert.match(source, /if \(average\) \{\s*comparison\.update\(null\);\s*return;/u);
-  assert.match(source, /state\.method === "abyss" \? calculateAbilityAbyssAttemptsForChance/u);
+  assert.match(source, /if \(average\) comparison\.update\(null\);/u);
   assert.match(
     source,
     /averageValue: averageChance/u,
@@ -271,7 +281,7 @@ test("어빌리티 목표는 모바일에서도 줄 단위로 재배치한다", 
   );
   assert.match(
     css,
-    /@container ability-inputs \(width < 300px\)[\s\S]*?\.page--ability \.ability-target-row\[data-mode="full"\]\s*\{[^}]*grid-template-columns:/u,
+    /@container ability-inputs \(width < 300px\)[\s\S]*?\.page--ability \.ability-target-row\s*\{[^}]*grid-template-columns:/u,
   );
 });
 
@@ -279,21 +289,33 @@ test("어빌리티는 설정 카드 하나에 구분선을 두고 추천 진행 
   const source = await read("../src/pages/ability.js");
   const css = await read("../src/calculator.css");
   assert.match(source, /controls\.append\(setupCard\(\), targetsCard\(\)\)/u);
-  assert.match(source, /grid\.append\(controls\)[\s\S]*?progress\.childElementCount[\s\S]*?grid\.append\(progress\)[\s\S]*?grid\.append\(result\)/u);
+  assert.match(source, /grid\.append\(controls, progress, result\)/u);
+  assert.doesNotMatch(source, /progress\.childElementCount/u);
   assert.match(css, /\.ability-target-card\s*\{[^}]*border-top: 1px solid/u);
-  assert.match(css, /\.calculator-grid--ability:has\(> \.ability-progress\)\s*\{[^}]*grid-template-columns: minmax\([^)]+\) minmax\([^)]+\) minmax\(/u);
+  assert.match(css, /\.calculator-grid--ability\s*\{[^}]*grid-template-columns: minmax\([^)]+\) minmax\([^)]+\) minmax\(/u);
 });
 
-test("어빌리티는 목표 행이 넘치기 전에 결과 열을 아래로 전환한다", async () => {
+test("목표를 선택하지 않으면 계산을 멈추고 두 결과 영역에 안내를 표시한다", async () => {
+  const source = await read("../src/pages/ability.js");
+  const optimal = source.slice(source.indexOf("function optimalResultCard("));
+  assert.match(optimal, /if \(!state\.targets\.some\(target => target\.type\)\) \{\s*stopOptimalStrategyWorker\(\);\s*actual = null;\s*return showStatus\("목표 옵션[^}]+\}[\s\S]*?requestOptimalStrategy\(strategyOptions\)/u);
+  assert.match(optimal, /progress\.append\(element\("h2", "", title\)[\s\S]*?section\.append\(element\("div", "result-empty", message\)\)/u);
+});
+
+test("태블릿에서는 기댓값을 우측에 두고 모바일에서만 한 열로 배치한다", async () => {
   const css = await read("../src/calculator.css");
-  assert.match(
-    css,
-    /@media \(max-width: 1040px\)[\s\S]*?\.page--ability \.calculator-grid--ability\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u,
-  );
-  assert.match(
-    css,
-    /@media \(max-width: 1040px\)[\s\S]*?\.page--ability \.calculator-grid--ability \.calculator-result\s*\{[^}]*position:\s*static;/u,
-  );
+  const tablet = css.slice(css.indexOf("@media (min-width: 761px) and (max-width: 1040px)"), css.indexOf("@media (max-width: 1040px)"));
+  assert.match(tablet, /\.calculator-grid\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) [\d.]+%/u);
+  assert.match(tablet, /\.calculator-grid--ability \.calculator-result\s*\{[^}]*grid-column: 2;\s*grid-row: 1 \/ span 2;/u);
+  assert.match(css, /@media \(max-width: 760px\)[\s\S]*?\.page--calculator \.calculator-grid\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\);/u);
+  assert.match(css, /\.ability-result-card \.metric-grid\s*\{[^}]*flex-wrap: wrap;/u);
+  assert.match(css, /\.ability-result-card \.metric\s*\{[^}]*min-inline-size: max-content;/u);
+});
+
+test("평균 명성치는 천 단위 구분자와 중복 단위 없이 표시한다", async () => {
+  const source = await read("../src/pages/ability.js");
+  assert.match(source, /metric\("평균 명성치", formatHonor\(result\.expectedHonor\)\.replaceAll\(",", ""\)\)/u);
+  assert.match(source, /metric\("평균 명성치", "0"\)/u);
 });
 
 test("심서큘 사용 시 별도 비교 입력 없이 추천 진행 순서에 남은 비용과 필요량을 표시한다", async () => {

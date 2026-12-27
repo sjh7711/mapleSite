@@ -1,12 +1,7 @@
-import { calculateGeometricMeanChance } from "maple-core/potential";
 import { calculatorStorage, isSharedResult, registerResultShare } from "../shared/result-share-state.js";
 import {
   ABILITY_GRADES,
   ABILITY_RESET_METHODS,
-  calculateAbilityAttemptsForChance,
-  calculateAbilityExpected,
-  calculateAbilityAbyssAttemptsForChance,
-  calculateAbilityAbyssChanceWithin,
   getAbilityOption,
   getAbilityTargetOptions,
   getAbilityTargetValues,
@@ -26,9 +21,7 @@ import {
   createReachChanceControl,
   createReachComparison,
   element,
-  formatAttempts,
   formatMeso,
-  formatProbability,
   metric,
   metricGrid,
   note,
@@ -102,10 +95,11 @@ const POPULAR_TYPES_BY_LINE = [
   ],
 ];
 
+const DEFAULT_CIRCULATOR_USE = { honor: false, advanced: true };
 const defaults = {
   method: "optimal",
   useAdvanced: false,
-  useCirculator: false,
+  useCirculator: DEFAULT_CIRCULATOR_USE.honor,
   normalCirculatorCount: 0,
   honorPriceMan: DEFAULT_ABILITY_HONOR_PRICE_MAN,
   honorPriceOverride: false,
@@ -129,19 +123,20 @@ function safeLoad() {
     // Repair older saves that switched to normal while retaining legendary lower goals.
     const legendaryLower = Array.isArray(saved?.targets) &&
       saved.targets.slice(1, 3).some(t => t?.type && t.grade === "legendary");
-    const useAdvanced = saved?.useAdvanced === true || (!isSharedResult() && legendaryLower);
+    const useAdvanced = saved?.useAdvanced === true || ["advanced", "abyss"].includes(saved?.method)
+      || (!isSharedResult() && legendaryLower);
     const normalCirculatorCount = normalizeCirculatorCount(saved?.normalCirculatorCount ??
       (normalizeCirculatorCount(saved?.blackCount) + normalizeCirculatorCount(saved?.chaosCount)));
-    const legacyAbyssCount = normalizeCirculatorCount(saved?.advancedCirculatorCount ?? saved?.abyssCount);
-    // Ordinary visits start in optimal strategy; shared links retain their chosen method.
+    // Older saves and shared links may specify a standalone reset or circulator.
+    const circulatorOnly = ["black", "chaos", "abyss"].includes(saved?.method);
     return saved && typeof saved === "object"
-      ? { ...structuredClone(defaults), ...saved, method: isSharedResult() ? saved.method : defaults.method, useAdvanced,
+      ? { ...structuredClone(defaults), ...saved, method: defaults.method, useAdvanced,
         normalCirculatorCount,
         honorPriceOverride: saved.honorPriceOverride ??
           (saved.honorPriceMan != null && Number(saved.honorPriceMan) !== DEFAULT_ABILITY_HONOR_PRICE_MAN),
-        useCirculator: typeof saved.useCirculator === "boolean" ? saved.useCirculator
-          : useAdvanced ? legacyAbyssCount > 0 && saved.allowAbyss !== false
-          : normalCirculatorCount > 0 && saved.allowBlackChaos !== false }
+        useCirculator: circulatorOnly || (typeof saved.useCirculator === "boolean" ? saved.useCirculator
+          : useAdvanced ? saved.allowAbyss !== false
+          : normalCirculatorCount > 0 && saved.allowBlackChaos !== false) }
       : structuredClone(defaults);
   } catch {
     return structuredClone(defaults);
@@ -150,17 +145,20 @@ function safeLoad() {
 
 function safeSave(value) {
   try {
-    calculatorStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+    // Share only the active mode's setting. Remember both choices on this device.
+    circulatorUse[probabilityMethod()] = value.useCirculator;
+    calculatorStorage.setItem(STORAGE_KEY, JSON.stringify({ ...value, circulatorUse }));
   } catch {
     // 저장이 막힌 환경에서는 현재 탭에서만 유지한다.
   }
 }
 
 const state = safeLoad();
-state.method = state.method === "chaos"
-  ? "black"
-  : ABILITY_RESET_METHODS[state.method] ? state.method : defaults.method;
-state.useAdvanced = state.useAdvanced === true;
+const circulatorUse = { ...DEFAULT_CIRCULATOR_USE };
+for (const mode of Object.keys(circulatorUse)) {
+  if (typeof state.circulatorUse?.[mode] === "boolean") circulatorUse[mode] = state.circulatorUse[mode];
+}
+delete state.circulatorUse;
 state.swapLower = state.swapLower !== false;
 state.halfHonor = Boolean(state.halfHonor);
 state.useCirculator = state.useCirculator !== false;
@@ -182,7 +180,7 @@ state.targets = Array.from({ length: 3 }, (_, line) => {
   const grade = line === 0
     ? "legendary"
     : target?.grade === "legendary" ? "legendary" : target?.grade === "epic" ? "epic" : "unique";
-  const targetMethod = line > 0 && grade === "legendary" ? "advanced" : state.method;
+  const targetMethod = line > 0 && grade === "legendary" ? "advanced" : probabilityMethod();
   const type = targetOptionsFor(line, targetMethod, grade).some(
     (entry) => entry.id === target?.type,
   )
@@ -196,7 +194,7 @@ state.targets = Array.from({ length: 3 }, (_, line) => {
     type,
     minimum,
     grade: inferTargetGrade(type, line, targetMethod, minimum, grade),
-    locked: supportsLocks() && Boolean(type) && Boolean(target?.locked),
+    locked: Boolean(type) && Boolean(target?.locked),
   };
   if (normalized.locked && target.acceptedValue != null) {
     if (lowerAbilityValues(normalized, line, state.useAdvanced).includes(target.acceptedValue)) {
@@ -309,10 +307,6 @@ function normalizeCirculatorCount(value) {
   return Number.isFinite(count) ? Math.min(9999, Math.max(0, Math.floor(count))) : 0;
 }
 
-function averageEquivalentTargetChancePercent(probability) {
-  return Number(((calculateGeometricMeanChance(probability) ?? 0) * 100).toFixed(2));
-}
-
 function clearInactiveAcceptances() {
   for (const target of state.targets) if (!target.locked) {
     delete target.acceptedValue;
@@ -368,33 +362,20 @@ function resetTargets() {
   state.presetMode = "";
 }
 
-function valueOnlyMethod(method = state.method) {
-  return Boolean(ABILITY_RESET_METHODS[method]?.valueOnly);
-}
-
-function probabilityMethod(method = state.method) {
-  return method === "optimal" ? (state.useAdvanced ? "advanced" : "honor") : method;
-}
-
-function supportsLocks() {
-  return Boolean(ABILITY_RESET_METHODS[probabilityMethod()]?.locks);
+function probabilityMethod() {
+  return state.useAdvanced ? "advanced" : "honor";
 }
 
 function hasLocks() {
   return state.targets.some(target => target.locked);
 }
 
-function lowerLegendaryMethod(method = state.method) {
-  return Boolean(ABILITY_RESET_METHODS[probabilityMethod(method)]?.lowerLegendary);
-}
-
-function targetOptionsFor(line, method = state.method, grade = null) {
-  method = probabilityMethod(method);
-  if ((!valueOnlyMethod(method) && !lowerLegendaryMethod(method)) || Number(line) === 0) {
+function targetOptionsFor(line, method = probabilityMethod(), grade = null) {
+  if (method !== "advanced" || Number(line) === 0) {
     return getAbilityTargetOptions(line, method, grade);
   }
   const byId = new Map();
-  for (const currentGrade of lowerLegendaryMethod(method) ? ["legendary", "unique", "epic"] : ["unique", "epic"]) {
+  for (const currentGrade of ["legendary", "unique", "epic"]) {
     for (const option of getAbilityTargetOptions(line, method, currentGrade)) {
       byId.set(option.id, option);
     }
@@ -402,34 +383,29 @@ function targetOptionsFor(line, method = state.method, grade = null) {
   return [...byId.values()];
 }
 
-function targetValuesFor(type, line, method = state.method, grade = null) {
-  method = probabilityMethod(method);
-  if ((!valueOnlyMethod(method) && !lowerLegendaryMethod(method)) || Number(line) === 0) {
+function targetValuesFor(type, line, method = probabilityMethod(), grade = null) {
+  if (method !== "advanced" || Number(line) === 0) {
     return getAbilityTargetValues(type, line, method, grade);
   }
   return [...new Set([
-    ...(lowerLegendaryMethod(method) ? getAbilityTargetValues(type, line, method, "legendary") : []),
+    ...getAbilityTargetValues(type, line, method, "legendary"),
     ...getAbilityTargetValues(type, line, method, "epic"),
     ...getAbilityTargetValues(type, line, method, "unique"),
   ])].sort((left, right) => left - right);
 }
 
 function inferTargetGrade(type, line, method, minimum, fallback = "unique") {
-  method = probabilityMethod(method);
   if (Number(line) === 0) return "legendary";
-  if (lowerLegendaryMethod(method)) {
+  if (method === "advanced") {
     const grades = ["legendary", "unique", "epic"];
     if (grades.includes(fallback) && getAbilityTargetValues(type, line, method, fallback).includes(Number(minimum))) return fallback;
     return grades.find((grade) => getAbilityTargetValues(type, line, method, grade).includes(Number(minimum))) ?? "legendary";
   }
-  if (method === "honor") return honorTargetGrade(type, line, minimum, fallback);
-  if (!valueOnlyMethod(method) || !type) return fallback === "epic" ? "epic" : "unique";
-  const uniqueValues = getAbilityTargetValues(type, line, method, "unique");
-  return uniqueValues.includes(Number(minimum)) ? "unique" : "epic";
+  return honorTargetGrade(type, line, minimum, fallback);
 }
 
 function targetValueOptions(type, line, values, optionInfo) {
-  if (lowerLegendaryMethod() && Number(line) > 0) {
+  if (state.useAdvanced && Number(line) > 0) {
     return ["legendary", "unique", "epic"].flatMap((grade) =>
       [...getAbilityTargetValues(type, line, probabilityMethod(), grade)].sort((a, b) => b - a).map((value) => ({
         value: `${grade}:${value}`, label: `${value}${optionInfo?.unit ?? ""} 이상`,
@@ -437,10 +413,10 @@ function targetValueOptions(type, line, values, optionInfo) {
       })),
     );
   }
-  const gradeOrder = Number(line) === 0 ? ["legendary"] : probabilityMethod() === "advanced" ? ["legendary", "unique", "epic"] : ["unique", "epic"];
+  const gradeOrder = Number(line) === 0 ? ["legendary"] : ["unique", "epic"];
   const availableByGrade = new Map(gradeOrder.map((grade) => [
     grade,
-    new Set(getAbilityTargetValues(type, line, probabilityMethod() === "advanced" ? "advanced" : "black", grade).map(Number)),
+    new Set(getAbilityTargetValues(type, line, state.useAdvanced ? "advanced" : "black", grade).map(Number)),
   ]));
   const groups = new Map();
 
@@ -470,7 +446,7 @@ function targetValueOptions(type, line, values, optionInfo) {
 function sortedTargetOptions(line, grade) {
   const popular = POPULAR_TYPES_BY_LINE[line];
   const priority = new Map(popular.map((type, index) => [type, index]));
-  return [...targetOptionsFor(line, state.method, grade)].sort((a, b) => {
+  return [...targetOptionsFor(line, probabilityMethod(), grade)].sort((a, b) => {
     const aRank = priority.get(a.id) ?? Number.MAX_SAFE_INTEGER;
     const bRank = priority.get(b.id) ?? Number.MAX_SAFE_INTEGER;
     if (aRank !== bRank) return aRank - bRank;
@@ -479,7 +455,7 @@ function sortedTargetOptions(line, grade) {
 }
 
 function toggleTargetLock(line) {
-  if (!supportsLocks() || !state.targets[line]?.type) return;
+  if (!state.targets[line]?.type) return;
   update(() => {
     state.presetMode = "";
     pendingPresetPlacement = "";
@@ -489,7 +465,6 @@ function toggleTargetLock(line) {
 
 function targetRow(line) {
   const target = state.targets[line];
-  const isValueOnly = valueOnlyMethod();
   const selectedElsewhere = new Set(
     state.targets
       .filter((_, index) => index !== line)
@@ -504,7 +479,6 @@ function targetRow(line) {
       disabled: selectedElsewhere.has(entry.id),
     })),
   ];
-  // An advanced toggle changes available methods, never the user's targets.
   if (target.type && !typeOptions.some((option) => option.value === target.type)) {
     typeOptions.push({ value: target.type, label: getAbilityOption(target.type)?.label ?? target.type, disabled: true });
   }
@@ -512,13 +486,13 @@ function targetRow(line) {
     update(() => {
       state.presetMode = "";
       const values = next
-        ? targetValuesFor(next, line, state.method, target.grade)
+        ? targetValuesFor(next, line, probabilityMethod(), target.grade)
         : [];
       const minimum = values.at(-1) ?? 0;
       state.targets[line] = {
         type: next,
         minimum,
-        grade: inferTargetGrade(next, line, state.method, minimum, target.grade),
+        grade: inferTargetGrade(next, line, probabilityMethod(), minimum, target.grade),
         locked: false,
       };
     });
@@ -533,11 +507,11 @@ function targetRow(line) {
   });
 
   const values = target.type
-    ? targetValuesFor(target.type, line, state.method, target.grade)
+    ? targetValuesFor(target.type, line, probabilityMethod(), target.grade)
     : [];
   const optionInfo = getAbilityOption(target.type);
   const valueOptions = targetValueOptions(target.type, line, values, optionInfo);
-  const selectedValue = lowerLegendaryMethod() && line > 0 ? `${target.grade}:${target.minimum}` : target.minimum;
+  const selectedValue = state.useAdvanced && line > 0 ? `${target.grade}:${target.minimum}` : target.minimum;
   if (target.type && !valueOptions.some((option) => String(option.value) === String(selectedValue))) {
     valueOptions.unshift({ value: selectedValue, label: `${target.minimum}${optionInfo?.unit ?? ""} 이상`,
       group: ABILITY_GRADES[target.grade].label, groupTone: target.grade, disabled: true });
@@ -553,7 +527,7 @@ function targetRow(line) {
       state.targets[line].grade = inferTargetGrade(
         target.type,
         line,
-        state.method,
+        probabilityMethod(),
         Number(selectedValue),
         selectedGrade,
       );
@@ -561,6 +535,7 @@ function targetRow(line) {
     {
       key: `ability-minimum-${line}`,
       ariaLabel: `${LINE_NAMES[line]} 목표 수치`,
+      placeholder: target.type ? "수치 선택" : "—",
       disabled: !target.type,
       className: "ability-target-minimum",
     },
@@ -570,7 +545,7 @@ function targetRow(line) {
     "잠금",
     target.locked,
     () => toggleTargetLock(line),
-    !supportsLocks() || !target.type,
+    !target.type,
     { key: `ability-lock-${line}` },
   );
   lock.classList.add("ability-lock");
@@ -581,14 +556,8 @@ function targetRow(line) {
   lock.setAttribute("aria-label", `${LINE_NAMES[line]} 옵션 잠금`);
 
   const item = element("div", "ability-target-row");
-  item.dataset.mode = isValueOnly ? "value" : "full";
   const label = element("strong", "ability-target-row__label", LINE_NAMES[line]);
-  if (isValueOnly) {
-    item.append(label, type, minimum);
-  } else {
-    item.append(label, type, minimum, lock);
-  }
-
+  item.append(label, type, minimum, lock);
   return item;
 }
 
@@ -606,17 +575,17 @@ function applyJobPreset(mode) {
   const job = JOB_USAGE_BY_ID.get(state.job);
   if (!job || !["boss", "boss-legendary", "hunt"].includes(mode)) return;
   state.presetMode = mode;
-  state.swapLower = !valueOnlyMethod();
+  state.swapLower = true;
   pendingPresetPlacement = "";
   const presets = customJobs[job.id] ?? originalJob(job.id);
-  if (mode === "boss-legendary" || (mode === "boss" && state.method === "advanced")) {
+  if (mode === "boss-legendary") {
     state.targets = presets.advanced.map(target => ({ ...target, grade: "legendary", locked: false }));
-    if (state.method === "optimal" && state.useAdvanced) pendingPresetPlacement = JSON.stringify(state.targets);
+    if (state.useAdvanced) pendingPresetPlacement = JSON.stringify(state.targets);
     return;
   }
   state.targets = presets[mode].map(({ type, minimum: configured }, line) => {
     const grade = line === 0 ? "legendary" : "unique";
-    const available = targetOptionsFor(line, state.method, grade);
+    const available = targetOptionsFor(line, probabilityMethod(), grade);
     const selectedType = available.some((entry) => entry.id === type) ? type : "";
     const values = selectedType
       ? getAbilityTargetValues(selectedType, line, "honor", grade)
@@ -625,14 +594,14 @@ function applyJobPreset(mode) {
     return {
       type: selectedType,
       minimum,
-      grade: inferTargetGrade(selectedType, line, state.method, minimum, grade),
+      grade: inferTargetGrade(selectedType, line, probabilityMethod(), minimum, grade),
       locked: false,
     };
   });
 }
 
 function jobPresetPanel() {
-  const bossMode = state.method === "optimal" && state.useAdvanced ? "boss-legendary" : "boss";
+  const bossMode = state.useAdvanced ? "boss-legendary" : "boss";
   const jobSelect = searchableSelect(
     [
       { value: "", label: "직업 선택" },
@@ -675,10 +644,9 @@ function normalizeMethodTargets() {
   pendingPresetPlacement = "";
   state.presetMode = "";
   state.targets.forEach((target, line) => {
-    if (!supportsLocks() ||
-        (method !== "advanced" && line > 0 && target.grade === "legendary")) target.locked = false;
+    if (method !== "advanced" && line > 0 && target.grade === "legendary") target.locked = false;
     target.grade = line === 0 ? "legendary"
-      : lowerLegendaryMethod(method) && target.grade === "legendary"
+      : method === "advanced" && target.grade === "legendary"
         ? "legendary" : target.grade === "epic" ? "epic" : "unique";
     if (!target.type) return;
     const available = targetOptionsFor(line, method, target.grade);
@@ -694,19 +662,18 @@ function normalizeMethodTargets() {
 }
 
 function setupCard() {
-  const isOptimal = state.method === "optimal";
-  const family = ["advanced", "abyss"].includes(probabilityMethod()) ? "advanced" : "honor";
-  function selectMethod(method, resetFamily) {
-    if (state.method === method && family === resetFamily) return;
+  const family = probabilityMethod();
+  function selectMethod(resetFamily) {
+    if (family === resetFamily) return;
     update(() => {
-      state.method = method;
       state.useAdvanced = resetFamily === "advanced";
+      state.useCirculator = circulatorUse[resetFamily];
       normalizeMethodTargets();
     });
   }
 
   const methods = chipRow(...["honor", "advanced"].map((id) =>
-    chip(ABILITY_RESET_METHODS[id].label, family === id, () => selectMethod(isOptimal ? "optimal" : id, id), false, {
+    chip(ABILITY_RESET_METHODS[id].label, family === id, () => selectMethod(id), false, {
       key: `ability-method-${id}`,
     })));
   methods.setAttribute("role", "group");
@@ -716,58 +683,50 @@ function setupCard() {
     "어빌 반값 선데이",
     state.halfHonor,
     () => update(() => { state.halfHonor = !state.halfHonor; }),
-    { key: "ability-half-honor", disabled: !["honor", "advanced", "optimal"].includes(state.method) },
+    { key: "ability-half-honor" },
   );
-  const useOptimal = switchButton("최적 전략", isOptimal, () => selectMethod(isOptimal ? family : "optimal", family),
-    { key: "ability-use-optimal" });
-  const circulatorMethod = family === "honor" ? "black" : "abyss";
-  const locked = hasLocks();
-  const circulatorEnabled = isOptimal ? state.useCirculator : !locked && state.method === circulatorMethod;
-  const useCirculator = switchButton("서큘레이터 사용", circulatorEnabled, () => {
-    if (isOptimal) update(() => { state.useCirculator = !state.useCirculator; });
-    else selectMethod(state.method === circulatorMethod ? family : circulatorMethod, family);
-  }, { key: "ability-use-circulator", disabled: !isOptimal && locked });
-  if (!isOptimal && locked) useCirculator.title = "잠금을 모두 해제하면 서큘레이터를 사용할 수 있습니다.";
-  const options = element("div", isOptimal ? "ability-strategy-options" : "ability-reset-options");
-  const toggleRow = chipRow(halfHonor, useOptimal, useCirculator);
+  const useCirculator = switchButton("서큘레이터 사용", state.useCirculator, () => {
+    update(() => { state.useCirculator = !state.useCirculator; });
+  }, { key: "ability-use-circulator" });
+  const options = element("div", "ability-strategy-options");
+  const toggleRow = chipRow(halfHonor, useCirculator);
   toggleRow.classList.add("ability-reset-toggles");
   options.append(toggleRow);
 
-  if (isOptimal) {
-    const inputs = element("div", "ability-strategy-prices");
-    const honorPrice = numberInput(state.honorPriceMan, (next) => update(() => {
-      state.honorPriceMan = Number.isFinite(Number(next)) ? Math.max(0, Number(next)) : defaults.honorPriceMan;
-      state.honorPriceOverride = true;
-    }), { min: 0, step: 1, inputMode: "decimal" });
-    honorPrice.dataset.key = "ability-honor-price";
-    honorPrice.title = "명성치 5,000당 가격";
-    inputs.append(field("명훈 가격 (만 메소)", honorPrice));
+  const inputs = element("div", "ability-strategy-prices");
+  const honorPrice = numberInput(state.honorPriceMan, (next) => update(() => {
+    state.honorPriceMan = Number.isFinite(Number(next)) ? Math.max(0, Number(next)) : defaults.honorPriceMan;
+    state.honorPriceOverride = true;
+  }), { min: 0, step: 1, inputMode: "decimal" });
+  honorPrice.dataset.key = "ability-honor-price";
+  honorPrice.title = "명성치 5,000당 가격";
+  inputs.append(field("명훈 가격 (만 메소)", honorPrice));
 
-    if (circulatorEnabled && !state.useAdvanced) {
-      const count = numberInput(state.normalCirculatorCount, (value) => update(() => {
-        state.normalCirculatorCount = normalizeCirculatorCount(value);
-      }), { min: 0, max: 9999, step: 1, inputMode: "numeric" });
-      count.dataset.key = "ability-circulator-count";
-      inputs.append(field("서큘 보유량", count));
-    }
-
-    if (state.useAdvanced && circulatorEnabled) {
-      const priceMan = Number((state.abyssPriceEok * MAN_PER_EOK).toFixed(4));
-      const abyssPrice = numberInput(priceMan, (next) => update(() => {
-        state.abyssPriceEok = Number.isFinite(next) ? Math.max(0, next) / MAN_PER_EOK : defaults.abyssPriceEok;
-      }), { min: 0, step: 1, inputMode: "decimal" });
-      abyssPrice.dataset.key = "ability-abyss-price";
-      abyssPrice.title = "심서큘 1개당 가격";
-      inputs.append(field("심서큘 가격 (만 메소)", abyssPrice));
-    }
-    options.append(inputs);
+  if (state.useCirculator && !state.useAdvanced) {
+    const count = numberInput(state.normalCirculatorCount, (value) => update(() => {
+      state.normalCirculatorCount = normalizeCirculatorCount(value);
+    }), { min: 0, max: 9999, step: 1, inputMode: "numeric" });
+    count.dataset.key = "ability-circulator-count";
+    inputs.append(field("서큘 보유량", count));
   }
-  const resetStrategy = isOptimal ? resetAction("초기화", () => update(() => {
-    for (const key of ["useCirculator", "normalCirculatorCount", "honorPriceMan", "honorPriceOverride", "abyssPriceEok"]) {
+
+  if (state.useAdvanced && state.useCirculator) {
+    const priceMan = Number((state.abyssPriceEok * MAN_PER_EOK).toFixed(4));
+    const abyssPrice = numberInput(priceMan, (next) => update(() => {
+      state.abyssPriceEok = Number.isFinite(next) ? Math.max(0, next) / MAN_PER_EOK : defaults.abyssPriceEok;
+    }), { min: 0, step: 1, inputMode: "decimal" });
+    abyssPrice.dataset.key = "ability-abyss-price";
+    abyssPrice.title = "심서큘 1개당 가격";
+    inputs.append(field("심서큘 가격 (만 메소)", abyssPrice));
+  }
+  options.append(inputs);
+  const resetStrategy = resetAction("초기화", () => update(() => {
+    state.useCirculator = DEFAULT_CIRCULATOR_USE[family];
+    for (const key of ["normalCirculatorCount", "honorPriceMan", "honorPriceOverride", "abyssPriceEok"]) {
       state[key] = defaults[key];
     }
     pendingPresetPlacement = "";
-  }), { key: "reset-ability-strategy", title: "최적 전략 설정만 기본값으로 되돌립니다. 목표 옵션은 유지합니다." }) : null;
+  }), { key: "reset-ability-strategy", title: "가격과 서큘레이터 설정을 초기화합니다. 목표 옵션은 유지합니다." });
   const section = cardWithHead(
     "재설정 방식",
     resetStrategy,
@@ -781,11 +740,15 @@ function setupCard() {
 function targetsCard() {
   const reset = resetAction("목표 초기화", () => update(resetTargets));
   const lowerLocked = state.targets.slice(1).some((target) => target.locked);
+  const canReorder = state.useAdvanced && !state.targets[0].locked &&
+    state.targets.every(t => t.type && t.acceptedValue == null && !t.keepCurrent) &&
+    state.targets.slice(1).some(t => !t.locked && t.grade === "legendary");
+  const orderFixed = lowerLocked && !canReorder;
   const order = switchButton(
     "2·3번째 줄 순서 무관",
-    state.swapLower && !lowerLocked && !valueOnlyMethod(),
+    state.swapLower && !orderFixed,
     () => update(() => { state.swapLower = !state.swapLower; }),
-    { key: "ability-swap-lower", disabled: lowerLocked || valueOnlyMethod() },
+    { key: "ability-swap-lower", disabled: orderFixed },
   );
   const targetSwitches = chipRow(order);
   targetSwitches.classList.add("ability-order");
@@ -804,18 +767,6 @@ function targetsCard() {
 
 function formatHonor(value) {
   return formatHonorAmount(value);
-}
-
-function formatResource(value) {
-  if (["honor", "advanced"].includes(state.method)) return `${formatHonor(value)} 명성치`;
-  if (!Number.isFinite(value)) return "도달 불가";
-  return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개`;
-}
-
-function formatOdds(probability) {
-  if (!Number.isFinite(probability) || probability <= 0) return "1 / ∞ · 0%";
-  const odds = (1 / probability).toLocaleString("ko-KR", { maximumFractionDigits: 1 });
-  return `1 / ${odds} · ${formatProbability(probability, 8)}`;
 }
 
 function optimalReachChanceControl(reach, expectedCost) {
@@ -850,6 +801,20 @@ function optimalReachChanceControl(reach, expectedCost) {
 }
 
 function optimalResultCard(progress) {
+  const section = createResultCard("기댓값 · 시작 기준");
+  section.classList.add("ability-result-card", "ability-strategy-result");
+  const title = "추천 진행 순서";
+  function showStatus(guide, message) {
+    progress.append(element("h2", "", title), element("div", "result-empty", guide));
+    section.append(element("div", "result-empty", message));
+    return section;
+  }
+  if (!state.targets.some(target => target.type)) {
+    stopOptimalStrategyWorker();
+    actual = null;
+    return showStatus("목표 옵션을 선택하면 진행 순서가 표시됩니다.", "목표 옵션을 하나 이상 선택해주세요.");
+  }
+
   const identity = positionIdentity();
   if (actual && actual.identity !== identity) actual = null;
   const useCirculator = state.useCirculator;
@@ -878,27 +843,22 @@ function optimalResultCard(progress) {
     chaosCount: useCirculator && !state.useAdvanced && !finishing ? state.normalCirculatorCount : 0,
   };
   const request = requestOptimalStrategy(strategyOptions);
-  const section = createResultCard("기댓값 · 시작 기준");
-  section.classList.add("ability-result-card", "ability-strategy-result");
   // Guide steps can change without re-rendering the result card.
   const normalNeed = useCirculator && !state.useAdvanced ? metric("평균 서큘 필요량 (무제한)", "") : null;
   const board = result => actualLineBoard({
-    title: "추천 진행 순서", state, options: strategyOptions, result, session: actual,
+    title, state, options: strategyOptions, result, session: actual,
     job: JOB_USAGE_BY_ID.get(state.job)?.name,
     onAccept: acceptValues, onUndoAccept: beforeSkip ? undoAcceptance : null,
     onExhaust: value => { actual.exhausted = value; render(); },
     onCirculatorEstimate: normalNeed ? text => { normalNeed.querySelector("strong").textContent = text; } : undefined,
   });
   if (request.status === "loading") {
-    section.append(element("div", "result-empty", "기댓값을 계산하는 중…"));
-    progress.append(element("h2", "", "추천 진행 순서"), element("div", "result-empty", "최적 전략을 계산하는 중…"));
     const previous = root.querySelector(".ability-progress");
     if (previous) progress.style.minHeight = previous.offsetHeight + "px";
-    return section;
+    return showStatus("최적 전략을 계산하는 중…", "기댓값을 계산하는 중…");
   }
   if (request.status === "error") {
-    section.append(element("div", "result-empty", request.message));
-    return section;
+    return showStatus("추천 진행 순서를 계산하지 못했습니다.", request.message);
   }
   const detailedResult = request.result;
   const result = recommendedAbilityStrategy(detailedResult, state.useAdvanced);
@@ -909,13 +869,11 @@ function optimalResultCard(progress) {
       state.targets = result.placementRecommendation.recommendedTargets.map((target) => ({ ...target, locked: false }));
       safeSave(state);
       queueMicrotask(render);
-      section.append(element("div", "result-empty", "추천 배치를 적용하는 중…"));
-      return section;
+      return showStatus("추천 배치를 적용하는 중…", "기댓값을 계산하는 중…");
     }
   }
   if (result.error) {
-    section.append(element("div", "result-empty", result.error));
-    return section;
+    return showStatus("목표 옵션을 확인해주세요.", result.error);
   }
 
   const usage = [];
@@ -926,7 +884,7 @@ function optimalResultCard(progress) {
   );
   if (result.complete) {
     section.append(resultHero(satisfied ? "진행 완료" : "목표 달성", formatMeso(0)),
-      metricGrid(metric("평균 명성치", "0 명성치"), metric("명성치 구매 비용", formatMeso(0)), ...usage));
+      metricGrid(metric("평균 명성치", "0"), metric("명성치 구매 비용", formatMeso(0)), ...usage));
     progress.append(board(result));
     return section;
   }
@@ -937,14 +895,16 @@ function optimalResultCard(progress) {
   ));
   if (result.advancedUnnecessary) section.append(note("이 목표는 일반 재설정으로 진행할 때 평균 총비용이 더 낮습니다."));
   const metrics = [
-    metric("평균 명성치", `${formatHonor(result.expectedHonor)} 명성치`),
+    metric("평균 명성치", formatHonor(result.expectedHonor).replaceAll(",", "")),
     metric("명성치 구매 비용", formatMeso(result.expectedHonorMeso)),
     ...usage,
   ];
   if (state.useAdvanced) metrics.push(metric("재설정 메소", formatMeso(result.expectedMeso)));
   section.append(metricGrid(...metrics));
-  if (useCirculator && hasLocks()) {
-    section.append(note("잠근 줄의 수치를 유지하기 위해 서큘레이터를 사용하지 않습니다."));
+  if (useCirculator && hasLocks() && !satisfied && !finishing &&
+      (state.useAdvanced || state.normalCirculatorCount > 0)) {
+    const item = state.useAdvanced ? "심서큘" : "서큘레이터";
+    section.append(note("재설정할 때는 잠근 줄을 유지합니다. " + item + " 사용 시 잠근 줄의 수치도 바뀔 수 있습니다."));
   }
   if (result.objective !== "meso" && result.honorSaved > 0.5) {
     section.append(resultLine(
@@ -960,105 +920,6 @@ function optimalResultCard(progress) {
   if (unlimitedAbyss && !hasLocks()) {
     section.append(note("평균 비용은 명성치 구매 비용, 심서큘 구매 비용, 재설정 메소의 합계입니다."));
   }
-  return section;
-}
-
-function abilityReachChanceControl(result) {
-  const averageChance = () => result.complete ? 100 : state.method === "abyss"
-    ? Number((calculateAbilityAbyssChanceWithin(result, result.expectedResets) * 100).toFixed(2))
-    : averageEquivalentTargetChancePercent(result.probability);
-  const advanced = state.method === "advanced";
-  const resourceLabel = ["honor", "advanced"].includes(state.method) ? "명성치" : "서큘레이터";
-  const comparison = createReachComparison([
-    { label: state.method === "honor" ? "일반 재설정 횟수" : "재설정 횟수", average: formatAttempts(result.expectedResets) },
-    { label: resourceLabel, average: formatResource(result.expectedResource) },
-    ...(advanced ? [{ label: "비용", average: formatMeso(result.expectedMeso ?? 0), highlight: true }] : []),
-  ]);
-
-  return createReachChanceControl({
-    id: "ability-target-chance-range",
-    className: "ability-reach-control",
-    rangeKey: "ability-target-chance-range",
-    numberKey: "ability-target-chance-number",
-    value: state.targetChancePercent,
-    min: TARGET_CHANCE_MIN,
-    max: TARGET_CHANCE_MAX,
-    average: state.targetChanceAverage,
-    averageValue: averageChance,
-    resetTitle: "평균 재설정 횟수 기준으로 봅니다.",
-    comparison: comparison.node,
-    normalize: normalizeTargetChance,
-    onChange: (value, { average }) => {
-      state.targetChanceAverage = average;
-      if (average) {
-        comparison.update(null);
-        return;
-      }
-      state.targetChancePercent = value;
-      const chance = value / 100;
-      const attempts = result.complete ? 0
-        : state.method === "abyss" ? calculateAbilityAbyssAttemptsForChance(result, chance)
-          : calculateAbilityAttemptsForChance(result.probability, chance);
-      comparison.update(
-        value,
-        formatAttempts(attempts),
-        formatResource(attempts * result.resourcePerReset),
-        advanced ? formatMeso(attempts * (result.mesoPerReset ?? 0)) : null,
-      );
-    },
-    onCommit: () => safeSave(state),
-  });
-}
-
-function resultCard(progress) {
-  if (state.method === "optimal") return optimalResultCard(progress);
-  const result = calculateAbilityExpected({
-    method: state.method,
-    targets: state.targets,
-    swapLower: !valueOnlyMethod() && state.swapLower,
-    halfHonor: state.halfHonor,
-  });
-  const section = createResultCard("기댓값");
-  section.classList.add("ability-result-card");
-  if (result.error) {
-    section.append(element("div", "result-empty", result.error));
-    return section;
-  }
-
-  const metrics = [
-    metric(
-      "1회 재화",
-      result.complete ? "0" : formatResource(result.resourcePerReset),
-      ["honor", "advanced"].includes(state.method)
-        ? `${result.lockCount}줄 잠금${state.halfHonor ? " · 반값" : ""}`
-        : state.method === "miracle" ? "최대 수치 확정" : "옵션·등급 유지",
-    ),
-  ];
-  if (state.method === "advanced") metrics.push(metric("1회 필요 메소", formatMeso(result.mesoPerReset ?? 0)));
-  section.append(
-    abilityReachChanceControl(result),
-    metricGrid(...metrics),
-    ...(result.complete ? [resultLine("현재 상태", "목표 달성", true)] : []),
-    resultLine("1회 성공 확률", result.complete ? "이미 달성" : formatOdds(result.probability), true),
-    resultLine("재설정 방식", state.method === "black" ? "서큘레이터" : ABILITY_RESET_METHODS[state.method].label),
-  );
-  section.append(
-    note(
-      valueOnlyMethod()
-        ? state.method === "black"
-          ? "현재 옵션 종류와 등급은 유지하고 수치만 재설정합니다."
-          : "현재 옵션 종류와 등급은 유지하고 수치만 재설정합니다."
-        : state.swapLower && !state.targets.slice(1).some((target) => target.locked)
-        ? "두 번째와 세 번째 목표는 어느 아랫줄에 등장해도 성공으로 계산합니다."
-        : "각 목표는 지정한 줄에 등장해야 성공으로 계산합니다.",
-    ),
-  );
-  if (state.method === "advanced") section.append(note(
-    "잠근 줄은 확보한 것으로 계산합니다. 나머지 현재 옵션은 공식 분포로 평균하며 동일 결과 재추첨을 반영합니다. 목표 도달 확률별 횟수는 이 평균을 이용한 근사값입니다.",
-  ));
-  if (state.method === "abyss") section.append(note(
-    "현재 수치는 목표 미달 상태의 공식 분포로 평균합니다. 동일 결과 재추첨을 반영하며, 세 줄이 모두 목표에 도달할 때만 새 결과를 적용하는 기준입니다.",
-  ));
   return section;
 }
 
@@ -1079,19 +940,13 @@ function render() {
   jobSearchRenderObserver?.disconnect();
   jobSearchRenderObserver = null;
   actual?.worker?.terminate();
-  if (state.method !== "optimal") {
-    actual = null;
-    stopOptimalStrategyWorker();
-  }
   const grid = element("div", "calculator-grid calculator-grid--ability");
   const controls = element("div", "calculator-column card ability-controls");
   controls.append(setupCard(), targetsCard());
   const progress = element("div", "card ability-progress");
   const result = element("div", "calculator-result");
-  result.append(resultCard(progress));
-  grid.append(controls);
-  if (progress.childElementCount) grid.append(progress);
-  grid.append(result);
+  result.append(optimalResultCard(progress));
+  grid.append(controls, progress, result);
   renderWithFocus(root, [grid]);
 }
 

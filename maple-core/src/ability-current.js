@@ -11,24 +11,28 @@ function subsets(mask, visit) {
 
 // Each layout is in game order. A target's index in the editor is never used
 // as proof that the player actually rolled it in that slot.
-export function currentLinePlanner(options, api, baseline) {
+export function currentLinePlanner(options, api, baseline, capture) {
   const { targets, locked } = options;
   const advanced = api.method === "advanced";
-  const flexible = options.swapLower !== false && !(locked & 6);
-  const abyss = advanced && !locked && options.allowAbyss;
-  const stock = !advanced && !locked && options.allowChaos ? options.chaosCount : 0;
+  const flexible = options.swapLower !== false;
+  const abyss = advanced && options.allowAbyss;
+  const stock = !advanced && options.allowChaos ? options.chaosCount : 0;
+  const trace = capture && options.includeReachModel;
   const full = targets.every(t => t.type);
   const layouts = [targets];
   if (flexible) {
-    if (advanced && !locked && full && options.comparePlacements) {
-      for (const i of [1, 2]) if (targets[i].grade === "legendary") {
-        layouts.push([targets[i], ...targets.filter((_, k) => k !== i)]);
+    if (advanced && !(locked & 1) && full && options.comparePlacements) {
+      for (const i of [1, 2]) if (!(locked & (1 << i)) && targets[i].grade === "legendary") {
+        const layout = targets.slice();
+        [layout[0], layout[i]] = [layout[i], layout[0]];
+        layouts.push(layout);
       }
     }
-    for (const [a, b, c] of [...layouts]) layouts.push([a, c, b]);
+    if (!(locked & 6)) for (const [a, b, c] of [...layouts]) layouts.push([a, c, b]);
   }
   const prefer = (a, b) => (!b || (a && api.compare(a.vector, b.vector) <= 0)) ? a : b;
   const direct = (plan, keep) => ({
+    reach: trace && api.completion(plan, keep),
     vector: api.vector(plan, keep), keep, action: plan.goalMask === keep ? "done" : "reset",
     next: [...plan.decisionsByMask[keep]].reduce((m, [found, held]) =>
       bits(found & ~keep).length === 1 ? m | (held & ~keep) : m, 0),
@@ -45,6 +49,8 @@ export function currentLinePlanner(options, api, baseline) {
     for (const [route, candidate] of Object.entries(routes)) {
       if (!candidate) continue;
       const { guide } = candidate;
+      const economicGuide = trace && { ...guide, unlimited: true, count: null,
+        initialValues: Object.fromEntries(indexes.map(i => [i, byGoal(i)])) };
       if (indexes.length === 1) {
         const i = indexes[0], value = byGoal(i);
         const vector = guide.oneVectors[i + "/" + value];
@@ -52,7 +58,7 @@ export function currentLinePlanner(options, api, baseline) {
         const rule = guide.one.find(r => r.targetIndex === i && r.value === value);
         const wanted = rule.decisions.reduce((m, d) => m | d.keep, 0) & ~(1 << i);
         best = prefer(best, { vector, action: "acquire", keep: held, next: 6 & ~held,
-          types: bits(wanted).map(k => targets[k].type), route });
+          types: bits(wanted).map(k => targets[k].type), route, economicGuide });
       } else {
         const mask = indexes.reduce((m, i) => m | (1 << i), 0);
         const pair = guide.pairs.find(p => p.pairMask === mask);
@@ -64,7 +70,7 @@ export function currentLinePlanner(options, api, baseline) {
           keep: route === "two" ? 0 : held, route,
           next: route === "two" ? bits(held).reduce((m, i) =>
             lines[i].value < targets.find(t => t.type === lines[i].type).minimum ? m | (1 << i) : m, 0) : 1,
-          types: [pair.targets[0].type] });
+          types: [pair.targets[0].type], economicGuide });
       }
     }
     return best;
@@ -77,10 +83,12 @@ export function currentLinePlanner(options, api, baseline) {
     const plan = api.plan(ordered);
     const distributions = ordered.map(t => t.type ? api.values(t.type, t.grade) : [[null, 1]]);
     const anyValue = ordered.map((t, i) => ({ ...t, minimum: Math.min(...distributions[i].map(([v]) => v)) }));
-    function finish(mask) {
-      let best = direct(plan, locked);
+    // A reset preserves the locked lines. A circulator can change every
+    // value, so only the goals still met after that roll may count as done.
+    function finish(mask, required = locked) {
+      let best = direct(plan, required);
       subsets(mask, keep => {
-        if ((keep & locked) === locked) best = prefer(best, direct(plan, keep));
+        if ((keep & required) === required) best = prefer(best, direct(plan, keep));
       });
       return best;
     }
@@ -89,13 +97,15 @@ export function currentLinePlanner(options, api, baseline) {
       if (!models.has(mask)) {
         const states = abilityValueTuples(distributions.map((d, i) => mask & (1 << i) ? d : [[null, 1]]),
           (i, v) => v != null && v >= ordered[i].minimum);
+        const stops = states.map(s => finish(s.mask, 0));
+        const finishes = trace && stops.map(stop => stop.reach);
         if (abyss) {
           if (!full) {
             const repeat = api.otherRepeat(ordered);
             for (const s of states) s.repeatProbability = repeat * s.probability;
           }
           const model = calculateAbilityStationaryPolicy(states, { ...api, preferImprovedResults: true },
-            s => finish(s.mask), s => s.mask === mask);
+            (_, i) => stops[i], s => s.mask === mask);
           const actions = model.actionBands[0].actions;
           // A cheaper stop can leave one line to finish with resets. Do not
           // ask the player to roll every minimum simultaneously in this case.
@@ -105,20 +115,23 @@ export function currentLinePlanner(options, api, baseline) {
             if (k < 0 || actions[k] !== "roll") return null;
             const missing = mask & ~states[k].mask;
             const next = (focus & missing) || missing;
-            return { action: "tune", keep: 0, next, finish: missing & ~next, vector: model.stateValues[k] };
+            return { action: "tune", keep: 0, next,
+              reach: trace && { type: "locked-abyss", model, index: k, finishes },
+              finish: missing & ~next, vector: model.stateValues[k] };
           });
         } else {
           // Ordinary circulators replace all values. After exhaustion, finish
           // by rolling honor with the actual subset of achieved goals locked.
-          const stops = states.map(s => finish(s.mask));
           let best = null;
           subsets(mask, focus => {
             const p = states.reduce((sum, s) => sum + ((s.mask & focus) === focus ? s.probability : 0), 0);
             if (!p || p >= 1 - 1e-12) return;
             const failure = (1 - p) ** stock;
             const vector = Array(9).fill(0);
+            const outcomes = [];
             states.forEach((s, i) => {
               const scale = s.probability * ((s.mask & focus) === focus ? (1 - failure) / p : failure / (1 - p));
+              if (trace) outcomes.push([finishes[i], scale]);
               stops[i].vector.forEach((v, k) => { vector[k] += v * scale; });
             });
             vector[6] = (1 - failure) / p;
@@ -129,7 +142,7 @@ export function currentLinePlanner(options, api, baseline) {
             // Weight each stage's stock success by the chance of reaching it.
             vector[10] = 1;
             vector[11] = 1 - failure;
-            best = prefer(best, { action: "tune", keep: 0, next: focus, vector });
+            best = prefer(best, { action: "tune", keep: 0, next: focus, vector, reach: trace && { type: "locked-chaos", outcomes } });
           });
           models.set(mask, () => best);
         }
@@ -137,11 +150,14 @@ export function currentLinePlanner(options, api, baseline) {
       return models.get(mask)(values);
     }
 
-    function evaluate(held, values) {
-      const key = held + ":" + bits(held).map(i => values[i]).join(",");
-      if (cache.has(key)) return cache.get(key);
+    function evaluate(held, values, required) {
+      // Each initial subset represents a possible lock decision. Keep the
+      // completed lines of that choice until a circulator replaces the tuple.
       const met = bits(held).reduce((m, i) => values[i] >= ordered[i].minimum ? m | (1 << i) : m, 0);
-      let best = finish(met);
+      required ??= met;
+      const key = required + "/" + held + ":" + bits(held).map(i => values[i]).join(",");
+      if (cache.has(key)) return cache.get(key);
+      let best = finish(met, required);
       if ((abyss || stock) && held && best.action !== "done") {
         if (met !== held && (held === plan.goalMask || !advanced)) best = prefer(best, tune(held, values));
         if (held !== plan.goalMask) {
@@ -153,16 +169,25 @@ export function currentLinePlanner(options, api, baseline) {
               const next = slots.map(i => e.values[i] ?? values[i]);
               let choice = null;
               subsets(mask & ~held, added => {
-                const v = evaluate(held | added, next);
-                choice = prefer(choice, { vector: v.vector, keep: held | added });
+                const v = evaluate(held | added, next, required);
+                choice = prefer(choice, { vector: v.vector, keep: held | added, reach: v.reach });
               });
               events.push({ ...e, choice });
             }
           });
           const acquired = solveAbilityAcquisition(events, api.resetCost(bits(held).length), held, api);
-          if (acquired) {
+          // With no item usage, keep the reset-only plan's exact transition
+          // probabilities instead of repricing the same route via value tuples.
+          if (acquired?.vector[advanced ? 7 : 6] > 0) {
             const next = acquired.decisions.reduce((m, d) => m | d.keep, 0) & ~held;
-            best = prefer(best, { action: "acquire", keep: held, next, vector: acquired.vector });
+            let reach;
+            if (trace) {
+              const accepted = new Set(acquired.decisions.filter(d => d.keep !== held).map(d => d.values));
+              reach = { type: "locked-acquire", cost: api.resetCost(bits(held).length),
+                events: events.map(e => ({ probability: e.probability, collision: e.collision,
+                  then: accepted.has(e.values) ? e.choice.reach : null })) };
+            }
+            best = prefer(best, { action: "acquire", keep: held, next, vector: acquired.vector, reach });
           }
         }
       }
@@ -184,7 +209,8 @@ export function currentLinePlanner(options, api, baseline) {
       used.add(t.type);
       return mask | (1 << i);
     }, 0);
-    if (bits(locked).some(i => lines[i]?.type !== targets[i].type || lines[i].value < targets[i].minimum)) {
+    const changed = bits(locked).some(i => lines[i]?.value < targets[i].minimum);
+    if (bits(locked).some(i => lines[i]?.type !== targets[i].type) || (changed && !options.trackCirculatorValues)) {
       throw new Error("잠근 목표를 확인해 주세요.");
     }
     const values = lines.map(t => t?.value ?? null);
@@ -199,8 +225,9 @@ export function currentLinePlanner(options, api, baseline) {
         best = prefer(best, { ...choice, types: bits(choice.next).map(i => layout[i].type) });
       }
     });
-    if (!best || (best.action !== "done" && (baseline.cost < api.cost(best.vector) - 1 ||
+    if (!best || (!changed && best.action !== "done" && (baseline.cost < api.cost(best.vector) - 1 ||
         (best.action === "reset" && best.keep === locked && baseline.cost <= api.cost(best.vector) + 1)))) return baseline;
+    capture?.(best);
     return { action: best.action, keep: best.keep, next: best.next, finish: best.finish, types: best.types, route: best.route,
       cost: api.cost(best.vector), count: best.vector[advanced ? 7 : 9] ?? 0,
       stockChance: !advanced && best.vector[10] > 0 ? best.vector[11] / best.vector[10] : undefined };
