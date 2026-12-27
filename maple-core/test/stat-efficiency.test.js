@@ -3440,3 +3440,30 @@ test("여러 방무 줄을 합성한 뒤 적 방어율에 맞춰 비선형 환�
     null,
   );
 });
+
+test("9레벨당 장비 스탯은 상한 문구와 무관하게 300레벨까지만 한 번 합산한다", () => {
+  const stats = ["STR", "DEX", "INT", "LUK"];
+  for (const [level, groups] of [[285, 31], [287, 31], [288, 32], [300, 33], [315, 33]]) {
+    for (const stat of stats) {
+      for (const amount of [1, 2]) {
+        for (const suffix of ["", " (최대 300레벨)"]) {
+          const line = '캐릭터 기준 9레벨 당 ' + stat + ' +' + amount + suffix;
+          const { attributes } = reconstructCharacterStats({
+            character: { character_class: "캡틴", character_level: level },
+            snapshot: {
+              statData: statData(Object.fromEntries(stats.map(s => ["AP 배분 " + s, 100]))),
+              skillData: [{ character_skill: [{ skill_name: "테스트", skill_level: 1, skill_effect: "" }] }],
+              equipmentData: { item_equipment: [{
+                item_equipment_slot: "엠블렘", additional_potential_option_3: line,
+              }] },
+            },
+            mainStat: "DEX",
+          });
+          for (const s of stats) {
+            assert.equal(attributes[s].base, 100 + (s === stat ? groups * amount : 0), line);
+          }
+        }
+      }
+    }
+  }
+});

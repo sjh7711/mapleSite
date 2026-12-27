@@ -1,3 +1,4 @@
+import { parseLevelPotential, levelPotentialGroups } from "maple-core/potential";
 import type { CharacterPotentialSnapshot, JsonObject } from "./nexon";
 import {
   bossCriticalEffects,
@@ -173,17 +174,16 @@ function flatStatFromTexts(
 ): number {
   let total = 0;
   for (const source of texts) {
+    // Consume a level option before the generic flat-stat match sees its +1 or +2.
+    const perNine = parseLevelPotential(source);
+    if (perNine) {
+      if (perNine.stat === stat) total += levelPotentialGroups(characterLevel) * perNine.amount;
+      continue;
+    }
     for (const match of source.matchAll(
       /(올스탯|STR|DEX|INT|LUK)\s*:?\s*\+\s*(\d+(?:\.\d+)?)(?![\d.]|\s*%)/g,
     )) {
       if (match[1] === "올스탯" || match[1] === stat) total += number(match[2]);
-    }
-    for (const match of source.matchAll(
-      /캐릭터 기준 9레벨 당 (STR|DEX|INT|LUK)\s*\+\s*(\d+(?:\.\d+)?)/g,
-    )) {
-      if (match[1] === stat) {
-        total += Math.floor(characterLevel / 9) * number(match[2]);
-      }
     }
     const all = source.match(/^올스탯\s+(\d+(?:\.\d+)?)\s*증가/);
     if (all) total += number(all[1]);

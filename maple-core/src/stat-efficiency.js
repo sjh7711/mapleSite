@@ -1,3 +1,4 @@
+import { parseLevelPotential, levelPotentialGroups } from "./level-potential.js";
 import {
   CLASS_ALWAYS_ON_COMBAT,
   CRITICAL_REINFORCE_CLASSES,
@@ -242,12 +243,9 @@ function parseEquipmentOptions(lines, characterLevel) {
       continue;
     }
 
-    match = String(line).match(
-      /^캐릭터 기준 9레벨 당 (STR|DEX|INT|LUK) \+(\d+(?:\.\d+)?)$/,
-    );
-    if (match) {
-      result.flat[match[1]] +=
-        Math.floor(characterLevel / 9) * number(match[2]);
+    const perNine = parseLevelPotential(line);
+    if (perNine) {
+      result.flat[perNine.stat] += levelPotentialGroups(characterLevel) * perNine.amount;
       continue;
     }
 

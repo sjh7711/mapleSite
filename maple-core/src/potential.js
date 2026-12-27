@@ -1,6 +1,9 @@
+import { parseLevelPotential, levelPotentialGroups } from "./level-potential.js";
 import { formatApproxMeso } from "./starforce.js";
 import { calculateCharacterIgnoreDefenseEquivalent } from "./stat-efficiency.js";
 import { adjustedNextResultProbability } from "./no-repeat.js";
+
+export { parseLevelPotential, levelPotentialGroups };
 
 export const POTENTIAL_GRADES = {
   rare: { id: 1, label: "레어" },
@@ -913,17 +916,9 @@ function parseNumberMatch(optionName, pattern) {
 
 export function parsePotentialOption(optionName) {
   const metrics = createMetrics();
-  const perNineMatch =
-    optionName.match(
-      /(?:캐릭터 기준 )?9레벨 당 (STR|DEX|INT|LUK) \+(\d+(?:\.\d+)?)/,
-    ) ??
-    optionName.match(
-      /^(STR|DEX|INT|LUK) \+(\d+(?:\.\d+)?) \(캐릭터 기준 9레벨 당\)/,
-    );
-  if (perNineMatch) {
-    metrics.perNineStat[MAIN_STATS.indexOf(perNineMatch[1])] = Number(
-      perNineMatch[2],
-    );
+  const perNine = parseLevelPotential(optionName);
+  if (perNine) {
+    metrics.perNineStat[MAIN_STATS.indexOf(perNine.stat)] = perNine.amount;
     return metrics;
   }
 
@@ -1327,7 +1322,7 @@ export function convertPotentialTargetToEquivalents({
     const level = Number(characterLevel);
     if (Number.isInteger(level) && level >= 1 && level <= 300) {
       mainStatPercent = convertFlatStat(
-        value * Math.floor(level / 9),
+        value * levelPotentialGroups(level),
         MAIN_STATS[PER_NINE_STAT_TARGET_INDEX[targetType]],
       );
     }
@@ -1539,7 +1534,7 @@ function getStatEquivalentScore({
   statEquivalence = STAT_EQUIVALENCE,
 }) {
   if (mainStat === "ALL") {
-    const levelGroups = Math.floor(characterLevel / 9);
+    const levelGroups = levelPotentialGroups(characterLevel);
     const statPercentCoefficients =
       statEquivalence?.statPercentToMainPercentByStat ?? {};
     const flatStatCoefficients =
@@ -1571,7 +1566,7 @@ function getStatEquivalentScore({
   }
   const mainIndex = MAIN_STATS.indexOf(mainStat);
   const resolvedSubStats = normalizeSubStats(subStat, subStats);
-  const levelGroups = Math.floor(characterLevel / 9);
+  const levelGroups = levelPotentialGroups(characterLevel);
   const flatMain =
     state.flatStat[mainIndex] +
     state.flatAllStat +

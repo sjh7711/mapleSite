@@ -1,6 +1,6 @@
 import { publicApiPath } from "./public-api-path.js";
 import { calculatorStorage, isSharedResult, registerResultShareProfile } from "./result-share-state.js";
-import { STAT_EQUIVALENCE } from "maple-core/potential";
+import { STAT_EQUIVALENCE, levelPotentialGroups } from "maple-core/potential";
 import {
   CHARACTER_CONVERSION_CACHE_VERSION,
   FULL_BOSS_DOPING,
@@ -910,7 +910,7 @@ export function xenonMainPercentToDamagePercent(
 
 export function levelTwoStatBonus(characterLevel) {
   const level = Number(characterLevel);
-  return Number.isInteger(level) && level > 0 ? Math.floor(level / 9) * 2 : null;
+  return Number.isInteger(level) && level > 0 ? levelPotentialGroups(level) * 2 : null;
 }
 
 function profileCoefficient(

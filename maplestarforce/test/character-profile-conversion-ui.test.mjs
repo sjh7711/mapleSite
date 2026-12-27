@@ -74,6 +74,7 @@ test("렙당2는 캐릭터 레벨의 9레벨 경계를 적용하고 정보가 �
   assert.equal(levelTwoStatBonus(288), 64);
   assert.equal(levelTwoStatBonus(290), 64);
   assert.equal(levelTwoStatBonus(300), 66);
+  assert.equal(levelTwoStatBonus(315), 66);
   assert.equal(levelTwoStatBonus("290"), 64);
   for (const level of [undefined, null, "", 0, -1, 290.5, NaN]) {
     assert.equal(levelTwoStatBonus(level), null);
