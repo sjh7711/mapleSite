@@ -94,3 +94,35 @@ test("모든 재설정·서큘 후보의 비용을 종료 비용순으로 재합
     });
   }
 });
+
+test("추천 전략의 비용 분포는 매번 같고 0.01%부터 99.99%까지 오름차순이다", () => {
+  for (const advanced of [false,true]) {
+    const opts = { ...settings, useAdvanced: advanced, allowAbyss: advanced, allowChaos: !advanced,
+      chaosCount: 5, targets: advanced ? boss : normal, includeReachModel: true };
+    const result = calculateAbilityOptimalStrategy(opts);
+    const { averageChance, quantiles } = result.goalReach;
+    assert.ok(averageChance > 0 && averageChance < 1);
+    assert.equal(quantiles.length,10001);
+    for (let i=1; i<10000; i++) assert.ok(Number.isFinite(quantiles[i]) && quantiles[i] >= quantiles[i-1]);
+    assert.deepEqual(calculateAbilityOptimalStrategy(opts).goalReach, result.goalReach);
+    const single = calculateAbilityOptimalStrategy({ ...opts, targets: opts.targets.map((t,i) =>
+      ({ ...t, locked:i>0 })), allowChaos:false, allowAbyss:false });
+    const cost = createAbilityRouteSimulationApi(advanced ? "advanced" : "honor").resetCost(2);
+    const price = cost[0] * opts.honorPricePer5000 / 5000 + cost[1];
+    const p = price / single.expectedTotalMeso;
+    const trials = Math.ceil(Math.log(.01)/Math.log1p(-p));
+    assert.equal(single.goalReach.quantiles[9900], price*trials);
+  }
+});
+
+test("서큘로 무료 완성하는 비율이 높아도 소진 후 유료 재설정의 긴 꼬리를 포함한다", () => {
+  const targets = [{...normal[0],locked:true,lockedValue:19},{type:""},{type:""}];
+  const opts = { ...settings, useAdvanced:false, allowAbyss:false, allowChaos:true, chaosCount:60,
+    targets, includeReachModel:true };
+  const roll = calculateAbilityOptimalStrategy(opts);
+  const reset = calculateAbilityOptimalStrategy({ ...opts, allowChaos:false });
+  const miss = .9**60;
+  assert.ok(Math.abs(roll.expectedTotalMeso/reset.expectedTotalMeso - miss) < 1e-10);
+  assert.equal(roll.goalReach.quantiles[9900],0);
+  assert.ok(roll.goalReach.quantiles[9999] > 2 * reset.expectedTotalMeso);
+});

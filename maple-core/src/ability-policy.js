@@ -288,6 +288,7 @@ const done = Object.freeze({ method: "done", v: 0, honor: 0, meso: 0, chaos: 0,
 
 function evaluate(order, settings, previous) {
   const nodes = [];
+  nodes.layer = (previous?.layer ?? -1) + 1;
   for (const s of order) {
     const g = s.group, r = s.best;
     if (!r) nodes[s.id] = done;
@@ -311,102 +312,144 @@ function evaluate(order, settings, previous) {
       }
       nodes[s.id] = r.node;
     }
+    if (r) nodes[s.id].layer = nodes.layer;
   }
   return nodes;
 }
+// Collapse equally distributed continuations before propagating cost CDFs.
+// A geometric step has F(t) = p G(t-c) + (1-p) F(t-c), where G is the
+// mixture after an improvement. Integer price lattices are exact. For finer
+// prices interpolate adjacent bins while preserving the analytic mean.
+function distribution(root) {
+  const cache = new Map([[done, null]]), folded = new Map(), stack = new Set([root]);
+  for (const node of stack) {
+    for (const e of node.arrivals) if (e.node !== done) stack.add(e.node);
+  }
+  // Process in inventory order so the CDF buffer of an expired stock
+  // layer can be reused immediately, even for the maximum item count.
+  for (const entry of [...stack].sort((a,b) => a.layer - b.layer)) {
+    if (cache.has(entry)) continue;
+    const path = [entry];
+    while (path.length) {
+      const node = path.at(-1);
+      const missing = node.arrivals.find(e => !cache.has(e.node));
+      if (missing) { path.push(missing.node); continue; }
+      path.pop();
+      const exits = new Map();
+      for (const { node: child, p } of node.arrivals) {
+        const to = cache.get(child);
+        exits.set(to, (exits.get(to) ?? 0) + p / node.mass);
+      }
+      const edges = Array.from(exits, ([to, p]) => ({ to, p }));
+      const key = [node.unit, node.tries.toPrecision(13),
+        ...edges.map(e => [e.to?.id ?? 0, e.p.toPrecision(13)].join("/")).sort()].join();
+      if (!folded.has(key)) {
+        for (const { to } of edges) if (to) to.users++;
+        folded.set(key, { edges, id: folded.size+1, unit: node.unit, tries: node.tries, users: 0 });
+      }
+      cache.set(node, folded.get(key));
+    }
+  }
+  return { start: cache.get(root), nodes: [...folded.values()] };
+}
 
-// Cost percentiles only. Use the same policy graph as the analytic mean.
-// A zero-price sequence of Chaos rolls is marginalized before sampling.
-function reach(root, average) {
-  const cache = new Map([[done, null]]);
-  // Visit children first without recursing through up to 9,999 inventory layers.
-  const stack = [root];
-  while (stack.length) {
-    const node = stack.at(-1);
-    const missing = node.arrivals.find(e => !cache.has(e.node));
-    if (missing) stack.push(missing.node);
-    else {
-      branch(node);
-      stack.pop();
-    }
-  }
-  function branch(node) {
-    if (cache.has(node)) return cache.get(node);
-    const exits = new Map();
-    for (const { node: child, p } of node.arrivals) {
-      const q = p / node.mass;
-      const dest = branch(child);
-      exits.set(dest, (exits.get(dest) || 0) + q);
-    }
-    const edges = Array.from(exits, ([to, p]) => ({ to, p })).sort((a,b) => b.p - a.p);
-    const result = { edges, unit: node.unit, log: Math.log1p(-1 / Math.max(1, node.tries)) };
-    if (node.method === "chaos") {
-      // Consecutive rolls in one group all point to a single Chaos action
-      // one layer down. Binary jumps keep 9,999 items bounded in memory.
-      result.skip = [];
-      let next = edges.find(e => e.to?.skip);
-      if (next) {
-        edges.splice(edges.indexOf(next), 1);
-        result.skip.push(next);
-        for (let j = 0; next.to.skip[j]; j++) {
-          const jump = next.to.skip[j];
-          next = { to: jump.to, p: next.p * jump.p };
-          result.skip.push(next);
+function costCdf(nodes, step, length) {
+  const pool = [], mix = new Float64Array(length);
+  for (const n of nodes) {
+    n.left = n.users;
+    mix.fill(0);
+    for (const { to, p } of n.edges) {
+      if (to) {
+        const f = to.cdf;
+        for (let i=0; i<length; i++) mix[i] += p * f[i];
+        if (--to.left === 0) {
+          pool.push(f);
+          to.cdf = null;
         }
-      }
-    }
-    cache.set(node, result);
-    return result;
-  }
-  const start = branch(root);
-  cache.clear();
-  if (!start.skip && start.edges.length === 1 && !start.edges[0].to) {
-    const quantiles = Float64Array.from({ length: 10001 }, (_, i) =>
-      start.unit * Math.max(1, Math.ceil(Math.log1p(-Math.min(.999999999, i / 10000)) / start.log)));
-    const averageChance = start.unit ? -Math.expm1(Math.floor(average / start.unit + 1e-10) * start.log) : 1;
-    return { quantiles, averageChance };
-  }
-  const trials = 262144;
-  const costs = new Float64Array(trials);
-  const bases = [2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53,59,61,67,71,73,79,83,89,97];
-  function sample(n, base) {
-    let weight = 1, out = 0;
-    while (n) {
-      weight /= base;
-      out += weight * (n % base);
-      n = Math.floor(n / base);
-    }
-    return out;
-  }
-  let within = 0;
-  for (let i = 1; i <= trials; i++) {
-    let node = start, cost = 0, d = 0;
-    while (node) {
-      let q = sample(i, bases[d++ % bases.length]);
-      if (node.skip) {
-        for (let j = node.skip.length - 1; j >= 0; j--) {
-          const jump = node.skip[j];
-          if (jump && q < jump.p) {
-            q /= jump.p;
-            node = jump.to;
-          }
-        }
-        q -= node.skip[0]?.p ?? 0;
       } else {
-        cost += node.unit * (1 + Math.floor(Math.log(q) / node.log));
-        q = node.edges.length > 1 ? sample(i, bases[d++ % bases.length]) : 0;
+        for (let i=0; i<length; i++) mix[i] += p;
       }
-      const edges = node.edges;
-      let k = 0;
-      while (k + 1 < edges.length && (q -= edges[k].p) > 0) k++;
-      node = edges[k].to;
     }
-    costs[i - 1] = cost;
-    if (cost <= average) within++;
+    const f = n.cdf = pool.pop() ?? new Float64Array(length);
+    const u = n.unit / step;
+    if (!u) {
+      f.set(mix);
+    } else if (u < 1 - 1e-9) {
+      // Sub-bin waits match the first two geometric moments, subject to
+      // non-negative probability at the origin.
+      const mean = n.tries * u;
+      const p = Math.min(1, 1 / (mean + (1-u) / 2));
+      const b = 1 - mean * p;
+      f[0] = b * mix[0];
+      for (let i=1; i<length; i++) f[i] = (1-p)*f[i-1] + b*mix[i] + (p-b)*mix[i-1];
+    } else {
+      const lag = Math.floor(u + 1e-9), part = Math.max(0, u - lag), p = 1 / n.tries;
+      f.fill(0, 0, lag);
+      let prev = 0;
+      for (let j=lag; j<length; j++) {
+        const value = p*mix[j-lag] + (1-p)*f[j-lag];
+        f[j] = part ? value + part * (prev - value) : value;
+        prev = value;
+      }
+    }
   }
-  costs.sort();
-  const quantiles = Float64Array.from({ length: 10001 }, (_, i) => costs[Math.max(0, Math.ceil(i * trials / 10000) - 1)]);
-  return { trials, quantiles, averageChance: within / trials };
+}
+
+function reach(root, average) {
+  if (!average) return { quantiles: new Float64Array(10001), averageChance: 1 };
+  const { start, nodes } = distribution(root);
+  if (start.edges.length === 1 && !start.edges[0].to) {
+    const log = Math.log1p(-1 / Math.max(1, start.tries));
+    const quantiles = Float64Array.from({ length: 10001 }, (_, i) =>
+      start.unit * Math.max(1, Math.ceil(Math.log1p(-Math.min(.999999999, i / 10000)) / log)));
+    return { quantiles, averageChance: -Math.expm1(Math.floor(average / start.unit + 1e-10) * log) };
+  }
+  const gcd = (a,b) => b ? gcd(b, a % b) : a;
+  const tick = nodes.reduce((g,n) => gcd(g, Math.round(n.unit)), 0);
+  const work = mass(nodes.map(n => n.edges.length + 2));
+  const resolution = Math.min(16384, Math.max(1536, Math.floor(24000000 / work)));
+  // A stocked free roll can make the unconditional average arbitrarily
+  // small, even when the fallback still costs thousands of resets.
+  for (const node of nodes) node.paid = node.unit ? 1 :
+    mass(node.edges.map(e => e.p * (e.to?.paid ?? 0)));
+  const scale = average / start.paid;
+  const step = Math.max(tick, scale / resolution);
+  const exact = step === tick;
+  const length = Math.ceil(11 * scale / step) + 2;
+  costCdf(nodes, step, length);
+  const cdf = start.cdf;
+  const quantiles = new Float64Array(10001);
+  let j = 0, width = step;
+  for (let i=1; i<10000; i++) {
+    const q = i / 10000;
+    while (start.cdf[length-1] < q) {
+      width *= 2;
+      costCdf(nodes, width, length);
+      j = 0;
+    }
+    while (j < length-1 && start.cdf[j] < q) j++;
+    quantiles[i] = Math.max(quantiles[i-1], width * j);
+  }
+  // Refine the lower tail: bins that are small relative to the mean can
+  // otherwise be coarse for a 0.01% budget. Prefer the exact price lattice.
+  if (!exact && work < 30000) {
+    let width = step;
+    for (let pass=0; pass<4 && width > tick && quantiles[1] < width * 1024; pass++) {
+      const end = width * 1024;
+      width = Math.max(tick, end / (2 * resolution));
+      const limit = Math.ceil(end / width);
+      costCdf(nodes, width, limit + 1);
+      let k = 0;
+      for (let i=1; i<10000 && quantiles[i] <= end; i++) {
+        while (k < limit && start.cdf[k] < i/10000) k++;
+        quantiles[i] = Math.min(end, k * width);
+      }
+    }
+  }
+  quantiles[10000] = quantiles[9999];
+  const pos = average / step, k = Math.floor(pos + 1e-10);
+  const averageChance = exact ? cdf[k] : cdf[k] + (pos-k)*(cdf[k+1]-cdf[k]);
+  return { quantiles, averageChance };
 }
 
 function describe(s, node, settings) {
