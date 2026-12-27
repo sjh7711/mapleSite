@@ -129,7 +129,7 @@ export function abilityPracticalGuide(guide, progress, onStage) {
     const choices = names.join(", ");
     if (guide.reference) {
       stage.title = f.locked ? "유효옵 한 줄 더 띄우기" : guide.acquisitionLines
-        ? `${lowerFirst ? "두" : "세"} 줄 확보 후 수치작` : "유효옵 한 줄 띄우기";
+        ? `${lowerFirst ? "두" : "세"} 줄 확보 후 ${item} 사용` : "유효옵 한 줄 띄우기";
       const where = f.locked ? "잠그지 않은 아랫줄" : "2·3번째 줄";
       const options = names.length > 1 ? `${choices} 중 하나가` : `${choices} 옵션이`;
       stage.hint = `${where}에 ${legendary}${options} 뜨면 해당 수치를 선택하세요.`;
@@ -270,7 +270,7 @@ export function abilityPracticalGuide(guide, progress, onStage) {
         stage.nextLabel = "잠금 후 다음";
       }
     } else {
-      stage.title = lowerOnly ? `아랫줄 두 개 ${item} 수치작` : `${item}로 수치작`;
+      stage.title = lowerOnly ? `아랫줄 두 개를 맞추기 위해 ${item} 사용` : `${item} 사용`;
       const needed = globalMask(pair, (lowerOnly ? 6 : 7) & ~choice.mask);
       stage.rows.forEach((row, i) => { row.priority = Boolean(needed & (1 << i)); });
       stage.exhaust = () => move(toFinish(structuredClone(f), pair));
@@ -319,14 +319,14 @@ export function abilityPracticalGuide(guide, progress, onStage) {
         const firstHit = path.some(s => s.kind === "reference" && s.slots[0].value !== null);
         if (firstHit) order.push(`첫 줄에 함께 뜬 ${last} 수치 반영`);
         if (path.some(s => s.tuned) || (!done && !finish && stage.firstAction !== "direct")) {
-          order.push(firstHit ? `${item}로 수치작` : `${item}로 아랫줄 두 개 수치작`);
+          order.push(firstHit ? `${item} 사용` : `아랫줄 두 개의 목표 수치까지 ${item} 사용`);
         }
         if (!firstHit && !done && !finish) {
           order.push(last ? `아랫줄 잠그고 ${reset} 첫 줄 ${last} 맞추기` : `아랫줄 잠그고 ${reset} 첫 줄 마무리`);
         }
       } else if (guide.reference) {
         order.push(`두 줄 잠그고 첫 줄에 ${last || "남은 유효옵"} 띄우기`);
-        if (!done && stage.firstAction !== "direct") order.push(`필요하면 ${item}로 수치작`);
+        if (!done && stage.firstAction !== "direct") order.push(`필요하면 ${item} 사용`);
       } else {
         if (pair?.practical.mode === "all") order.push(`${last}까지 세 종류 확보`);
         const limit = guide.unlimited ? "" : ` 최대 ${guide.count.toLocaleString("ko-KR")}개`;

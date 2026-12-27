@@ -181,7 +181,7 @@ function appendStageRow(board, grade, row, stage) {
   const header = element(quick ? "button" : "div", "ability-lock-board__row");
   header.dataset.key = `ability-board-lock-${line}`;
   if (grade) header.dataset.grade = grade.id;
-  const status = done ? "달성" : locked ? "잠금 중" : !editable ? "대기"
+  const status = done ? "달성" : locked ? "잠금" : !editable ? "대기"
     : quick && selected ? "선택 취소" : row.simultaneous ? "동시 잠금"
     : quick ? "추천 잠금" : tuning ? "수치 변경" : value !== null ? "수치 수정"
     : row.optional ? "있으면 입력" : priority ? "우선 확보" : "수치 입력";
@@ -408,7 +408,7 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
     if (interim) button.setAttribute("aria-expanded", String(pending));
     else button.setAttribute("aria-pressed", String(locked));
     button.disabled = !result && !locked;
-    const status = row.accepted ? "수치 유지" : locked ? "잠금 중" : recommended ? "추천 잠금"
+    const status = row.accepted ? "수치 유지" : locked ? "잠금" : recommended ? "추천 잠금"
       : pending && reached ? "목표 달성" : pending ? "종류 확보" : interim ? "우선 확보" : "잠금";
     button.title = interim ? pending ? "확보 취소" : "목표 수치를 잠그지 않고 다음 단계 확인"
       : locked ? "잠금 해제" : "목표 수치를 달성한 줄만 잠그세요.";

@@ -719,8 +719,15 @@
   gap: 4px;
 }
 
-.page--ability .ability-current__line .ability-board-values__options {
+.page--ability .ability-current__bottom {
   grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.page--ability .ability-current__line .ability-board-values__options {
   gap: 5px;
 }
 
@@ -732,6 +739,50 @@
 
 .page--ability .ability-current__slots .chip[aria-pressed="true"] {
   opacity: 1;
+}
+
+.page--ability .ability-current__line[data-lock="recommended"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.page--ability .ability-current__line[data-lock] .ability-board-values__options {
+  gap: 4px;
+}
+
+.page--ability .ability-current__line[data-lock] .ability-board-values__options .chip {
+  min-width: 34px;
+  padding-inline: 5px;
+}
+
+.page--ability .ability-current__line .ability-current__lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  min-width: 88px;
+  font-weight: 800;
+  white-space: nowrap;
+  border-color: var(--accent);
+  background: #ffc107;
+  color: #211800;
+}
+
+.page--ability .ability-current__line .ability-current__lock[aria-pressed="true"] {
+  border-color: var(--line);
+  background: var(--line);
+  color: var(--text-strong);
+}
+
+.page--ability .ability-current__line .ability-current__lock:hover {
+  border-color: var(--text-strong);
+}
+
+.page--ability .ability-current__line[data-lock="confirmed"] .chip:disabled[aria-pressed="true"] {
+  opacity: 1;
+  color: var(--text-strong);
+  border-color: var(--muted);
 }
 
 @container ability-board (max-width: 320px) {
