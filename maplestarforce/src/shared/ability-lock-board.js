@@ -24,12 +24,17 @@ export function lowerAbilityValues(target, line, advanced) {
     .filter(value => value < target.minimum).reverse();
 }
 
-export function remainingAbilityTargets(state) {
+export function remainingAbilityTargets(state, accepted) {
   const targets = state.targets.map(t => t.locked && t.acceptedValue != null
     ? { ...t, minimum: t.acceptedValue } : t);
   // The advanced route can put the first editor goal in a lower slot.
   const first = targets.findIndex(t => t.type === state.acceptedFirstType && t.grade === "legendary");
   if (first > 0) [targets[0], targets[first]] = [targets[first], targets[0]];
+  // Normal circulators can finish with either lower option in the other
+  // position. Preserve the observed lock without reordering the saved goals.
+  if (!state.useAdvanced && (accepted?.[1]?.slot === 2 || accepted?.[2]?.slot === 1)) {
+    [targets[1], targets[2]] = [targets[2], targets[1]];
+  }
   return targets;
 }
 
@@ -234,7 +239,7 @@ function stagePlan(state, stage) {
   return { rows, hint: stage.hint, acquiring: stage.acquiring };
 }
 
-function strategyOrder(state, result, rows, acquiring, exhausted) {
+export function strategyOrder(state, result, rows, acquiring, exhausted) {
   if (!result) return ["진행 순서를 계산하고 있습니다."];
   const order = [];
   if (exhausted) order.push(`${exhausted.name} 확보 후 서큘레이터 소진`);
@@ -354,7 +359,7 @@ export function remainingCirculators(state, result, stage, singleExhausted) {
   return usage ? usage.abyss ?? 0 : null;
 }
 
-export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, acquiredValue = null, onAcquire, stage, onAccept, onUndoAccept, singleExhausted, onCirculatorEstimate, onOpenLines }) {
+export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, acquiredValue = null, onAcquire, stage, onAccept, onUndoAccept, singleExhausted, onCirculatorEstimate }) {
   const { rows, hint, acquiring } = stage ? stagePlan(state, stage) : abilityLockPlan(state, result);
   const acquired = rows.find(row => row.interim && row.line === acquiredLine);
   const firstStep = result?.steps?.[0];
@@ -368,7 +373,6 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   const context = state.presetMode && job ? `${job} · ${state.presetMode === "hunt" ? "사냥용" : "보스용"}`
     : `${rows.filter(row => row.locked).length} / ${rows.length}줄 잠금`;
   head.append(element("h3", "ability-strategy-title", title), element("span", "", context));
-  if (onOpenLines) head.append(stageAction("실제 줄 입력", onOpenLines, "lines"));
   const remaining = remainingAbilityCost(state, result, stage, acquired?.line, acquiredValue);
   const count = reached ? 0 : remainingCirculators(state, result, stage, singleExhausted);
   board.append(head, abilityEstimates(state, remaining, count, onCirculatorEstimate));
@@ -480,15 +484,15 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   return board;
 }
 
-export function abilityEstimates(state, remaining, count, onCirculatorEstimate, stockChance) {
+export function abilityEstimates(state, remaining, count, onCirculatorEstimate, stockChance, pending = "계산 중…") {
   const estimates = element("div", "ability-lock-board__estimates");
   estimates.setAttribute("aria-live", "polite");
   const cost = element("div", "ability-lock-board__cost");
   cost.append(element("span", "", "목표 완성까지 남은 평균 비용"),
-    element("strong", "", Number.isFinite(remaining) ? formatMeso(remaining) : "계산 중…"));
+    element("strong", "", Number.isFinite(remaining) ? formatMeso(remaining) : pending));
   estimates.append(cost);
   if (state.useCirculator) {
-    const estimate = count == null ? "계산 중…" : formatCirculatorCount(count);
+    const estimate = count == null ? pending : formatCirculatorCount(count);
     onCirculatorEstimate?.(estimate);
     const usage = element("div", "ability-lock-board__circulators");
     if (!state.useAdvanced) usage.title = "보유량 제한 없이 추천 단계의 목표 수치를 모두 맞출 때까지 필요한 평균 개수입니다.";
