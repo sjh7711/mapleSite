@@ -757,6 +757,16 @@
   gap: 5px;
 }
 
+.page--ability .ability-current__line .ability-board-values__options .chip:disabled {
+  background-color: transparent;
+  border-color: var(--line);
+  opacity: .68;
+}
+
+.page--ability .ability-current__line .ability-board-values__options:has(:disabled) .chip:enabled[aria-pressed="false"] {
+  color: var(--text-strong);
+}
+
 .page--ability .ability-current__line .chip {
   padding-inline: 7px;
   min-width: 35px;
