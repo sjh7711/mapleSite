@@ -281,7 +281,7 @@ function strategyOrder(state, result, rows, acquiring, exhausted) {
   return order;
 }
 
-function orderDetails(lines, stage) {
+export function orderDetails(lines, stage) {
   const details = element("details", "compact-details ability-order-summary");
   details.dataset.detailsKey = "ability-order";
   const summary = element("summary", "", "전체 순서 요약");
@@ -335,15 +335,14 @@ export function formatCirculatorCount(value) {
   return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}개`;
 }
 
-function formatStockChance(average, stock) {
-  const chance = calculateAbilityChaosChanceWithin(average, stock);
+function formatStockChance(average, stock, chance = calculateAbilityChaosChanceWithin(average, stock)) {
   const percent = (chance * 100).toFixed(2);
   if (percent === "100.00" && average > 1) return "99.99% 초과";
   if (percent === "0.00" && chance > 0) return "0.01% 미만";
   return percent + "%";
 }
 
-function remainingCirculators(state, result, stage, singleExhausted) {
+export function remainingCirculators(state, result, stage, singleExhausted) {
   if (singleExhausted || result?.complete || stage?.kind === "done" || stage?.kind === "honor") return 0;
   if (!state.useAdvanced) {
     if (stage?.chaosAverage != null) return stage.chaosAverage;
@@ -355,7 +354,7 @@ function remainingCirculators(state, result, stage, singleExhausted) {
   return usage ? usage.abyss ?? 0 : null;
 }
 
-export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, acquiredValue = null, onAcquire, stage, onAccept, onUndoAccept, singleExhausted, onCirculatorEstimate }) {
+export function abilityLockBoard({ title, job, state, result, onToggle, acquiredLine, acquiredValue = null, onAcquire, stage, onAccept, onUndoAccept, singleExhausted, onCirculatorEstimate, onOpenLines }) {
   const { rows, hint, acquiring } = stage ? stagePlan(state, stage) : abilityLockPlan(state, result);
   const acquired = rows.find(row => row.interim && row.line === acquiredLine);
   const firstStep = result?.steps?.[0];
@@ -369,31 +368,10 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   const context = state.presetMode && job ? `${job} · ${state.presetMode === "hunt" ? "사냥용" : "보스용"}`
     : `${rows.filter(row => row.locked).length} / ${rows.length}줄 잠금`;
   head.append(element("h3", "ability-strategy-title", title), element("span", "", context));
-  const estimates = element("div", "ability-lock-board__estimates");
-  estimates.setAttribute("aria-live", "polite");
-  const cost = element("div", "ability-lock-board__cost");
+  if (onOpenLines) head.append(stageAction("실제 줄 입력", onOpenLines, "lines"));
   const remaining = remainingAbilityCost(state, result, stage, acquired?.line, acquiredValue);
-  cost.append(element("span", "", "목표 완성까지 남은 평균 비용"),
-    element("strong", "", Number.isFinite(remaining) ? formatMeso(remaining) : "계산 중…"));
-  estimates.append(cost);
-  if (state.useCirculator) {
-    const count = reached ? 0 : remainingCirculators(state, result, stage, singleExhausted);
-    const estimate = count == null ? "계산 중…" : formatCirculatorCount(count);
-    onCirculatorEstimate?.(estimate);
-    const usage = element("div", "ability-lock-board__circulators");
-    if (!state.useAdvanced) usage.title = "보유량 제한 없이 추천 단계의 목표 수치를 모두 맞출 때까지 필요한 평균 개수입니다.";
-    usage.append(element("span", "", state.useAdvanced ? "예상 심서큘 필요량" : "예상 서큘레이터 필요량"),
-      element("strong", "", estimate));
-    estimates.append(usage);
-    if (!state.useAdvanced && count > 0) {
-      const chance = element("div", "ability-lock-board__chance");
-      chance.title = "목표 옵션을 확보한 뒤 입력한 서큘레이터 보유량 안에 이번 단계의 목표 수치를 모두 맞출 확률입니다.";
-      chance.append(element("span", "", "보유량 내 성공 확률"),
-        element("strong", "", formatStockChance(count, state.normalCirculatorCount)));
-      estimates.append(chance);
-    }
-  }
-  board.append(head, estimates);
+  const count = reached ? 0 : remainingCirculators(state, result, stage, singleExhausted);
+  board.append(head, abilityEstimates(state, remaining, count, onCirculatorEstimate));
   if (onUndoAccept || exhausted) {
     const nav = element("div", "ability-lock-board__stage");
     nav.append(element("strong", "", exhausted ? "남은 목표 달성" : "기존 수치 유지"),
@@ -500,4 +478,30 @@ export function abilityLockBoard({ title, job, state, result, onToggle, acquired
   }
   board.append(orderDetails(stage?.order ?? strategyOrder(state, result, rows, acquiring, exhausted), stage));
   return board;
+}
+
+export function abilityEstimates(state, remaining, count, onCirculatorEstimate, stockChance) {
+  const estimates = element("div", "ability-lock-board__estimates");
+  estimates.setAttribute("aria-live", "polite");
+  const cost = element("div", "ability-lock-board__cost");
+  cost.append(element("span", "", "목표 완성까지 남은 평균 비용"),
+    element("strong", "", Number.isFinite(remaining) ? formatMeso(remaining) : "계산 중…"));
+  estimates.append(cost);
+  if (state.useCirculator) {
+    const estimate = count == null ? "계산 중…" : formatCirculatorCount(count);
+    onCirculatorEstimate?.(estimate);
+    const usage = element("div", "ability-lock-board__circulators");
+    if (!state.useAdvanced) usage.title = "보유량 제한 없이 추천 단계의 목표 수치를 모두 맞출 때까지 필요한 평균 개수입니다.";
+    usage.append(element("span", "", state.useAdvanced ? "예상 심서큘 필요량" : "예상 서큘레이터 필요량"),
+      element("strong", "", estimate));
+    estimates.append(usage);
+    if (!state.useAdvanced && count > 0) {
+      const chance = element("div", "ability-lock-board__chance");
+      chance.title = "목표 옵션을 확보한 뒤 입력한 서큘레이터 보유량 안에 이번 단계의 목표 수치를 모두 맞출 확률입니다.";
+      chance.append(element("span", "", "보유량 내 성공 확률"),
+        element("strong", "", formatStockChance(count, state.normalCirculatorCount, stockChance)));
+      estimates.append(chance);
+    }
+  }
+  return estimates;
 }

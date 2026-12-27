@@ -1,9 +1,16 @@
-import { calculateAbilityOptimalStrategy, recommendedAbilityStrategy } from "maple-core/ability";
+import { calculateAbilityOptimalStrategy, createAbilityLinePlanner, recommendedAbilityStrategy } from "maple-core/ability";
 import { calculateAbilityStrategyReach } from "maple-core/ability-route-reach";
 
+let linePlanner;
 self.onmessage = ({ data }) => {
   const { requestId, key, options } = data ?? {};
   try {
+    // The line editor has a dedicated worker for the lifetime of its settings.
+    if (data.lines) {
+      linePlanner ??= createAbilityLinePlanner(options, data.baseline);
+      self.postMessage({ requestId, result: linePlanner(data.lines) });
+      return;
+    }
     const result = calculateAbilityOptimalStrategy({ ...options, includeReachModel: true });
     if (!result.error && !result.complete) {
       const strategy = recommendedAbilityStrategy(result, options.useAdvanced);

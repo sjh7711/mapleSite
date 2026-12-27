@@ -680,10 +680,60 @@
 }
 
 .page--ability .ability-lock-board__stage .chip,
+.page--ability .ability-lock-board__head .chip,
+.page--ability .ability-current__line .chip,
 .page--ability .ability-board-values .chip {
   font-size: .8rem;
   min-height: 32px;
   padding: 5px 9px;
+}
+
+.page--ability .ability-current .ability-lock-board__stage strong {
+  margin-right: auto;
+}
+
+.page--ability .ability-current__help {
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1.5;
+}
+
+.page--ability .ability-current .ability-current__line {
+  grid-template-columns: 2.4rem minmax(0, 1fr) auto;
+  gap: 7px;
+  padding: 9px;
+}
+
+.page--ability .ability-current__select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: .85rem;
+}
+
+.page--ability .ability-current__line .ability-board-values__options {
+  grid-column: 1 / -1;
+  gap: 5px;
+}
+
+.page--ability .ability-current__line .chip {
+  padding-inline: 7px;
+}
+
+@container ability-board (max-width: 300px) {
+  .page--ability .ability-current__line .ability-option__action {
+    padding-inline: 0;
+  }
+
+  .page--ability .ability-current__select {
+    padding-inline: 3px;
+    font-size: .8rem;
+  }
 }
 
 .page--ability .ability-option small {
