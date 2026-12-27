@@ -29,6 +29,23 @@ export function lowerLinesFirst(plan) {
   return plan.action !== "done" && Boolean(plan.next & 0b110) && !(plan.next & 1);
 }
 
+export function priorityHint(plan, targets, showSlots) {
+  if (!plan.priorityType || plan.action !== "reset" || plan.types.length !== 2) return "";
+  const describe = type => {
+    const index = targets.findIndex(t => t.type === type);
+    const target = targets[index];
+    const maximum = getAbilityTargetValues(type, index, "advanced", target.grade).at(-1);
+    const unit = getAbilityOption(type).unit ?? "";
+    const atLeast = target.minimum < maximum ? " 이상" : "";
+    const where = showSlots ? formatSlots(plan.positions[type]) + " " : "";
+    return where + strategyTargetName(target) + " " + target.minimum + unit + atLeast;
+  };
+  const other = plan.types.find(type => type !== plan.priorityType);
+  const alternative = describe(other);
+  const particle = alternative.endsWith("%") ? "가" : alternative.endsWith("이상") ? "이" : "";
+  return describe(plan.priorityType) + " 우선 확보 · " + alternative + particle + " 먼저 떠도 잠금";
+}
+
 function instructions(plan, lines, targets, advanced, confirmed, swapLower) {
   const reset = (plan.method ? plan.method === "advanced" : advanced) ? "고급 재설정" : "명성치 재설정";
   const item = advanced ? "심서큘" : "서큘레이터";
@@ -65,7 +82,8 @@ function instructions(plan, lines, targets, advanced, confirmed, swapLower) {
     const options = separate
       ? plan.types.map(type => formatSlots(plan.positions[type]) + " " + strategyTargetName({ type })).join(" 또는 ")
       : where + (names || "남은 목표");
-    order.push(reset + "으로 " + options + (separate ? "" : choice) + goal);
+    const priority = priorityHint(plan, targets, showSlots);
+    order.push(priority ? reset + " · " + priority : reset + "으로 " + options + (separate ? "" : choice) + goal);
     if (plan.route === "three" && !(plan.next & 1)) order.push("아랫줄 두 개를 잠그고 첫 줄 유효옵 띄우기");
     if (plan.count > 0) order.push("필요하면 " + item + " 사용");
   }
@@ -265,12 +283,13 @@ export function actualLineBoard({ title, state, options, result, session, job,
     const canReroll = t.locked && (plan?.action === "tune" || session.rolling);
     const keep = !confirmed && plan?.action !== "done" && !!(plan?.keep & bit);
     const tune = plan?.action === "tune" && !!(plan.next & bit);
-    const priority = !pick && plan?.action !== "tune" && plan?.types?.includes(t.type);
+    const candidate = !pick && plan?.action !== "tune" && plan?.types?.includes(t.type);
+    const priority = candidate && (!plan.priorityType || plan.priorityType === t.type);
     const grade = !i || pick?.value == null ? t.grade : [t.grade, "legendary", "unique", "epic"].find(g =>
       getAbilityTargetValues(t.type, i, "advanced", g).includes(pick.value)) ?? t.grade;
     const status = prelocked ? (t.acceptedValue != null || t.keepCurrent ? "수치 유지" : "")
       : plan?.action === "done" ? "달성" : keep ? "" : tune ? "서큘"
-      : confirmed ? "" : priority ? "우선 확보" : pick?.slot == null && pick ? "줄 선택" : pick && pick.value == null ? "수치 선택"
+      : confirmed ? "" : priority ? "우선 확보" : candidate ? "뜨면 잠금" : pick?.slot == null && pick ? "줄 선택" : pick && pick.value == null ? "수치 선택"
       : pick && plan && plan.action !== "tune" ? "재설정" : "";
     const row = element("div", "ability-lock-board__row ability-current__line");
     row.dataset.priority = String(Boolean(!prelocked && plan?.action !== "done" && (tune || priority)));

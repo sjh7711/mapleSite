@@ -452,6 +452,25 @@ function reach(root, average) {
   return { quantiles, averageChance };
 }
 
+// A hit is only a lock alternative when the next action keeps it along
+// with the existing locks. Compare the remaining costs, not the roll odds.
+function firstLockChoice(reset, settings, types) {
+  if (types.size !== 2) return;
+  const candidates = new Map([...types].map(type => [type, { type, low: Infinity, high: -Infinity }]));
+  for (const { to } of reset.edges) {
+    const added = to.group.mask & ~reset.keep;
+    if (size(added) !== 1 || !(to.met & added)) continue;
+    const goal = to.group.codes[bits(added)[0]] % 3;
+    const candidate = candidates.get(settings.targets[goal].type);
+    if (!candidate) continue;
+    if (to.best?.keep !== (reset.keep | added) || to.v >= reset.v || close(to.v, reset.v)) return;
+    candidate.low = Math.min(candidate.low, to.v);
+    candidate.high = Math.max(candidate.high, to.v);
+  }
+  const [first, second] = [...candidates.values()].sort((a, b) => a.low - b.low);
+  if (Number.isFinite(second.low) && first.high < second.low && !close(first.high, second.low)) return first.type;
+}
+
 function describe(s, node, settings) {
   const cost = node.honor * settings.honorPricePer5000 / 5000 + node.meso + node.abyss * settings.abyssPrice;
   const count = settings.useAdvanced ? node.abyss : node.use ? node.need / node.use : 0;
@@ -477,7 +496,8 @@ function describe(s, node, settings) {
   }
   const discard = !next && (s.group.mask & ~r.keep);
   if (discard) return { ...common, keep: r.keep, next: discard, action: "release" };
-  return { ...common, keep: r.keep, next, positions, types: settings.targets.filter(t => types.has(t.type)).map(t => t.type), action: acquire ? "acquire" : "reset" };
+  const priorityType = !acquire && firstLockChoice(r, settings, types);
+  return { ...common, ...(priorityType ? { priorityType } : {}), keep: r.keep, next, positions, types: settings.targets.filter(t => types.has(t.type)).map(t => t.type), action: acquire ? "acquire" : "reset" };
 }
 
 export function automaticAbilityPolicy(settings, makeApi, inspect) {

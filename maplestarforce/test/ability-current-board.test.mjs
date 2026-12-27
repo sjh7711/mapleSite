@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { applyAbilityLock, boardOrder, startingOrder, positionChoices, changePosition, lowerLinesFirst } from "../src/shared/ability-current-board.js";
+import { calculateAbilityOptimalStrategy, createAbilityLinePlanner } from "maple-core/ability";
+import { priorityHint, applyAbilityLock, boardOrder, startingOrder, positionChoices, changePosition, lowerLinesFirst } from "../src/shared/ability-current-board.js";
 import { remainingAbilityTargets } from "../src/shared/ability-lock-board.js";
 
 const targets = ["passive-level", "cooldown-skip", "boss-damage"].map(type => ({ type, grade: "legendary" }));
@@ -140,4 +141,21 @@ test("목표와 추천 모두 실제 위치와 수치를 보존하며 잠금을 
   assert.deepEqual(clear.picks, [null,null,null]);
   assert.deepEqual(applyAbilityLock(goals, undefined, 1),
     applyAbilityLock(goals, [null, {slot:1,value:20}, null], 1));
+});
+
+test("캡틴 보공 잠금 시 상추뎀을 먼저 추천하고 재사용도 목표 수치면 잠근다", () => {
+  const targets = ["cooldown-skip", "abnormal-damage", "boss-damage"].map((type, i) => ({
+    type, minimum:[20,8,10][i], grade:i ? "unique" : "legendary", locked:i===2,
+  }));
+  const opts = { targets, useAdvanced:false, optimizePositions:true, honorPricePer5000:3000000, abyssPrice:220000000 };
+  const { currentPlan } = calculateAbilityOptimalStrategy(opts);
+  const hint = "상추뎀 8% 우선 확보 · 재사용 20%가 먼저 떠도 잠금";
+  assert.equal(priorityHint(currentPlan, targets, false), hint);
+  const boss = { type:"boss-damage", value:10 };
+  const plan = createAbilityLinePlanner({ ...opts, targets:targets.map(t => ({ ...t, locked:false })) });
+  assert.equal(priorityHint(plan([null,null,boss]), targets, false), hint);
+  assert.equal(plan([{ type:"cooldown-skip", value:20 },null,boss]).keep,5);
+  assert.equal(plan([null,{ type:"abnormal-damage", value:8 },boss]).keep,6);
+  const stocked = calculateAbilityOptimalStrategy({ ...opts, allowChaos:true, chaosCount:120 });
+  assert.equal(priorityHint(stocked.currentPlan, targets, false), "");
 });
