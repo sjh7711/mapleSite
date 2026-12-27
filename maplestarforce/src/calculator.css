@@ -5007,10 +5007,25 @@ html[data-equipment-tooltip-layout] {
     padding: 14px;
   }
 
-  /* 설정과 진행 순서를 왼쪽에 쌓고 기댓값은 오른쪽 두 행에 걸쳐 유지한다. */
+  /* 왼쪽 설정이 길어져도 오른쪽 카드는 기댓값 높이에 맞춰 이어진다. */
+  .page--ability .calculator-grid--ability {
+    grid-template-areas:
+      "controls result"
+      "controls progress";
+    grid-template-rows: auto 1fr;
+  }
+
+  .page--ability .ability-controls {
+    grid-area: controls;
+  }
+
   .page--ability .calculator-grid--ability .calculator-result {
-    grid-column: 2;
-    grid-row: 1 / span 2;
+    grid-area: result;
+    position: static;
+  }
+
+  .page--ability .ability-progress {
+    grid-area: progress;
   }
 }
 

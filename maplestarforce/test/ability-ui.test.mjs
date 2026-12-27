@@ -302,11 +302,14 @@ test("목표를 선택하지 않으면 계산을 멈추고 두 결과 영역에 
   assert.match(optimal, /progress\.append\(element\("h2", "", title\)[\s\S]*?section\.append\(element\("div", "result-empty", message\)\)/u);
 });
 
-test("태블릿에서는 기댓값을 우측에 두고 모바일에서만 한 열로 배치한다", async () => {
+test("태블릿에서 오른쪽 기댓값 아래에 추천 진행 순서를 두고 모바일에서만 한 열로 배치한다", async () => {
   const css = await read("../src/calculator.css");
   const tablet = css.slice(css.indexOf("@media (min-width: 761px) and (max-width: 1040px)"), css.indexOf("@media (max-width: 1040px)"));
   assert.match(tablet, /\.calculator-grid\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) [\d.]+%/u);
-  assert.match(tablet, /\.calculator-grid--ability \.calculator-result\s*\{[^}]*grid-column: 2;\s*grid-row: 1 \/ span 2;/u);
+  assert.match(tablet, /grid-template-areas:\s*"controls result"\s*"controls progress";\s*grid-template-rows: auto 1fr;/u);
+  assert.match(tablet, /\.ability-controls\s*\{\s*grid-area: controls;/u);
+  assert.match(tablet, /\.calculator-result\s*\{\s*grid-area: result;\s*position: static;/u);
+  assert.match(tablet, /\.ability-progress\s*\{\s*grid-area: progress;/u);
   assert.match(css, /@media \(max-width: 760px\)[\s\S]*?\.page--calculator \.calculator-grid\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\);/u);
   assert.match(css, /\.ability-result-card \.metric-grid\s*\{[^}]*flex-wrap: wrap;/u);
   assert.match(css, /\.ability-result-card \.metric\s*\{[^}]*min-inline-size: max-content;/u);
