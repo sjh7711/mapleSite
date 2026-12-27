@@ -712,6 +712,12 @@ function setupCard() {
   methods.setAttribute("role", "group");
   methods.setAttribute("aria-label", "재설정 방식");
 
+  const halfHonor = switchButton(
+    "어빌 반값 선데이",
+    state.halfHonor,
+    () => update(() => { state.halfHonor = !state.halfHonor; }),
+    { key: "ability-half-honor", disabled: !["honor", "advanced", "optimal"].includes(state.method) },
+  );
   const useOptimal = switchButton("최적 전략", isOptimal, () => selectMethod(isOptimal ? family : "optimal", family),
     { key: "ability-use-optimal" });
   const circulatorMethod = family === "honor" ? "black" : "abyss";
@@ -723,7 +729,7 @@ function setupCard() {
   }, { key: "ability-use-circulator", disabled: !isOptimal && locked });
   if (!isOptimal && locked) useCirculator.title = "잠금을 모두 해제하면 서큘레이터를 사용할 수 있습니다.";
   const options = element("div", isOptimal ? "ability-strategy-options" : "ability-reset-options");
-  const toggleRow = chipRow(useOptimal, useCirculator);
+  const toggleRow = chipRow(halfHonor, useOptimal, useCirculator);
   toggleRow.classList.add("ability-reset-toggles");
   options.append(toggleRow);
 
@@ -781,13 +787,7 @@ function targetsCard() {
     () => update(() => { state.swapLower = !state.swapLower; }),
     { key: "ability-swap-lower", disabled: lowerLocked || valueOnlyMethod() },
   );
-  const halfHonor = switchButton(
-    "어빌 반값 선데이",
-    state.halfHonor,
-    () => update(() => { state.halfHonor = !state.halfHonor; }),
-    { key: "ability-half-honor", disabled: !["honor", "advanced", "optimal"].includes(state.method) },
-  );
-  const targetSwitches = chipRow(order, halfHonor);
+  const targetSwitches = chipRow(order);
   targetSwitches.classList.add("ability-order");
   const controls = element("div", "ability-target-list");
   controls.append(...[0, 1, 2].map(targetRow));
