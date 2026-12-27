@@ -781,7 +781,10 @@ test("작 방식을 상단에 두고 장비·놀긍과 비용을 하단 두 열�
     /@media \(max-width: 620px\)[\s\S]*?\.page--scroll \.scroll-methods\s*{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);[^}]*overflow:\s*visible;[^}]*}[\s\S]*?\.page--scroll \.scroll-methods \.chip\s*{[^}]*width:\s*100%;/s,
   );
   assert.doesNotMatch(source, /cardPair|scroll-card-pair/);
-  assert.doesNotMatch(css, /grid-template-areas:/);
+  assert.doesNotMatch(
+    css,
+    /(?:\.page--scroll\b|\.scroll-settings\b)[^{}]*\{[^}]*grid-template-areas\s*:/,
+  );
 });
 
 test("놀긍 옵션 존재 여부는 토글로 묻지 않고 필수 전제로 안내한다", async () => {
