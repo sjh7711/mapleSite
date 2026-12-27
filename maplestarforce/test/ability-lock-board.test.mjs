@@ -684,7 +684,7 @@ test("고급 재설정은 아랫줄 두 개를 잠그고 첫 줄의 남은 유�
   assert.match(stage.order[1], /잠그고.*유효옵/);
   assert.equal(stage.order.length, 4);
   assert.match(stage.order[2], /두 줄 잠그고 첫 줄에 남은 유효옵 띄우기/);
-  assert.match(stage.order[3], /심서큘로 수치작/);
+  assert.match(stage.order[3], /심서큘 사용/);
   stage.rows[0].select(17);
   stage.next();
   assert.match(stage.order[1], /상추뎀 · 공격력 중 하나/);
