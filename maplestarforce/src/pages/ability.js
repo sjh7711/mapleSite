@@ -937,7 +937,10 @@ function optimalResultCard() {
 
   const usage = [];
   if (normalNeed) usage.push(normalNeed);
-  else if (useCirculator) usage.push(metric("평균 심서큘 사용량", formatCirculatorCount(result.expectedCirculators.abyss ?? 0)));
+  else if (useCirculator) usage.push(
+    metric("평균 심서큘 사용량", formatCirculatorCount(result.expectedCirculators.abyss ?? 0)),
+    metric("심서큘 구매 비용", formatMeso(result.expectedAbyssMeso)),
+  );
   if (result.complete) {
     section.append(resultHero(satisfied ? "진행 완료" : "목표 달성", formatMeso(0)),
       metricGrid(metric("평균 명성치", "0 명성치"), metric("명성치 구매 비용", formatMeso(0)), ...usage));
@@ -954,13 +957,10 @@ function optimalResultCard() {
   const metrics = [
     metric("평균 명성치", `${formatHonor(result.expectedHonor)} 명성치`),
     metric("명성치 구매 비용", formatMeso(result.expectedHonorMeso)),
+    ...usage,
   ];
-  if (result.expectedAbyssMeso > 0) metrics.push(metric("심서큘 가치 합계", formatMeso(result.expectedAbyssMeso)));
-  if (state.useAdvanced) metrics.push(
-    metric("평균 고급 재설정", formatAttempts(result.expectedAdvancedResets)),
-    metric("재설정 메소", formatMeso(result.expectedMeso)),
-  );
-  section.append(metricGrid(...metrics, ...usage));
+  if (state.useAdvanced) metrics.push(metric("재설정 메소", formatMeso(result.expectedMeso)));
+  section.append(metricGrid(...metrics));
   if (useCirculator && hasLocks()) {
     section.append(note("잠근 줄의 수치를 유지하기 위해 서큘레이터를 사용하지 않습니다."));
   }
@@ -1011,7 +1011,7 @@ function optimalResultCard() {
   if (guideSession) appendGuide(result);
   else section.append(board(result));
   if (unlimitedAbyss && !hasLocks()) {
-    section.append(note("명성치 구매 비용·재설정 메소·평균 사용한 심서큘의 가치를 합산합니다."));
+    section.append(note("평균 비용은 명성치 구매 비용, 심서큘 구매 비용, 재설정 메소의 합계입니다."));
   }
   return section;
 }
