@@ -688,32 +688,35 @@
   padding: 5px 9px;
 }
 
-.page--ability .ability-current .ability-lock-board__stage strong {
-  margin-right: auto;
-}
-
 .page--ability .ability-current__help {
+  margin-right: auto;
   color: var(--muted);
   font-size: .8rem;
   line-height: 1.5;
 }
 
 .page--ability .ability-current .ability-current__line {
-  grid-template-columns: 2.4rem minmax(0, 1fr) auto;
-  gap: 7px;
+  grid-template-columns: 3.85rem minmax(0, 1fr) auto;
+  gap: 7px 9px;
   padding: 9px;
 }
 
-.page--ability .ability-current__select {
-  width: 100%;
+.page--ability .ability-current__label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px 7px;
   min-width: 0;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--text-strong);
-  font: inherit;
-  font-size: .85rem;
+}
+
+.page--ability .ability-current__label .ability-option__action {
+  padding: 0;
+  font-size: .75rem;
+}
+
+.page--ability .ability-current__slots {
+  display: flex;
+  gap: 4px;
 }
 
 .page--ability .ability-current__line .ability-board-values__options {
@@ -723,16 +726,38 @@
 
 .page--ability .ability-current__line .chip {
   padding-inline: 7px;
+  min-width: 35px;
+  font-variant-numeric: tabular-nums;
 }
 
-@container ability-board (max-width: 300px) {
-  .page--ability .ability-current__line .ability-option__action {
-    padding-inline: 0;
+.page--ability .ability-current__slots .chip[aria-pressed="true"] {
+  opacity: 1;
+}
+
+@container ability-board (max-width: 320px) {
+  .page--ability .ability-current .ability-current__line {
+    grid-template-columns: 3.4rem minmax(0, 1fr) auto;
+    gap: 6px;
+    padding-inline: 7px;
   }
 
-  .page--ability .ability-current__select {
-    padding-inline: 3px;
-    font-size: .8rem;
+  .page--ability .ability-current__line .chip {
+    min-width: 32px;
+    padding-inline: 5px;
+  }
+
+  .page--ability .ability-current .ability-lock-board__stage {
+    flex-wrap: wrap;
+  }
+}
+
+@container ability-board (max-width: 252px) {
+  .page--ability .ability-current .ability-current__line {
+    grid-template-columns: 3.4rem minmax(0, 1fr);
+  }
+
+  .page--ability .ability-current__slots {
+    grid-column: 1 / -1;
   }
 }
 

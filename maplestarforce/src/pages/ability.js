@@ -13,7 +13,7 @@ import {
   honorTargetGrade,
   recommendedAbilityStrategy,
 } from "maple-core/ability";
-import { abilityLockBoard, formatCirculatorCount, lowerAbilityValues, remainingAbilityTargets } from "../shared/ability-lock-board.js";
+import { formatCirculatorCount, lowerAbilityValues, remainingAbilityTargets } from "../shared/ability-lock-board.js";
 import { abilityRouteCostForChance } from "maple-core/ability-route-reach";
 import {
   ABILITY_JOB_PRESETS,
@@ -44,7 +44,6 @@ import { chip, field, numberInput, switchButton, toggleChip } from "../shared/ui
 import { formatHonorAmount } from "../shared/korean-large-number.js";
 import { DEFAULT_ABILITY_HONOR_PRICE_MAN, fetchPublishedAbilityHonorPrice, PUBLISHED_PRICE_UPDATE_KEY } from "../shared/ability-price-defaults.js";
 
-import { abilityPracticalGuide } from "../shared/ability-practical-guide.js";
 import { actualLineBoard } from "../shared/ability-current-board.js";
 
 const STORAGE_KEY = "maplestarforce:ability:v2";
@@ -210,11 +209,7 @@ state.targets = Array.from({ length: 3 }, (_, line) => {
 clearInactiveAcceptances();
 safeSave(state);
 let pendingPresetPlacement = "";
-// A guide milestone is local to the displayed plan. Only achieved goals are saved.
-let acquiredLine = null;
-let acquiredValue = null;
-let singleExhausted = false;
-let guideSession = null;
+// Roll positions belong to this visit, independently of saved target presets.
 let actual = null;
 let beforeSkip = null;
 
@@ -329,44 +324,36 @@ function clearInactiveAcceptances() {
   }
 }
 
-function acceptValues(accepted, firstType) {
-  beforeSkip = { targets: structuredClone(state.targets), firstType: state.acceptedFirstType,
-    guideSession, acquiredLine, acquiredValue, singleExhausted };
+function positionIdentity() {
+  return JSON.stringify([state.useAdvanced, state.targets, state.swapLower, state.job, state.presetMode]);
+}
+
+function acceptValues(accepted) {
+  actual?.worker?.terminate();
+  beforeSkip = { targets: structuredClone(state.targets), firstType: state.acceptedFirstType, actual };
   for (const [line, value] of accepted) {
     const target = state.targets[line];
     target.locked = true;
-    // The user can also mark just the option type as acquired.
-    if (value == null) target.keepCurrent = true;
-    else if (value < target.minimum) target.acceptedValue = value;
+    if (value < target.minimum) target.acceptedValue = value;
   }
-  if (firstType && firstType !== state.targets[0].type) state.acceptedFirstType = firstType;
-  guideSession = null;
-  acquiredLine = null;
-  acquiredValue = null;
-  singleExhausted = false;
+  actual = { identity: positionIdentity(), accepted: actual.picks, history: [], exhausted: false };
   safeSave(state);
   render();
 }
 
 function undoAcceptance() {
   const previous = beforeSkip;
+  actual?.worker?.terminate();
   beforeSkip = null;
   state.targets = previous.targets;
   if (previous.firstType) state.acceptedFirstType = previous.firstType;
   else delete state.acceptedFirstType;
-  guideSession = previous.guideSession;
-  acquiredLine = previous.acquiredLine;
-  acquiredValue = previous.acquiredValue;
-  singleExhausted = previous.singleExhausted;
+  actual = previous.actual;
   safeSave(state);
   render();
 }
 
 function update(mutator) {
-  acquiredLine = null;
-  acquiredValue = null;
-  singleExhausted = false;
-  guideSession = null;
   beforeSkip = null;
   mutator();
   clearInactiveAcceptances();
@@ -863,10 +850,13 @@ function optimalReachChanceControl(reach, expectedCost) {
 }
 
 function optimalResultCard() {
-  const identity = JSON.stringify([state.useAdvanced, state.targets, state.swapLower, state.job, state.presetMode]);
+  const identity = positionIdentity();
   if (actual && actual.identity !== identity) actual = null;
   const useCirculator = state.useCirculator;
-  const finishing = singleExhausted ? { targets: state.targets, kept: 0 } : guideSession?.finishing;
+  actual ??= { identity, history: [], exhausted: false };
+  if (actual.stock !== state.normalCirculatorCount || !useCirculator) actual.exhausted = false;
+  actual.stock = state.normalCirculatorCount;
+  const finishing = actual.exhausted;
   const satisfied = state.targets.some(t => t.acceptedValue != null || t.keepCurrent);
   const unlimitedAbyss = state.useAdvanced && useCirculator && !finishing;
   const strategyOptions = {
@@ -876,7 +866,7 @@ function optimalResultCard() {
     unlimitedCirculators: unlimitedAbyss,
     compareAcquisition: unlimitedAbyss,
     includePractical: !unlimitedAbyss,
-    targets: finishing ? finishing.targets.map((target, i) => ({ ...target, locked: Boolean(finishing.kept & (1 << i)) })) : remainingAbilityTargets(state),
+    targets: remainingAbilityTargets(state, actual.accepted),
     swapLower: state.swapLower,
     halfHonor: state.halfHonor,
     honorPricePer5000: state.honorPriceMan * 10000,
@@ -888,38 +878,23 @@ function optimalResultCard() {
     chaosCount: useCirculator && !state.useAdvanced && !finishing ? state.normalCirculatorCount : 0,
   };
   const request = requestOptimalStrategy(strategyOptions);
-  const section = createResultCard(actual?.open ? "기댓값 · 시작 기준" : "기댓값");
+  const section = createResultCard("기댓값 · 시작 기준");
   section.classList.add("ability-result-card", "ability-strategy-result");
   // Guide steps can change without re-rendering the result card.
   const normalNeed = useCirculator && !state.useAdvanced ? metric("평균 서큘 필요량 (무제한)", "") : null;
-  const board = (result, stage) => abilityLockBoard({
-    title: "추천 진행 순서", state, result, stage, onToggle: toggleTargetLock, acquiredLine, acquiredValue,
-    onAccept: acceptValues, onUndoAccept: beforeSkip ? undoAcceptance : null,
-    onOpenLines: result && !result.complete && !finishing ? () => {
-      actual ??= { identity, history: [] };
-      actual.open = true;
-      render();
-    } : null,
-    singleExhausted,
-    onCirculatorEstimate: normalNeed ? text => { normalNeed.querySelector("strong").textContent = text; } : undefined,
-    onAcquire(line, exhausted = false, value = null) {
-      singleExhausted = exhausted;
-      acquiredLine = line;
-      acquiredValue = value;
-      render();
-    },
+  const board = result => actualLineBoard({
+    title: "추천 진행 순서", state, options: strategyOptions, result, session: actual,
     job: JOB_USAGE_BY_ID.get(state.job)?.name,
+    onAccept: acceptValues, onUndoAccept: beforeSkip ? undoAcceptance : null,
+    onExhaust: value => { actual.exhausted = value; render(); },
+    onCirculatorEstimate: normalNeed ? text => { normalNeed.querySelector("strong").textContent = text; } : undefined,
   });
   if (request.status === "loading") {
     const loading = element("div", "result-empty", "최적 전략을 계산하는 중…");
     section.append(loading);
-    const previous = root.querySelector(".ability-lock-board");
-    if (previous && !actual?.open && state.targets.some((target) => target.type)) {
-      // Keep the lock controls available and in place while the worker recomputes.
-      const first = previous.parentElement.firstElementChild;
-      loading.style.minHeight = Math.max(0, previous.offsetTop - first.offsetTop - 14) + "px";
-      if (guideSession) appendGuide(null);
-      else section.append(board(null));
+    const previous = root.querySelector(".ability-current");
+    if (previous && state.targets.some(t => t.type)) {
+      loading.style.minHeight = previous.parentElement.offsetHeight + "px";
     }
     return section;
   }
@@ -954,8 +929,7 @@ function optimalResultCard() {
   if (result.complete) {
     section.append(resultHero(satisfied ? "진행 완료" : "목표 달성", formatMeso(0)),
       metricGrid(metric("평균 명성치", "0 명성치"), metric("명성치 구매 비용", formatMeso(0)), ...usage));
-    if (guideSession) appendGuide(result);
-    else section.append(board(result));
+    section.append(board(result));
     return section;
   }
   const reachControl = optimalReachChanceControl(detailedResult.goalReach, result.expectedTotalMeso);
@@ -984,49 +958,7 @@ function optimalResultCard() {
     ));
   }
 
-  // Keep the original guide across recalculations of confirmed goal locks.
-  // Rebuilding the strategy from those locks alone loses the preceding stages.
-  function appendGuide(estimate) {
-    const { guide, progress } = guideSession;
-    let current;
-    abilityPracticalGuide(guide, progress, stage => {
-      const phaseChanged = finishing?.targets !== stage.finishing?.targets || finishing?.kept !== stage.finishing?.kept;
-      if (current && (phaseChanged || state.targets.some((t, i) => t.locked !== Boolean(stage.savedLocks & (1 << i))))) {
-        guideSession.finishing = stage.finishing;
-        state.targets.forEach((t, i) => { t.locked = Boolean(stage.savedLocks & (1 << i)); });
-        safeSave(state);
-        render();
-        return;
-      }
-      const replacement = board(estimate, stage);
-      if (current) {
-        const focus = current.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-        replacement.querySelector(".ability-order-summary").open = current.querySelector(".ability-order-summary").open;
-        current.replaceWith(replacement);
-        if (focus) {
-          const same = replacement.querySelector(`[data-key="${focus}"]:not(:disabled)`);
-          const target = same && !same.closest("[hidden]") ? same :
-            replacement.querySelector('[data-key="ability-board-next"], [data-priority="true"]:not(:disabled)');
-          if (target?.focusAfterRender) target.focusAfterRender({ preventScroll: true });
-          else target?.focus({ preventScroll: true });
-        }
-      }
-      current = replacement;
-    });
-    section.append(current);
-  }
-
-  if (actual?.open) {
-    section.append(actualLineBoard(state, strategyOptions, result, actual, () => {
-      actual.open = false;
-      render();
-    }, text => { if (normalNeed) normalNeed.querySelector("strong").textContent = text; }));
-    return section;
-  }
-  const guide = result.steps[0]?.economicGuide;
-  if (!singleExhausted && !guideSession && (guide?.practical || guide?.reference)) guideSession = { guide, progress: {} };
-  if (guideSession) appendGuide(result);
-  else section.append(board(result));
+  section.append(board(result));
   if (unlimitedAbyss && !hasLocks()) {
     section.append(note("평균 비용은 명성치 구매 비용, 심서큘 구매 비용, 재설정 메소의 합계입니다."));
   }
@@ -1169,7 +1101,6 @@ async function refreshHonorPrice() {
   defaults.honorPriceMan = price;
   if (!state.honorPriceOverride && state.honorPriceMan !== price) {
     state.honorPriceMan = price;
-    guideSession = null;
     beforeSkip = null;
     safeSave(state);
     render();
