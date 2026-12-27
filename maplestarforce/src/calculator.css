@@ -271,6 +271,44 @@
 }
 
 /* 어빌리티는 세 줄의 목표와 잠금 상태를 한눈에 비교한다. */
+.page--ability .ability-controls {
+  container: ability-inputs / inline-size;
+}
+
+.page--ability .ability-target-card {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.page--ability .ability-progress {
+  min-width: 0;
+}
+
+.page--ability .ability-progress > .ability-current {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.page--ability .ability-progress .ability-strategy-title {
+  font-size: 1.125rem;
+}
+
+@media (min-width: 1041px) {
+  .page--ability .calculator-grid--ability:has(> .ability-progress) {
+    grid-template-columns: minmax(0, 1.4fr) minmax(338px, 1.16fr) minmax(284px, .93fr);
+    gap: 14px;
+  }
+
+  .page--ability .calculator-grid--ability:has(> .ability-progress) .card {
+    padding: 16px;
+  }
+
+  .page--ability .ability-progress + .calculator-result {
+    container: ability-totals / inline-size;
+  }
+}
+
 .page--ability .ability-field-label {
   margin: 0 0 6px;
   color: var(--muted);
@@ -365,7 +403,7 @@
 
 .page--ability .ability-strategy-prices {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 10px;
   margin-top: 12px;
@@ -375,10 +413,6 @@
 
 .page--ability .ability-strategy-prices .field {
   min-width: 0;
-}
-
-.page--ability .ability-strategy-abyss-price {
-  grid-column: 3;
 }
 
 .page--ability .ability-strategy-prices .field > span {
@@ -427,7 +461,7 @@
   background: var(--ability-preset-background);
 }
 
-.page--ability .ability-target-card:has(.search-select__options:not([hidden])) {
+.page--ability .ability-controls:has(.search-select__options:not([hidden])) {
   z-index: 31;
 }
 
@@ -475,6 +509,12 @@
 
 .page--ability .ability-result-card .metric-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container ability-totals (max-width: 355px) {
+  .page--ability .ability-result-card .metric-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .page--ability .ability-lock-board {
@@ -4940,9 +4980,7 @@ html[data-equipment-tooltip-layout] {
 }
 
 @media (max-width: 1040px) {
-  /* 어빌리티 목표 행은 줄 이름·옵션·수치·잠금을 한 줄에 함께 둔다.
-     공통 2열 전환점(900px)까지 기다리면 결과 열 420px 때문에 목표 카드가
-     먼저 넘치므로, 이 페이지만 한 열로 조금 일찍 전환한다. */
+  /* 좁은 화면에서는 설정, 진행 순서, 기댓값을 세로로 배치한다. */
   .page--ability .calculator-grid--ability {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -5018,22 +5056,6 @@ html[data-equipment-tooltip-layout] {
 @media (max-width: 1120px) {
   .page--calculator .potential-setup-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .page--ability .ability-target-row {
-    grid-template-columns: 70px minmax(180px, 1fr) minmax(108px, 0.42fr) 64px;
-  }
-
-  .page--ability .ability-job-preset__controls {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .page--ability .ability-job-preset__controls .ability-job-select {
-    grid-column: 1 / -1;
-  }
-
-  .page--ability .ability-target-row[data-mode="value"] {
-    grid-template-columns: 70px minmax(180px, 1fr) minmax(108px, 0.42fr);
   }
 }
 
@@ -5259,40 +5281,6 @@ html[data-equipment-tooltip-layout] {
     padding-top: 0;
   }
 
-  .page--ability .ability-target-row {
-    grid-template-columns: minmax(0, 1fr) 88px 64px;
-    gap: 6px;
-    padding: 9px;
-  }
-
-  .page--ability .ability-target-row__label {
-    grid-column: 1 / -1;
-  }
-
-  .page--ability .ability-target-row .ability-target-type {
-    grid-column: 1 / -1;
-  }
-
-  .page--ability .ability-target-row .ability-target-minimum {
-    grid-column: 1 / 3;
-  }
-
-  .page--ability .ability-target-row .ability-lock {
-    grid-column: 3;
-  }
-
-  .page--ability .ability-target-row[data-mode="value"] {
-    grid-template-columns: minmax(0, 1fr) 104px;
-  }
-
-  .page--ability .ability-target-row[data-mode="value"] .ability-target-type {
-    grid-column: 1;
-  }
-
-  .page--ability .ability-target-row[data-mode="value"] .ability-target-minimum {
-    grid-column: 2;
-  }
-
   .page--ability .ability-result-card .metric-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -5437,6 +5425,95 @@ html[data-equipment-tooltip-layout] {
 
 .page--calculator .target-item[data-disabled="true"] {
   opacity: 0.5;
+}
+
+/* The controls can occupy a single column or the entire page. */
+@container ability-inputs (min-width: 300px) and (max-width: 510px) {
+  .page--ability .ability-strategy-options {
+    padding-inline: 9px;
+  }
+
+  .page--ability .ability-reset-toggles .setting-switch {
+    gap: 5px;
+    padding-inline: 0;
+    font-size: .81rem;
+  }
+
+  .page--ability .ability-target-row[data-mode="full"],
+  .page--ability .ability-target-row[data-mode="value"] {
+    grid-template-columns: minmax(0, 1fr) 108px;
+  }
+
+  .page--ability .ability-target-row .ability-target-type {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .page--ability .ability-target-row .ability-target-minimum {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .page--ability .ability-target-row .ability-target-row__label {
+    grid-column: 1;
+  }
+
+  .page--ability .ability-target-row .ability-lock {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+}
+
+@container ability-inputs (max-width: 390px) {
+  .page--ability .ability-job-preset__controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .page--ability .ability-job-preset__controls .ability-job-select {
+    grid-column: 1 / -1;
+  }
+
+  .page--ability .ability-target-row[data-mode="full"],
+  .page--ability .ability-target-row[data-mode="value"] {
+    grid-template-columns: minmax(0, 1fr) 96px;
+  }
+}
+
+@container ability-inputs (width < 300px) {
+  .page--ability .ability-target-row[data-mode="full"] {
+    grid-template-columns: minmax(0, 1fr) 88px 64px;
+    gap: 6px;
+    padding: 9px;
+  }
+
+  .page--ability .ability-target-row__label {
+    grid-column: 1 / -1;
+  }
+
+  .page--ability .ability-target-row .ability-target-type {
+    grid-column: 1 / -1;
+  }
+
+  .page--ability .ability-target-row .ability-target-minimum {
+    grid-column: 1 / 3;
+  }
+
+  .page--ability .ability-target-row .ability-lock {
+    grid-column: 3;
+  }
+
+  .page--ability .ability-target-row[data-mode="value"] {
+    grid-template-columns: minmax(0, 1fr) 104px;
+  }
+
+  .page--ability .ability-target-row[data-mode="value"] .ability-target-type {
+    grid-column: 1;
+  }
+
+  .page--ability .ability-target-row[data-mode="value"] .ability-target-minimum {
+    grid-column: 2;
+  }
 }
 
 /* A closed input keeps its accessible value. The visual label can wrap. */
