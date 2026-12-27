@@ -500,6 +500,34 @@ function describe(s, node, settings) {
   return { ...common, ...(priorityType ? { priorityType } : {}), keep: r.keep, next, positions, types: settings.targets.filter(t => types.has(t.type)).map(t => t.type), action: acquire ? "acquire" : "reset" };
 }
 
+// Look up each possible hit in the already solved inventory layer. The masks
+// use physical slots, while the outer array follows the configured goals.
+function usefulValueSlots(current, targets, model, api) {
+  return targets.map(({ type }, goal) => {
+    const useful = {};
+    if (!type) return useful;
+    const existing = current.findIndex(line => line?.type === type);
+    for (const slot of slots) {
+      if (existing >= 0 ? slot !== existing : current[slot]) continue;
+      const values = new Set();
+      for (const code of model.allowed[slot][goal]) {
+        const grade = grades[Math.floor(code / 3)];
+        for (const [value] of api.values(type, grade)) values.add(value);
+      }
+      const lines = current.slice();
+      for (const value of values) {
+        lines[slot] = { type, value };
+        const hit = model.find(lines);
+        // A circulator keeps the option type, including lines already at goal.
+        if (hit.done || typeof hit.best === "string" || (hit.best.keep & (1 << slot))) {
+          useful[value] = (useful[value] ?? 0) | (1 << slot);
+        }
+      }
+    }
+    return useful;
+  });
+}
+
 export function automaticAbilityPolicy(settings, makeApi, inspect) {
   const targets = settings.targets;
   const selected = targets.filter(t => t.type);
@@ -507,7 +535,8 @@ export function automaticAbilityPolicy(settings, makeApi, inspect) {
   if (new Set(selected.map(t => t.type)).size !== selected.length)
     throw new Error("어빌리티에는 같은 종류의 옵션이 중복해서 등장하지 않습니다.");
   const api = { honor: makeApi("honor", settings), advanced: makeApi("advanced", settings) };
-  const model = buildModel(settings, settings.useAdvanced ? api.advanced : api.honor);
+  const rollApi = settings.useAdvanced ? api.advanced : api.honor;
+  const model = buildModel(settings, rollApi);
   const lines = targets.map(t => t.locked && t.type ? { type: t.type, grade: t.grade, value: t.lockedValue ?? t.minimum } : null);
   const initial = model.find(lines);
   prepare(model, settings, api);
@@ -521,7 +550,9 @@ export function automaticAbilityPolicy(settings, makeApi, inspect) {
   }
   const plan = current => {
     const s = model.find(current);
-    return describe(s, nodes[s.id], settings);
+    const result = describe(s, nodes[s.id], settings);
+    if (settings.includeValueChoices) result.valueSlots = usefulValueSlots(current, targets, model, rollApi);
+    return result;
   };
   function result() {
     const n = nodes[initial.id];

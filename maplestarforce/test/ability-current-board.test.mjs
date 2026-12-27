@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { calculateAbilityOptimalStrategy, createAbilityLinePlanner } from "maple-core/ability";
-import { priorityHint, applyAbilityLock, boardOrder, startingOrder, positionChoices, changePosition, lowerLinesFirst } from "../src/shared/ability-current-board.js";
+import { valueIsDiscarded, priorityHint, applyAbilityLock, boardOrder, startingOrder, positionChoices, changePosition, lowerLinesFirst } from "../src/shared/ability-current-board.js";
 import { remainingAbilityTargets } from "../src/shared/ability-lock-board.js";
 
 const targets = ["passive-level", "cooldown-skip", "boss-damage"].map(type => ({ type, grade: "legendary" }));
@@ -158,4 +158,22 @@ test("캡틴 보공 잠금 시 상추뎀을 먼저 추천하고 재사용도 목
   assert.equal(plan([null,{ type:"abnormal-damage", value:8 },boss]).keep,6);
   const stocked = calculateAbilityOptimalStrategy({ ...opts, allowChaos:true, chaosCount:120 });
   assert.equal(priorityHint(stocked.currentPlan, targets, false), "");
+});
+
+test("줄을 고르기 전에는 가능한 위치 중 하나, 고른 뒤에는 실제 위치에서 유효한 수치만 허용한다", () => {
+  const slots = { 20: 7, 19: 4 };
+  assert.equal(valueIsDiscarded(slots, 6, null, 19), false);
+  assert.equal(valueIsDiscarded(slots, 2, null, 19), true);
+  assert.equal(valueIsDiscarded(slots, 6, { slot: 1 }, 19), true);
+  assert.equal(valueIsDiscarded(slots, 6, { slot: 2 }, 19), false);
+  assert.equal(valueIsDiscarded(slots, 6, { slot: 2 }, 18), true);
+  assert.equal(valueIsDiscarded(slots, 6, { slot: 1 }, 20), false);
+});
+
+test("입력 취소와 서큘 사용 결과 입력은 재설정 판정으로 막지 않는다", () => {
+  const pick = { slot: 1, value: 7 };
+  assert.equal(valueIsDiscarded({}, 2, pick, 7, false), false);
+  assert.equal(valueIsDiscarded({}, 2, pick, 6, true), false);
+  assert.equal(valueIsDiscarded({}, 2, null, 6, true), true);
+  assert.equal(valueIsDiscarded(undefined, 2, null, 6), false);
 });
