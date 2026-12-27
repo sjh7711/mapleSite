@@ -758,7 +758,7 @@ function setupCard() {
       }), { min: 0, step: 1, inputMode: "decimal" });
       abyssPrice.dataset.key = "ability-abyss-price";
       abyssPrice.title = "심서큘 1개당 가격";
-      inputs.append(field("심서큘 가격 (만 메소)", abyssPrice, "ability-strategy-abyss-price"));
+      inputs.append(field("심서큘 가격 (만 메소)", abyssPrice));
     }
     options.append(inputs);
   }
@@ -774,7 +774,7 @@ function setupCard() {
     methods,
     options,
   );
-  section.classList.add("ability-setup-card");
+  section.classList.replace("card", "ability-setup-card");
   return section;
 }
 
@@ -798,7 +798,7 @@ function targetsCard() {
     controls,
     targetSwitches,
   );
-  section.classList.add("ability-target-card");
+  section.classList.replace("card", "ability-target-card");
   return section;
 }
 
@@ -849,7 +849,7 @@ function optimalReachChanceControl(reach, expectedCost) {
   });
 }
 
-function optimalResultCard() {
+function optimalResultCard(progress) {
   const identity = positionIdentity();
   if (actual && actual.identity !== identity) actual = null;
   const useCirculator = state.useCirculator;
@@ -890,12 +890,10 @@ function optimalResultCard() {
     onCirculatorEstimate: normalNeed ? text => { normalNeed.querySelector("strong").textContent = text; } : undefined,
   });
   if (request.status === "loading") {
-    const loading = element("div", "result-empty", "최적 전략을 계산하는 중…");
-    section.append(loading);
-    const previous = root.querySelector(".ability-current");
-    if (previous && state.targets.some(t => t.type)) {
-      loading.style.minHeight = previous.parentElement.offsetHeight + "px";
-    }
+    section.append(element("div", "result-empty", "기댓값을 계산하는 중…"));
+    progress.append(element("h2", "", "추천 진행 순서"), element("div", "result-empty", "최적 전략을 계산하는 중…"));
+    const previous = root.querySelector(".ability-progress");
+    if (previous) progress.style.minHeight = previous.offsetHeight + "px";
     return section;
   }
   if (request.status === "error") {
@@ -929,7 +927,7 @@ function optimalResultCard() {
   if (result.complete) {
     section.append(resultHero(satisfied ? "진행 완료" : "목표 달성", formatMeso(0)),
       metricGrid(metric("평균 명성치", "0 명성치"), metric("명성치 구매 비용", formatMeso(0)), ...usage));
-    section.append(board(result));
+    progress.append(board(result));
     return section;
   }
   const reachControl = optimalReachChanceControl(detailedResult.goalReach, result.expectedTotalMeso);
@@ -958,7 +956,7 @@ function optimalResultCard() {
     ));
   }
 
-  section.append(board(result));
+  progress.append(board(result));
   if (unlimitedAbyss && !hasLocks()) {
     section.append(note("평균 비용은 명성치 구매 비용, 심서큘 구매 비용, 재설정 메소의 합계입니다."));
   }
@@ -1012,8 +1010,8 @@ function abilityReachChanceControl(result) {
   });
 }
 
-function resultCard() {
-  if (state.method === "optimal") return optimalResultCard();
+function resultCard(progress) {
+  if (state.method === "optimal") return optimalResultCard(progress);
   const result = calculateAbilityExpected({
     method: state.method,
     targets: state.targets,
@@ -1086,11 +1084,14 @@ function render() {
     stopOptimalStrategyWorker();
   }
   const grid = element("div", "calculator-grid calculator-grid--ability");
-  const controls = element("div", "calculator-column");
+  const controls = element("div", "calculator-column card ability-controls");
   controls.append(setupCard(), targetsCard());
+  const progress = element("div", "card ability-progress");
   const result = element("div", "calculator-result");
-  result.append(resultCard());
-  grid.append(controls, result);
+  result.append(resultCard(progress));
+  grid.append(controls);
+  if (progress.childElementCount) grid.append(progress);
+  grid.append(result);
   renderWithFocus(root, [grid]);
 }
 

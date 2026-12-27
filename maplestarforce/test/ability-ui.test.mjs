@@ -68,7 +68,7 @@ test("최적 전략은 보유량 설정을 유지하고 추천 단계의 무제�
   assert.doesNotMatch(source, /"미서큘 허용"|"블서큘 허용"|"카서큘 허용"|"심서큘 허용"|ability-strategy-stock/u);
   assert.match(source, /field\("명훈 가격 \(만 메소\)"[\s\S]*field\("서큘 보유량"[\s\S]*field\("심서큘 가격 \(만 메소\)"/u);
   assert.doesNotMatch(source, /"심서큘 보유량"|"심서큘 제한 가정"|"심서큘 무제한 가정"|"무제한 기준"/u);
-  assert.match(css, /\.ability-strategy-prices \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/u);
+  assert.match(css, /\.ability-strategy-prices \{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/u);
   assert.match(source, /unlimitedCirculators: unlimitedAbyss/u);
   assert.match(source, /compareAcquisition: unlimitedAbyss/u);
   assert.match(source, /includePractical: !unlimitedAbyss/u);
@@ -271,8 +271,17 @@ test("어빌리티 목표는 모바일에서도 줄 단위로 재배치한다", 
   );
   assert.match(
     css,
-    /@media \(max-width: 620px\)[\s\S]*?\.page--ability \.ability-target-row\s*\{[^}]*grid-template-columns:/u,
+    /@container ability-inputs \(width < 300px\)[\s\S]*?\.page--ability \.ability-target-row\[data-mode="full"\]\s*\{[^}]*grid-template-columns:/u,
   );
+});
+
+test("어빌리티는 설정 카드 하나에 구분선을 두고 추천 진행 순서 다음에 기댓값을 배치한다", async () => {
+  const source = await read("../src/pages/ability.js");
+  const css = await read("../src/calculator.css");
+  assert.match(source, /controls\.append\(setupCard\(\), targetsCard\(\)\)/u);
+  assert.match(source, /grid\.append\(controls\)[\s\S]*?progress\.childElementCount[\s\S]*?grid\.append\(progress\)[\s\S]*?grid\.append\(result\)/u);
+  assert.match(css, /\.ability-target-card\s*\{[^}]*border-top: 1px solid/u);
+  assert.match(css, /\.calculator-grid--ability:has\(> \.ability-progress\)\s*\{[^}]*grid-template-columns: minmax\([^)]+\) minmax\([^)]+\) minmax\(/u);
 });
 
 test("어빌리티는 목표 행이 넘치기 전에 결과 열을 아래로 전환한다", async () => {
