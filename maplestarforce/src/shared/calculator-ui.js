@@ -216,24 +216,29 @@ export const MESO = 100_000_000;
 export const MAN = 10_000;
 export const JO = 1_000_000_000_000;
 
+// 억 단위의 소수 자릿수를 유지하고 반올림한 금액이 1조를 넘으면 조·억으로 나눈다.
+export function formatEok(value, digits = 2) {
+  if (!Number.isFinite(value)) return "계산 불가";
+  const scale = 10 ** digits;
+  const units = Math.round(Math.abs(value) / (MESO / scale));
+  const unitsPerJo = (JO / MESO) * scale;
+  const jo = Math.floor(units / unitsPerJo);
+  const rest = (units % unitsPerJo) / scale;
+  const sign = value < 0 ? "-" : "";
+  const prefix = jo ? `${jo.toLocaleString("ko-KR")}조` : "";
+  if (jo && !rest) return sign + prefix;
+  const eok = rest.toLocaleString("ko-KR", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  return `${sign}${prefix ? prefix + " " : ""}${eok}억`;
+}
+
 export function formatMeso(value, digits = 2) {
   if (!Number.isFinite(value)) return "계산 불가";
   const sign = value < 0 ? "-" : "";
   const absolute = Math.abs(value);
-  if (absolute >= JO) {
-    // 억 단위에서 먼저 반올림해 9,999.995억이 별도의 억 잔액으로 남지
-    // 않게 하고, 조 아래 잔액은 사용자가 읽던 억 단위를 그대로 유지한다.
-    const roundedEok = Math.round((absolute / MESO) * (10 ** digits)) /
-      (10 ** digits);
-    const jo = Math.floor(roundedEok / 10_000);
-    const restEok = roundedEok - jo * 10_000;
-    const joText = `${sign}${jo.toLocaleString("ko-KR")}조`;
-    if (restEok === 0) return `${joText} 메소`;
-    return `${joText} ${restEok.toLocaleString("ko-KR", {
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    })}억 메소`;
-  }
+  if (absolute >= JO) return `${formatEok(value, digits)} 메소`;
   if (absolute >= MESO) return `${sign}${(absolute / MESO).toFixed(digits)}억 메소`;
   if (absolute >= MAN) return `${sign}${Math.round(absolute / MAN).toLocaleString("ko-KR")}만 메소`;
   return `${sign}${Math.round(absolute).toLocaleString("ko-KR")} 메소`;

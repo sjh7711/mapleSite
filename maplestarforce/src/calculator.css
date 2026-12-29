@@ -4726,6 +4726,33 @@ html[data-equipment-tooltip-layout] {
   line-height: 1.55;
 }
 
+.page--scroll .result-hero {
+  container-type: inline-size;
+}
+
+.page--scroll .result-hero strong,
+.page--scroll .metric strong {
+  word-break: keep-all;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.page--scroll .result-hero strong {
+  font-size: min(clamp(1.7rem, 3vw, 2.15rem), max(1.125rem, 10cqi));
+}
+
+.page--scroll .result-hero:has(> .result-hero__head) + .metric-grid {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.page--scroll .result-hero:has(> .result-hero__head) + .metric-grid > .metric {
+  flex: 1 0 max-content;
+  min-inline-size: calc((100% - var(--metric-gap, 7px)) / 2);
+  max-inline-size: 100%;
+  padding-inline: 7px;
+}
+
 .page--scroll .result-hero--switchable .result-hero__head {
   display: flex;
   align-items: center;
