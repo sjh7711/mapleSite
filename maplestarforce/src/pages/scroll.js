@@ -1042,7 +1042,7 @@ function policyTable(policy, slots, options) {
     note(
       view.firstActionName
         ? "첫작 성공 후 행동표입니다. 복구 가능 행과 잔여 열이 만나는 칸을 확인하세요."
-        : "복구 가능 행과 잔여 열이 만나는 칸을 확인하세요. 장비 상태가 바뀔 때마다 해당 칸의 행동을 따르면 됩니다.",
+        : "복구 가능 행과 잔여 열이 만나는 칸을 확인하세요. 보유 주문서를 사용하면 남은 수량도 갱신하세요.",
       "scroll-policy__help",
     ),
   );
@@ -1239,9 +1239,11 @@ function firstChaosResult() {
         )
       : null,
     reset ? line("초기화", `${reset.name} · 성공 1회 평균 ${eok(reset.cost)}`) : null,
-    note(
-      `목표에 미달하거나 주문서가 실패하면 ${reset?.name ?? resetKind}로 초기화하고 첫작부터 다시 시도합니다.`,
-    ),
+    first.resets > 0
+      ? note(`목표에 미달하거나 주문서가 실패하면 ${resetOrder(
+          reset?.name ?? resetKind, resetKind, selectedResetStock, first.paidResets > 0,
+        )}로 초기화하고 첫작부터 다시 시도합니다.`)
+      : null,
   );
 }
 
@@ -1376,8 +1378,10 @@ function slotResult() {
       recoverable: craftSlots - startRemaining,
     },
     scrollName: selectedScrollName(),
-    restoreName: restore?.name,
-    resetName: reset?.name,
+    restoreName: cleanStock > 0 ? "보유 순백 100%" : restore?.name,
+    resetName: selectedResetStock > 0 && reset
+      ? state.preserveStarforce ? "보유 아크 이노센트 100%" : "보유 이노센트 100%"
+      : reset?.name,
     firstActionName: first?.nextAction ?? "",
   };
   const policySummary = result.policy.length

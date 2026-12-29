@@ -4826,6 +4826,8 @@ html[data-equipment-tooltip-layout] {
 
 .page--scroll .scroll-return-flow__description {
   grid-column: 2;
+  word-break: keep-all;
+  text-wrap: pretty;
   color: var(--muted);
   font-size: 0.74rem;
   line-height: 1.55;

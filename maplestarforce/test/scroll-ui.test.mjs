@@ -556,6 +556,7 @@ test("놀긍첫작 결과는 목표 적중까지의 총비용·주문서·초기
   assert.match(resultSource, /line\("초기화", `\$\{reset\.name\} · 성공 1회 평균 \$\{eok\(reset\.cost\)\}`\)/);
   assert.doesNotMatch(resultSource, /"지금 할 일"|first\.nextAction/);
   assert.match(resultSource, /목표에 미달하거나 주문서가 실패하면/);
+  assert.match(resultSource, /selectedResetStock, first\.paidResets > 0/);
 });
 
 test("매지컬리턴은 완료 횟수에 따라 첫작 이노와 남은 리턴작을 구분한다", async () => {
@@ -876,8 +877,8 @@ test("상태별 행동표는 현재 행동을 결과에 남기고 넓은 독립 
   assert.match(selectedScrollSource, /10% 귀 장식 주문서/);
   assert.doesNotMatch(selectedScrollSource, /spam|놀라운 긍정의 혼돈 주문서/);
   assert.match(source, /scrollName:\s*selectedScrollName\(\)/);
-  assert.match(source, /restoreName:\s*restore\?\.name/);
-  assert.match(source, /resetName:\s*reset\?\.name/);
+  assert.match(source, /restoreName: cleanStock > 0 \? "보유 순백 100%" : restore\?\.name/);
+  assert.match(source, /resetName: selectedResetStock > 0 && reset[\s\S]*?state\.preserveStarforce \? "보유 아크 이노센트 100%" : "보유 이노센트 100%"[\s\S]*?: reset\?\.name/);
   assert.match(source, /currentState\.restoreName/);
   assert.match(source, /currentState\.resetName/);
   assert.match(source, /policyDetails\.dataset\.detailsKey = "scroll-policy"/);
