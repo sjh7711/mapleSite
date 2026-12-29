@@ -3174,6 +3174,33 @@
   overflow-wrap: anywhere;
 }
 
+.page--calculator .profile-stat-verification__buffs {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.5rem 0;
+  padding: 0.625rem;
+  border: 1px solid var(--border-soft, #2b303c);
+  border-radius: 0.5rem;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.page--calculator .profile-stat-verification--api .profile-stat-verification__table :is(th, td) {
+  font-size: 0.75rem;
+  white-space: normal;
+  word-break: keep-all;
+  line-height: 1.45;
+}
+
+.page--calculator .profile-stat-verification--api thead th:first-child {
+  width: 26%;
+}
+
+.page--calculator .profile-stat-verification--api thead th:last-child {
+  width: 34%;
+}
+
 .page--calculator .profile-doping__details {
   margin-top: 2px;
 }

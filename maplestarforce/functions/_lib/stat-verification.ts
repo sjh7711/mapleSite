@@ -1,6 +1,8 @@
 import {
   bossCriticalEffects,
   covenantLinkDamage,
+  loadedDiceOutcomes,
+  statWindowSkillEffects,
   reconstructCharacterStats,
   type CharacterStatSources,
   type PresetPolicy,
@@ -37,51 +39,129 @@ function roundedStat(name: string, value: number) {
   return Math.round((value + 1e-9) * scale);
 }
 
+type Buff = {
+  label: string;
+  damage?: number;
+  criticalRate?: number;
+  criticalDamage?: number;
+  ignoreDefense?: number;
+  finalDamage?: number;
+  flatAttack?: number;
+  attackPercent?: number;
+  archery?: CharacterStatSources;
+};
+
+function verificationBuffGroups(
+  snapshot: CharacterPotentialData["snapshot"],
+  source: CharacterStatSources,
+  maintained: CharacterStatSources | null,
+) {
+  // 같은 스킬의 레벨이나 주사위 결과는 한 번에 하나만 선택한다.
+  const groups: Buff[][] = [];
+  const { skillData } = snapshot;
+  if (maintained && maintained.computed["최종 데미지"] !== source.computed["최종 데미지"]) {
+    groups.push([{ label: "익스트림 아쳐리", archery: maintained }]);
+  }
+  const { sharpEyes: sharp } = bossCriticalEffects(skillData, {});
+  if (sharp.name && sharp.criticalRate > 0 && sharp.criticalDamage > 0) {
+    const options = [{
+      label: sharp.level ? `${sharp.name} Lv.${sharp.level}` : sharp.name,
+      criticalRate: sharp.criticalRate, criticalDamage: sharp.criticalDamage,
+      ignoreDefense: sharp.ignoreDefense,
+    }];
+    // 이미 걸린 샤프 아이즈의 시전 레벨은 현재 레벨과 다를 수 있다.
+    if (sharp.name === "샤프 아이즈" && sharp.level === 31 &&
+        sharp.criticalRate - sharp.hyperRate === 21 && sharp.criticalDamage === 16) {
+      options.push({ ...options[0], label: "샤프 아이즈 Lv.30",
+        criticalRate: 20 + sharp.hyperRate, criticalDamage: 15 });
+    }
+    groups.push(options);
+  }
+  const dice = loadedDiceOutcomes(skillData);
+  if (dice?.length) {
+    groups.push(dice.map(({ rolls, ...effects }) => ({
+      label: `다이스 ${rolls.join("·")}`, ...effects,
+    })));
+  }
+  const { pirateStyle, weaponAura } = statWindowSkillEffects(skillData);
+  if (pirateStyle > 0) groups.push([{ label: "파이렛 스타일", attackPercent: pirateStyle }]);
+  if (weaponAura.finalDamage > 0 && weaponAura.ignoreDefense > 0) {
+    groups.push([{ label: "오라 웨폰", ...weaponAura }]);
+  }
+  const covenant = covenantLinkDamage(snapshot.linkSkillData);
+  if (covenant > 0) groups.push([{ label: "커버넌트(소환수 유지)", damage: covenant }]);
+  return groups;
+}
+
+// 검증 전용. 실제 보스 환산과 출처 합산에는 추정 버프를 다시 더하지 않는다.
+function matchCombination(source: CharacterStatSources, buffs: Buff[], api: Map<string, number>) {
+  const start = buffs.find((buff) => buff.archery)?.archery ?? source;
+  const values = { ...start.computed };
+  let { flat, percent } = start.attack.공격력;
+  const labels = new Map<string, string[]>();
+  for (const buff of buffs) {
+    const add = (name: string) => labels.set(name, [...(labels.get(name) ?? []), buff.label]);
+    if (buff.archery) {
+      add("최종 데미지");
+      if (start.computed.공격력 !== source.computed.공격력) add("공격력");
+    }
+    if (buff.flatAttack || buff.attackPercent) {
+      flat += buff.flatAttack ?? 0;
+      percent += buff.attackPercent ?? 0;
+      add("공격력");
+    }
+    for (const [name, amount] of [
+      ["데미지", buff.damage], ["크리티컬 확률", buff.criticalRate], ["크리티컬 데미지", buff.criticalDamage],
+    ] as const) {
+      if (!amount) continue;
+      values[name] += amount;
+      add(name);
+    }
+    if (buff.ignoreDefense) {
+      values["방어율 무시"] = 100 - (100 - values["방어율 무시"]) * (1 - buff.ignoreDefense / 100);
+      add("방어율 무시");
+    }
+    if (buff.finalDamage) {
+      values["최종 데미지"] = (100 + values["최종 데미지"]) * (1 + buff.finalDamage / 100) - 100;
+      add("최종 데미지");
+    }
+  }
+  if (labels.has("공격력")) values.공격력 = Math.floor(flat * (1 + percent / 100) + 1e-8);
+  // 같은 조합이 바꾸는 모든 항목이 API와 일치해야 한다.
+  for (const name of labels.keys()) {
+    const actual = api.get(name);
+    if (actual === undefined || roundedStat(name, values[name]) !== roundedStat(name, actual)) return null;
+    if (roundedStat(name, source.computed[name]) === roundedStat(name, actual)) labels.delete(name);
+  }
+  return labels;
+}
+
 function conditionalStatMatches(
   snapshot: CharacterPotentialData["snapshot"],
   source: CharacterStatSources | null,
   maintainedSource: CharacterStatSources | null,
-  apiByStat: Map<string, number>,
+  api: Map<string, number>,
 ) {
-  const matches = new Map<string, string>();
-  if (!source) return matches;
-  const base = source.computed;
-  const recordMatch = (effect: string, values: Record<string, number>) => {
-    const entries = Object.entries(values);
-    if (!entries.every(([name, value]) => {
-      const api = apiByStat.get(name);
-      return api !== undefined && roundedStat(name, value) === roundedStat(name, api);
-    })) return;
-    for (const [name] of entries) matches.set(name, effect);
-  };
-  if (maintainedSource && maintainedSource.computed["최종 데미지"] !== base["최종 데미지"]) {
-    recordMatch("익스트림 아쳐리", {
-      "최종 데미지": maintainedSource.computed["최종 데미지"],
-      공격력: maintainedSource.computed.공격력,
-    });
+  let best = { labels: new Map<string, string[]>(), buffNames: [] as string[] };
+  if (!source) return best;
+  const groups = verificationBuffGroups(snapshot, source, maintainedSource);
+  let combinations: Buff[][] = [[]];
+  for (const group of groups) {
+    combinations = combinations.flatMap((current) => [
+      current, ...group.map((buff) => [...current, buff]),
+    ]);
   }
-  const { sharpEyes } = bossCriticalEffects(snapshot.skillData, {});
-  if (sharpEyes.name && sharpEyes.criticalRate > 0 && sharpEyes.criticalDamage > 0) {
-    const sharpStats = (rate: number, damage: number) => ({
-      "크리티컬 확률": base["크리티컬 확률"] + rate,
-      "크리티컬 데미지": base["크리티컬 데미지"] + damage,
-      ...(sharpEyes.ignoreDefense > 0 && {
-        "방어율 무시": 100 - (100 - base["방어율 무시"]) * (1 - sharpEyes.ignoreDefense / 100),
-      }),
-    });
-    const skillLabel = sharpEyes.level ? `${sharpEyes.name} Lv.${sharpEyes.level}` : sharpEyes.name;
-    recordMatch(skillLabel, sharpStats(sharpEyes.criticalRate, sharpEyes.criticalDamage));
-    // 넥슨 Lv.30·31 툴팁을 각각 확인했다. 현재 스킬 레벨과 이미 걸린 버프의 시전 레벨은 다를 수 있다.
-    if (sharpEyes.name === "샤프 아이즈" && sharpEyes.level === 31 &&
-        sharpEyes.criticalRate - sharpEyes.hyperRate === 21 && sharpEyes.criticalDamage === 16) {
-      recordMatch("샤프 아이즈 Lv.30", sharpStats(20 + sharpEyes.hyperRate, 15));
+  for (const buffs of combinations) {
+    if (!buffs.length) continue;
+    const labels = matchCombination(source, buffs, api);
+    if (!labels?.size) continue;
+    // 더 많은 차이를 설명하는 조합을 고르고 동률이면 필요한 버프 수를 줄인다.
+    if (labels.size > best.labels.size ||
+        (labels.size === best.labels.size && buffs.length < best.buffNames.length)) {
+      best = { labels, buffNames: buffs.map((buff) => buff.label) };
     }
   }
-  const covenant = covenantLinkDamage(snapshot.linkSkillData);
-  if (covenant > 0) {
-    recordMatch("커버넌트(소환수 유지)", { 데미지: base.데미지 + covenant });
-  }
-  return matches;
+  return best;
 }
 
 export function verifyCharacterStats(
@@ -98,11 +178,11 @@ export function verifyCharacterStats(
     return [{ name, api }];
   });
   const apiByStat = new Map(activeStats.map(row => [row.name, row.api]));
-  const explanations = conditionalStatMatches(snapshot, source, maintainedSource, apiByStat);
+  const { labels, buffNames } = conditionalStatMatches(snapshot, source, maintainedSource, apiByStat);
   const comparison = activeStats.map(({ name, api }) => {
     const calculated = source?.computed[name] ?? null;
     const matched = calculated !== null && roundedStat(name, calculated) === roundedStat(name, api);
-    const conditionalMatch = matched ? undefined : explanations.get(name);
+    const conditionalMatch = matched ? undefined : labels.get(name)?.join(" + ");
     return {
       name,
       api,
@@ -121,5 +201,5 @@ export function verifyCharacterStats(
       .filter((skill): skill is string => typeof skill === "string" && Boolean(skill.trim()))
       .map((skill) => skill.trim());
   }))];
-  return { comparison, registeredPetSkills };
+  return { comparison, buffNames, registeredPetSkills };
 }

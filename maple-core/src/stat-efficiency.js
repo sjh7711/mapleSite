@@ -993,6 +993,16 @@ function directCycleSkillModifiers(effect, attackType) {
   };
 }
 
+// 스탯창 대조에는 전투 주기 평균 대신 현재 습득 레벨의 버프 수치를 사용한다.
+export function statWindowSkillEffects(skillData) {
+  const effects = (name) => directCycleSkillModifiers(learnedSkill(skillData, name)?.skill_effect, "attack");
+  const { finalDamage, ignoreDefense } = effects("오라 웨폰");
+  return {
+    pirateStyle: effects("파이렛 스타일").attackPercent,
+    weaponAura: { finalDamage, ignoreDefense },
+  };
+}
+
 function emptyCycleModifiers() {
   return {
     attackPercent: 0,
@@ -4677,6 +4687,7 @@ function hexaStatCores(data) {
     ...(data?.character_hexa_stat_core ?? []),
     ...(data?.character_hexa_stat_core_2 ?? []),
     ...(data?.character_hexa_stat_core_3 ?? []),
+    ...(data?.character_hexa_stat_core_4 ?? []),
   ];
 }
 
@@ -5069,11 +5080,12 @@ export function reconstructCharacterStats({
   );
   const equippedLinks = linkSkills(linkSkillData);
   // 첫 줄의 상시 효과는 뒤따르는 발동 조건이나 재사용 대기시간과 분리한다.
+  // 시그너스 블레스의 상태 이상 내성은 상시 효과다. 상태 이상 대상 공격 조건과 구분한다.
   const linkTexts = equippedLinks.flatMap((skill) =>
     /^(?:자연의 벗|파이렛 블레스(?:\s*\([^)]+\))?)$/u.test(skill.skill_name)
       ? [String(skill.skill_effect ?? "").split(/\r?\n/u, 1)[0]] : linkCombatTexts(skill))
     .filter((text) => text &&
-      !/\d+\s*초|공격하면|상태 이상|파티원|적에게|약점|재발동|재사용|공격할 때|소환 시|전투 상태/u.test(text));
+      !/\d+\s*초|공격하면|상태\s*이상(?!\s*내성)|파티원|적에게|약점|재발동|재사용|공격할 때|소환 시|전투 상태/u.test(text));
   const abilityTexts = (abilityData?.ability_info ?? []).map(({ ability_value }) => ability_value)
     .filter((text) => text && !/상태 이상|재사용|일정 확률|확률로/u.test(text));
   const hyperTexts = hyperStatPresetEntries(hyperStatData, hyperStatData?.use_preset_no)

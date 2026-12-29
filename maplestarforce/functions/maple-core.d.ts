@@ -26,6 +26,10 @@ declare module "maple-core/stat-efficiency" {
   export const CHARACTER_BASELINE_SKILL_SUMMARY_VERSION: number;
   export function hexaUnreflectedMainStat(data: Record<string, unknown>, scale?: number): number;
   export function xenonHexaStatScale(hexaData: Record<string, unknown>, statData: Record<string, unknown>): number;
+  export function statWindowSkillEffects(skillData: Array<Record<string, unknown>>): {
+    pirateStyle: number;
+    weaponAura: { finalDamage: number; ignoreDefense: number };
+  };
   export function loadedDiceOutcomes(skillData: Array<Record<string, unknown>>): Array<{
     rolls: number[];
     flatAttack: number;

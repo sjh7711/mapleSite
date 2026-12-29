@@ -171,3 +171,44 @@ test("소비창 최고 공격력은 직업·무기·스킬에 맞춰 공격력% 
   assert.equal(projectileStats("메카닉", "건", "인피닛 불릿").computed.공격력, 4123);
   assert.equal(projectileStats("패스파인더", "에인션트 보우", "소울 애로우 : 활").projectile, null);
 });
+
+test("헥사 스탯 IV는 활성 코어만 한 번 합산하고 보관 프리셋은 제외한다", () => {
+  const core = {
+    main_stat_name: "보스 데미지 증가", main_stat_level: 5,
+    sub_stat_name_1: "주력 스탯 증가", sub_stat_level_1: 6,
+    sub_stat_name_2: "크리티컬 데미지 증가", sub_stat_level_2: 9,
+  };
+  const data = (iv) => ({
+    hexaStatData: { character_hexa_stat_core_4: iv, preset_hexa_stat_core_4: [core] },
+  });
+  const input = skills(skill("기본"));
+  const base = calc(input);
+  for (const empty of [null, undefined, []]) assert.deepEqual(calc(input, data(empty)), base);
+  const ren = calc(input, data([core]));
+  assert.equal(ren.STR - base.STR, 600);
+  assert.equal(ren["보스 몬스터 데미지"] - base["보스 몬스터 데미지"], 6);
+  assert.ok(Math.abs(ren["크리티컬 데미지"] - base["크리티컬 데미지"] - 3.15) < 1e-9);
+  const other = calc(input, data([{
+    main_stat_name: "공격력/마력 증가", main_stat_level: 5,
+    sub_stat_name_1: "데미지 증가", sub_stat_level_1: 6,
+    sub_stat_name_2: "방어율 무시 증가", sub_stat_level_2: 9,
+  }]));
+  assert.equal(other.공격력 - base.공격력, 30);
+  assert.equal(other.마력 - base.마력, 30);
+  assert.equal(other.데미지 - base.데미지, 4.5);
+  assert.ok(Math.abs(other["방어율 무시"] - 9) < 1e-9);
+});
+
+test("시그너스 블레스의 내성은 상시 공·마를 막지 않고 조건부 데미지는 따로 유지한다", () => {
+  const input = skills(skill("기본", "공격력 3168 증가, 공격력 138% 증가, 마력 1426 증가"));
+  const base = calc(input);
+  const linked = calc(input, { linkSkillData: { character_link_skill: [
+    skill("시그너스 블레스", "공격력과 마력 25, 상태 이상 내성 15, 모든 속성 내성 15% 증가", 10),
+    skill("인텐시브 어썰트", "상태 이상에 걸린 몬스터 공격 시 데미지 8% 증가"),
+  ] } });
+  assert.equal(base.공격력, 7539);
+  assert.equal(linked.공격력, 7599);
+  assert.equal(linked.마력, 1451);
+  assert.equal(linked.데미지, base.데미지);
+  assert.equal(linked["상태이상 추가 데미지"], 8);
+});

@@ -725,11 +725,13 @@ function appliedBossStatDetails(profile) {
   return panel;
 }
 
-function statVerificationDetails(rows) {
+function statVerificationDetails(rows, buffs) {
   if (!Array.isArray(rows) || !rows.length) return null;
   const values = rows.map(({ name, calculated, api, matched, conditionalMatch }) => {
+    const effect = conditionalMatch?.replace(/쓸만한 샤프 아이즈 Lv\.\d+/gu, "쓸샾")
+      .replaceAll(" + ", " · ");
     const status = calculated === null ? "자료 부족" : matched ? "일치"
-        : conditionalMatch ? `${conditionalMatch} 적용 시 일치`
+        : effect ? `${effect} 적용 시 일치`
         : `차이 ${formatCharacterStat(name, api - calculated, true)}`;
     return [
       name,
@@ -738,14 +740,19 @@ function statVerificationDetails(rows) {
       status,
     ];
   });
-  const panel = element("details", "profile-stat-verification");
+  const panel = element("details", "profile-stat-verification profile-stat-verification--api");
   const verified = rows.filter(({ matched, conditionalMatch }) => matched || conditionalMatch).length;
-  panel.append(
-    element("summary", "", `현재 활성 API 스탯 검증 · ${verified}/${rows.length}개 확인`),
-    element("p", "profile-doping__class",
-      "활성 프리셋의 기본 출처 합산과 넥슨 API를 비교하고, 스킬을 적용하면 일치하는 조건을 표시합니다."),
-    characterStatTable(["스탯", "출처 합산", "API", "확인 결과"], values),
-  );
+  panel.append(element("summary", "", `현재 활성 API 스탯 검증 · ${verified}/${rows.length}개 확인`));
+  if (Array.isArray(buffs) && buffs.length) {
+    const combo = element("div", "profile-stat-verification__buffs");
+    combo.append(
+      element("strong", "", "추정 버프 조합"),
+      element("span", "profile-doping__class", buffs.join(" + ")),
+      element("span", "", "활성 프리셋과 API의 수치 차이로 추정했습니다. 실제 사용한 버프는 다를 수 있습니다."),
+    );
+    panel.append(combo);
+  }
+  panel.append(characterStatTable(["스탯", "출처 합산", "API", "확인 결과"], values));
   return panel;
 }
 
@@ -773,7 +780,9 @@ function fullBossDopingDetails(profile, conventionalAddOption, collapsed = false
   if (selectedStats) content.append(selectedStats);
   const appliedStats = appliedBossStatDetails(profile);
   if (appliedStats) content.append(appliedStats);
-  const verification = statVerificationDetails(profile.details?.statVerification);
+  const verification = statVerificationDetails(
+    profile.details?.statVerification, profile.details?.statVerificationBuffs,
+  );
   if (verification) content.append(verification);
   if (profile.details?.statCalculationBasis === "api-fallback") {
     content.append(element("p", "profile-doping__class",
