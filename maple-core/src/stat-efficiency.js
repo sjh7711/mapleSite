@@ -4993,10 +4993,28 @@ function statWindowSkillTexts(skillData, equipmentData, petEquipmentData, active
         !STAT_WINDOW_TRIGGER.test(clause.replace(/보스 몬스터 공격 시 데미지/g, "보공")));
     });
   });
-  // 소울 애로우는 인벤토리의 최상위 활 전용 화살 공격력을 적용한다.
-  // 공개 API에 화살이 없으므로 티타늄 화살 수치로 합산 후 API와 검증한다.
-  if (weaponType === "활" && unique.has("소울 애로우 : 활")) texts.push("공격력 9 증가");
   return texts;
+}
+
+// 소비창은 공개 API에 없으므로 해당 직업이 최고 공격력의 발사체를 보유한다고 가정한다.
+// 무기만 같아도 발사체 효과가 없는 직업(메카닉 등)이 있어 습득 스킬도 확인한다.
+const INVENTORY_PROJECTILES = new Map([
+  ["캡틴", { weapon: "건", skills: ["인피닛 불릿"], name: "자이언트 불릿", attack: 22 }],
+  ["나이트로드", { weapon: "아대", skills: ["스피릿 자벨린"], name: "플레임 표창", attack: 29 }],
+  ["나이트워커", { weapon: "아대", skills: ["스피릿 스로잉"], name: "플레임 표창", attack: 29 }],
+  ["보우마스터", { weapon: "활", skills: ["소울 애로우 : 활"], name: "활전용 티타늄 화살", attack: 9 }],
+  ["윈드브레이커", { weapon: "활", skills: ["실프스 에이드"], name: "활전용 티타늄 화살", attack: 9 }],
+  ["신궁", { weapon: "석궁", skills: ["소울 애로우 : 석궁"], name: "석궁전용 티타늄 화살", attack: 9 }],
+  ["와일드헌터", { weapon: "석궁", skills: ["소울 애로우", "소울 애로우 : 석궁"], name: "석궁전용 티타늄 화살", attack: 9 }],
+]);
+
+function inventoryProjectile(character, equipmentData, skillData) {
+  const item = INVENTORY_PROJECTILES.get(character.character_class);
+  if (!item || character.character_level < 130) return null;
+  const weapon = activeEquipment(equipmentData).find((row) => row.item_equipment_slot === "무기");
+  if (weapon?.item_equipment_part !== item.weapon ||
+      !item.skills.some((name) => learnedSkill(skillData, name))) return null;
+  return { name: item.name, attack: item.attack };
 }
 
 function guildPassiveBonuses(guildData) {
@@ -5096,9 +5114,11 @@ export function reconstructCharacterStats({
   if (Number.isFinite(propensityData?.charisma_level)) {
     ignoreSources.push(Math.floor(propensityData.charisma_level / 10));
   }
+  const projectile = inventoryProjectile(character, equipmentData, skillData);
   const attack = {
     공격력: {
-      flat: weapon.flatAttack + combat.flatAttack + magicCircuitAttack(equipmentData, skillData, "attack"),
+      flat: weapon.flatAttack + combat.flatAttack + (projectile?.attack ?? 0) +
+        magicCircuitAttack(equipmentData, skillData, "attack"),
       percent: options.attackPercent + combat.attackPercent,
     },
     마력: {
@@ -5143,7 +5163,7 @@ export function reconstructCharacterStats({
       computed[stat] = Math.floor(base * (1 + percent / 100) + 1e-8) + fixed;
     }
   }
-  return { computed, attack, attributes, maintainedCovenantDamage };
+  return { computed, attack, attributes, maintainedCovenantDamage, projectile };
 }
 
 function ensurePositive(value, label) {

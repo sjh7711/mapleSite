@@ -438,7 +438,7 @@ test("환산 계약 버전으로 이전 단일 부스탯 캐시와 키를 분리
     versionedUrl.searchParams.get("conversionVersion"),
     characterConversionCacheVersion,
   );
-  assert.equal(characterConversionCacheVersion, "combat-profile-v111-artifact-passives");
+  assert.equal(characterConversionCacheVersion, "combat-profile-v112-projectile");
   const freshSnapshotKey = createSnapshotCacheKey(request, "테스트", "fresh");
   const staleSnapshotKey = createSnapshotCacheKey(request, "테스트", "stale");
   assert.equal(characterSnapshotCacheVersion, "character-snapshot-v4");
@@ -737,6 +737,10 @@ test("활성 API 버프와 별개로 공통 출처를 합산하고 보스 조건
     "크리티컬 확률": 120,
     "크리티컬 데미지": 121.6,
   }, "보우마스터", false, 31);
+  for (const profile of [bow.base, bow.fullBoss]) {
+    assert.deepEqual(profile.details.extraStats.filter((line) => line.includes("보유 가정")),
+      ["보유 가정 · 활전용 티타늄 화살 공격력 +9"]);
+  }
   assert.equal(bow.fullBoss.details.currentCriticalRate, 95);
   assert.equal(bow.fullBoss.details.dopedCriticalRate, 121);
   assert.equal(bow.fullBoss.details.selectedBossInput.stats["크리티컬 확률"], 121);

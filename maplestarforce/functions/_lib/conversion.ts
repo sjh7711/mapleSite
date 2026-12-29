@@ -1386,12 +1386,18 @@ export function buildCharacterConversionFromData(
     });
     return stats.length ? [`${row.other_stat_type} · ${stats.join(", ")}`] : [];
   });
-  for (const profile of [profiles.base, profiles.fullBoss]) {
+  for (const [profile, sources] of [
+    [profiles.base, activeStatSources],
+    [profiles.fullBoss, selectedStatSources],
+  ] as const) {
+    const projectile = sources?.projectile;
     profile.details = {
       ...profile.details,
       baselineSkills,
       passiveGuild,
-      extraStats,
+      extraStats: projectile
+        ? [...extraStats, `보유 가정 · ${projectile.name} 공격력 +${projectile.attack}`]
+        : extraStats,
       conditionalGenesis: entries.some((row) => String(row?.other_stat_type ?? "").includes("대적자의 힘")),
       baselineSkillSummaryVersion: CHARACTER_BASELINE_SKILL_SUMMARY_VERSION,
     };

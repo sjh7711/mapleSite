@@ -63,6 +63,7 @@ declare module "maple-core/stat-efficiency" {
     attack: Record<"공격력" | "마력", { flat: number; percent: number }>;
     attributes: Partial<Record<string, { base: number; percent: number; fixed: number }>>;
     maintainedCovenantDamage: number;
+    projectile: { name: string; attack: number } | null;
   };
   export function reconstructCharacterStats(data: {
     character: Record<string, unknown>;

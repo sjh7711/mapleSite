@@ -132,3 +132,42 @@ test("설명이 비어 있는 신규 이벤트는 누락 표시하고 수치가 
   unknown.skill_effect = "";
   assert.deepEqual(unresolvedEventSkills(input, "챌린저스2", otherStatData), []);
 });
+
+function projectileStats(character_class, weapon, passive, level = 1, character_level = 285) {
+  const learned = skill(passive, "공격력 10 증가", level);
+  return reconstructCharacterStats({
+    character: { character_class, character_level }, mainStat: "DEX",
+    snapshot: {
+      statData,
+      equipmentData: { item_equipment: [{ item_equipment_slot: "무기", item_equipment_part: weapon }] },
+      skillData: [{ character_skill_grade: "2", character_skill: [
+        skill("공격력 테스트", "공격력 2346 증가, 공격력 75% 증가"), learned, { ...learned },
+      ] }],
+    },
+  });
+}
+
+test("소비창 최고 공격력은 직업·무기·스킬에 맞춰 공격력% 적용 전에 한 번만 더한다", () => {
+  for (const [job, weapon, passive, name, attack] of [
+    ["캡틴", "건", "인피닛 불릿", "자이언트 불릿", 22],
+    ["나이트로드", "아대", "스피릿 자벨린", "플레임 표창", 29],
+    ["나이트워커", "아대", "스피릿 스로잉", "플레임 표창", 29],
+    ["보우마스터", "활", "소울 애로우 : 활", "활전용 티타늄 화살", 9],
+    ["윈드브레이커", "활", "실프스 에이드", "활전용 티타늄 화살", 9],
+    ["신궁", "석궁", "소울 애로우 : 석궁", "석궁전용 티타늄 화살", 9],
+    ["와일드헌터", "석궁", "소울 애로우", "석궁전용 티타늄 화살", 9],
+    ["와일드헌터", "석궁", "소울 애로우 : 석궁", "석궁전용 티타늄 화살", 9],
+  ]) {
+    const result = projectileStats(job, weapon, passive);
+    assert.deepEqual(result.projectile, { name, attack }, job);
+    assert.deepEqual(result.attack.공격력, { flat: 2356 + attack, percent: 75 }, job);
+    assert.equal(result.computed.공격력, Math.floor((2356 + attack) * 1.75), job);
+    assert.equal(result.computed.마력, 0, job);
+    assert.equal(projectileStats(job, "다른 무기", passive).projectile, null, job);
+    assert.equal(projectileStats(job, weapon, passive, 0).projectile, null, job);
+    assert.equal(projectileStats(job, weapon, passive, 1, 129).projectile, null, job);
+  }
+  assert.equal(projectileStats("캡틴", "건", "인피닛 불릿").computed.공격력, 4161);
+  assert.equal(projectileStats("메카닉", "건", "인피닛 불릿").computed.공격력, 4123);
+  assert.equal(projectileStats("패스파인더", "에인션트 보우", "소울 애로우 : 활").projectile, null);
+});
