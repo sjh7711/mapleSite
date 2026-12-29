@@ -1430,6 +1430,7 @@ export function buildCharacterConversionFromData(
     selectedBossInput: bossInput,
     selectedCovenantDamage: selectedStatSources?.maintainedCovenantDamage ?? 0,
     statVerification: verification.comparison,
+    statVerificationBuffs: verification.buffNames,
     registeredPetSkills: verification.registeredPetSkills,
     statCalculationBasis: model === "demon-avenger" ? "conventional-hp"
       : selectedStatSources ? "source-sum" : "api-fallback",
