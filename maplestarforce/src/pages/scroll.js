@@ -1,3 +1,4 @@
+import { chaosSteps, resetOrder } from "../shared/scroll-flow.js";
 import { indicateTableOverflow } from "../shared/table-scroll-hint.js";
 import { calculatorStorage, registerResultShare } from "../shared/result-share-state.js";
 import { SCROLL_PRICE_DEFAULTS, migrateScrollPrices } from "../shared/scroll-price-defaults.js";
@@ -25,6 +26,7 @@ import {
   resetAction,
   resultCard as createResultCard,
   resultHero,
+  formatEok as eok,
   row,
   segmentedControl as chipRow,
 } from "../shared/calculator-ui.js";
@@ -229,7 +231,6 @@ try {
   // 저장값이 깨졌으면 위 기본값으로 계산한다.
 }
 
-const MESO = 100_000_000;
 const MAN = 10_000;
 const MAX_RETURN_STOCK = 100;
 const root = document.querySelector("#tool");
@@ -243,8 +244,7 @@ let returnEconomyCacheResult = null;
 let returnEconomyErrorKey = "";
 let returnEconomyErrorMessage = "";
 
-const eok = (meso) => `${(meso / MESO).toFixed(2)}억`;
-const eokMeso = (meso) => `${eok(meso)} 메소`;
+const eokMeso = (meso) => Number.isFinite(meso) ? `${eok(meso)} 메소` : "계산 불가";
 const maplePoints = (value) => {
   if (!Number.isFinite(value)) return "계산 불가";
   if (Math.abs(value) >= MAN) {
@@ -254,8 +254,12 @@ const maplePoints = (value) => {
   }
   return `${Math.round(value).toLocaleString("ko-KR")}메포`;
 };
-const times = (value) => `${value.toFixed(1)}회`;
-const sheets = (value) => `${value.toFixed(1)}장`;
+const countFormat = new Intl.NumberFormat("ko-KR", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const times = (value) => `${countFormat.format(value)}회`;
+const sheets = (value) => `${countFormat.format(value)}장`;
 const successPercent = (rate) =>
   `${(rate * 100).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%`;
 
@@ -626,27 +630,6 @@ function returnFlowStep(label, description) {
   return item;
 }
 
-function returnFirstActionName(action) {
-  if (action?.source === "owned-chaos-100") return "보유 놀긍 100%";
-  if (action?.source === "purchased-chaos-100") return "구매 놀긍 100%";
-  if (action?.source === "purchased-chaos-60") return "구매 놀긍 60%";
-  return "계산된 놀긍";
-}
-
-function returnFirstUsageText(expected = {}) {
-  return [
-    expected.ownedChaos100Used > 1e-9
-      ? `보유 100% ${sheets(expected.ownedChaos100Used)}`
-      : null,
-    expected.purchasedChaos60 > 1e-9
-      ? `구매 60% ${sheets(expected.purchasedChaos60)}`
-      : null,
-    expected.purchasedChaos100 > 1e-9
-      ? `구매 100% ${sheets(expected.purchasedChaos100)}`
-      : null,
-  ].filter(Boolean).join(" · ");
-}
-
 function magicalStrategyFlow({ completedSlots, remainingSlots, resetName }) {
   const box = element("section", "scroll-return-flow");
   box.append(element("h3", "scroll-return-flow__title", "진행 흐름"));
@@ -677,84 +660,13 @@ function magicalStrategyFlow({ completedSlots, remainingSlots, resetName }) {
   return box;
 }
 
-function returnStrategyFlow({
-  hasFirst,
-  progress,
-  resetName,
-  firstAttack,
-  firstStat,
-  picked,
-  remainderSlots,
-  unprotectedChaosScrolls,
-  targetText,
-  initialAction,
-  firstExpected,
-}) {
+function returnStrategyFlow(result, picked, resetName) {
   const box = element("section", "scroll-return-flow");
   box.append(element("h3", "scroll-return-flow__title", "진행 흐름"));
   const list = element("ol", "scroll-return-flow__list");
-  const usesUnprotected = unprotectedChaosScrolls > 1e-9;
-
-  if (progress.completedSlots > 0) {
-    const currentStatText = progress.current.stat > 0
-      ? picked.includes("+")
-        ? `${picked} 합 +${progress.current.stat}`
-        : `${picked} +${progress.current.stat}`
-      : null;
-    list.append(
-      returnFlowStep(
-        "현재 장비",
-        [
-          `${progress.completedSlots}작 적용`,
-          `공·마 +${progress.current.attack}`,
-          currentStatText,
-          `남은 ${progress.remainingSlots}작`,
-        ].filter(Boolean).join(" · "),
-      ),
-    );
+  for (const [title, description] of chaosSteps(result, picked, resetName)) {
+    list.append(returnFlowStep(title, description));
   }
-
-  if (hasFirst) {
-    const firstStatText = picked.includes("+")
-      ? `${picked} 합 +${firstStat}`
-      : `${picked} +${firstStat}`;
-    list.append(...[
-      returnFlowStep(
-        "첫작",
-        `첫 시도는 리턴 없이 ${returnFirstActionName(initialAction)}를 바릅니다. 공·마 +${firstAttack} · ${firstStatText} 이상이면 채택합니다.`,
-      ),
-      returnFirstUsageText(firstExpected)
-        ? returnFlowStep(
-            "첫작 평균 사용량",
-            returnFirstUsageText(firstExpected),
-          )
-        : null,
-      returnFlowStep(
-        "목표 미달",
-        `주문서 실패 또는 목표 미달이면 ${resetName}로 초기화한 뒤 첫작부터 다시 시도합니다.`,
-      ),
-    ].filter(Boolean));
-  }
-
-  if (remainderSlots > 0) {
-    list.append(
-      returnFlowStep(
-        "리턴작",
-        `${hasFirst ? `나머지 ${remainderSlots}작` : `${remainderSlots}작`}은 리턴 스크롤을 사용하고, 보유 놀긍 100%를 우선 사용하며 없으면 놀긍 60%를 바릅니다.`,
-      ),
-    );
-  }
-
-  list.append(
-    returnFlowStep(
-      "계산 방식",
-      remainderSlots > 0
-        ? `${usesUnprotected ? "최종 목표를 확정할 수 있는 구간은 리턴을 생략합니다. " : ""}리턴작의 채택 조합은 현재 누적 수치와 남은 횟수마다 달라집니다. 표시 금액은 가능한 결과와 이후 비용을 모두 비교해 ${targetText}을 달성하는 기댓값이며, 개별 결과의 채택 여부를 안내하는 값은 아닙니다.`
-        : progress.completedSlots > 0
-          ? "입력한 현재 장비가 이미 최종 목표를 충족하며 추가로 작업할 횟수가 없습니다."
-          : "첫작 목표를 만족하면 해당 결과를 채택하고 작업을 완료합니다.",
-    ),
-  );
   box.append(list);
   return box;
 }
@@ -1636,7 +1548,7 @@ function magicalResult() {
     magicalStrategyFlow({
       completedSlots,
       remainingSlots,
-      resetName: reset?.name ?? resetKind,
+      resetName: resetOrder(reset?.name ?? resetKind, resetKind, selectedResetStock, result.expected.purchasedResetSuccesses > 0),
     }),
     line(
       "현재 진행",
@@ -1676,7 +1588,7 @@ function returnResult() {
       element("div", "result-empty", "목표 스탯 합에 포함할 스탯을 하나 이상 선택해 주세요."),
     );
   }
-  if (!(state.chaos60Price > 0) || (hasFirst && !(state.chaos100Price > 0))) {
+  if (appliedWorks < slots && (!(state.chaos60Price > 0) || (hasFirst && !(state.chaos100Price > 0)))) {
     stopReturnEconomyWorker();
     return createResultCard(
       "기댓값",
@@ -1762,17 +1674,6 @@ function returnResult() {
   const cashAsMeso = result.costs.breakdown.returnMeso;
   const totalMeso = result.costs.equivalent.totalMeso;
   const unprotectedChaosScrolls = result.expected.unprotectedChaosScrolls ?? 0;
-  const averageTargetText = [
-    `공·마 평균 ${result.goals.averageAttack.toFixed(2).replace(/\.00$/, "")}`,
-    result.goals.stat > 0
-      ? `스탯 평균 ${result.goals.averageStat.toFixed(2).replace(/\.00$/, "")} (${picked})`
-      : null,
-  ].filter(Boolean).join(" · ");
-  const targetText = `${slots}작 기준 · ${averageTargetText}`;
-  const remainderSlots = Math.max(
-    0,
-    result.progress.remainingSlots - (hasFirst ? 1 : 0),
-  );
   const currentStatText = result.goals.stat > 0
     ? picked.includes("+")
       ? `${picked} 합 +${result.progress.current.stat}`
@@ -1828,37 +1729,20 @@ function returnResult() {
           )
         : null,
     ),
-    returnStrategyFlow({
-      hasFirst,
-      progress: result.progress,
-      resetName: reset?.name ?? "이노센트",
-      firstAttack: state.returnFirstAttack,
-      firstStat: state.returnFirstStat,
-      picked,
-      remainderSlots,
-      unprotectedChaosScrolls,
-      targetText: averageTargetText,
-      initialAction: result.strategy.initialAction,
-      firstExpected: result.expected.first,
-    }),
+    returnStrategyFlow(result, picked, resetOrder(
+      reset?.name ?? "이노센트",
+      state.returnFirstStarforced ? "아크 이노센트" : "이노센트",
+      result.inventory.arkInnocentStock,
+      result.expected.purchasedArkInnocent100 > 0,
+    )),
     appliedWorks > 0
       ? line("현재 상태", currentStateText)
       : null,
     appliedWorks > 0
       ? line("남은 목표", remainingTargetText)
       : null,
-    line("최종 목표", targetText),
-    hasFirst
-      ? line(
-          "첫작 목표",
-          `리턴 미사용 · 공·마 ${state.returnFirstAttack} · 목표 스탯 ${state.returnFirstStat} (${picked})`,
-        )
-      : null,
-    hasFirst
-      ? line(
-          "첫작 초기화",
-          reset.name,
-        )
+    hasFirst && result.expected.purchasedArkInnocent100 > 0
+      ? line("첫작 초기화", reset.name)
       : null,
     firstTraceCount > 0
       ? line("초기화 평균 주흔", `${Math.round(firstTraceCount).toLocaleString("ko-KR")}개`)
@@ -1872,7 +1756,6 @@ function returnResult() {
           "이미 적용된 주문서와 비용은 제외하고, 현재 장비에서 앞으로 필요한 값만 계산합니다.",
         )
       : null,
-    note("리턴 스크롤을 포함한 총 메소 비용이 가장 낮은 전략을 계산합니다."),
   );
 }
 

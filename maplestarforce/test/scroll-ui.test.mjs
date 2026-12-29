@@ -1,3 +1,4 @@
+import { chaosSteps, resetOrder } from "../src/shared/scroll-flow.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -989,54 +990,46 @@ test("리턴은 실제 메소 가격을 사용하고 메포 환산 입력을 표
   assert.match(source, /result\.costs\.breakdown\.returnMeso/);
 });
 
-test("놀긍리턴 결과는 단일 첫 행동 대신 조건별 전체 진행 흐름을 설명한다", async () => {
-  const source = await readFile(
-    new URL("../src/pages/scroll.js", import.meta.url),
-    "utf8",
-  );
-  const flowSource = source.slice(
-    source.indexOf("function returnStrategyFlow("),
-    source.indexOf("function num("),
-  );
-  const resultSource = source.slice(
-    source.indexOf("function returnResult()"),
-    source.indexOf("function render()"),
-  );
+test("놀긍리턴 진행 흐름은 남은 행동만 표시하고 실효 첫작 조건을 사용한다", async () => {
+  const source = await readFile(new URL("../src/pages/scroll.js", import.meta.url), "utf8");
+  const result = source.slice(source.indexOf("function returnResult()"), source.indexOf("function render()"));
+  assert.doesNotMatch(result, /line\(\s*"(최종 목표|첫작 목표)"|리턴 스크롤을 포함한 총 메소 비용/);
+  assert.doesNotMatch(source, /첫작 평균 사용량|리턴작의 채택 조합|returnFirstUsageText/);
+  const plan = calculateChaosReturnEconomy({
+    slots: 8, averageAttackTarget: 6, averageStatTarget: 6, statCount: 1,
+    firstWork: { attackTarget: 4, statTarget: 2 },
+    prices: { chaos60Meso: 500000, chaos100Meso: 300000000, returnMeso: 400000000, arkInnocent100Meso: 16000000 },
+  });
+  const steps = chaosSteps(plan, "LUK", "이노센트 50%");
+  assert.deepEqual(steps.map(([label]) => label), ["첫작", "초기화", "리턴작"]);
+  assert.match(steps[0][1], /공·마 \+6 · LUK \+6 이상/);
+  assert.match(steps[1][1], /공·마 \+6 미만 또는 LUK \+6 미만/);
+  assert.match(steps[2][1], /남은 7작.*놀긍 100%.*리턴 스크롤.*놀긍 60%/);
+  assert.equal((plan.costs.meso / 1e8).toFixed(2), "13354.63");
+});
 
-  assert.ok(flowSource.length > 0, "returnStrategyFlow helper가 있어야 합니다.");
-  assert.doesNotMatch(source, /현금 최소 첫 행동/);
-  assert.match(resultSource, /returnStrategyFlow\(/);
-  assert.match(flowSource, /"진행 흐름"/);
+test("완료·남은 목표 충족·혼합 전략은 리턴을 일괄 권하지 않는다", () => {
+  const opts = { slots: 2, statCount: 0, averageAttackTarget: 0.5, prices: { chaos60Meso: 500000, returnMeso: 400000000 } };
+  const steps = (progress) => chaosSteps(calculateChaosReturnEconomy({ ...opts, progress }), "", "");
+  assert.match(steps({ completedSlots: 2, attack: 1 })[0][1], /완료/);
+  assert.match(steps({ completedSlots: 1, attack: 1 })[0][1], /남은 1작은 리턴 없이/);
+  assert.match(steps({ completedSlots: 1, attack: 0 })[0][1], /리턴 스크롤/);
+  assert.match(steps({})[0][1], /이번에는 리턴 없이/);
+});
 
-  // 첫작 여부와 남은 작 수에 맞춰 설명이 달라진다.
-  assert.match(flowSource, /hasFirst/);
-  assert.match(flowSource, /remainderSlots/);
-  assert.match(flowSource, /unprotectedChaosScrolls/);
-
-  assert.match(flowSource, /"첫작"/);
-  assert.match(flowSource, /"목표 미달"/);
-  assert.match(flowSource, /"리턴작"/);
-  assert.match(flowSource, /"계산 방식"/);
-  assert.match(flowSource, /returnFirstActionName\(initialAction\)/);
-  assert.match(flowSource, /"첫작 평균 사용량"/);
-  assert.match(flowSource, /returnFirstUsageText\(firstExpected\)/);
-  assert.match(flowSource, /리턴 스크롤을 사용하고, 보유 놀긍 100%를 우선 사용하며 없으면 놀긍 60%를 바릅니다/);
-  assert.match(flowSource, /현재 누적 수치와 남은 횟수마다 달라집니다/);
-  assert.match(flowSource, /개별 결과의 채택 여부를 안내하는 값은 아닙니다/);
-  assert.doesNotMatch(flowSource, /유리하면 채택/);
-  assert.doesNotMatch(flowSource, /예상 비용이 적은 쪽을 계산기가 자동 선택/);
-  assert.doesNotMatch(flowSource, /현금 지출이 가장 적고/);
-  assert.doesNotMatch(flowSource, /보유 \$\{ownedChaos100Stock\}장/);
-
-  // 흩어져 있던 전략 설명은 하나의 진행 흐름 안으로 통합한다.
-  assert.doesNotMatch(
-    resultSource,
-    /note\("보유 놀긍 100%는 리턴 스크롤 지출이 가장 적어지는 시점/,
-  );
-  assert.doesNotMatch(
-    resultSource,
-    /note\("리턴작은 실제로 채택한 공·마와 스탯을 최종 합계에서 차감/,
-  );
+test("첫작 재고 소진 후 확률 변경과 초기화 순서를 실제 전략에 맞춘다", () => {
+  const plan = calculateChaosReturnEconomy({
+    slots: 1, statCount: 0, averageAttackTarget: 0,
+    firstWork: { attackTarget: 0, statTarget: 0 },
+    inventory: { arkInnocentStock: 1 },
+    prices: { chaos60Meso: 1, chaos100Meso: 2, arkInnocent100Meso: 100 },
+  });
+  const steps = chaosSteps(plan, "", resetOrder("이노센트 50%", "이노센트", 1, false));
+  assert.equal(steps.length, 2);
+  assert.match(steps[0][1], /60% 최대 1장 → 구매 놀긍 100%/);
+  assert.match(steps[1][1], /보유 이노센트 100%/);
+  assert.doesNotMatch(steps[1][1], /50%/);
+  assert.match(resetOrder("주흔 아크 이노센트 100%", "아크 이노센트", 1, true), /보유 아크.*소진 후에는 주흔 아크/);
 });
 
 test("첫작놀긍 뒤에는 첫작을 지우는 이노센트를 후속 전략에서 제외한다", async () => {
@@ -1171,11 +1164,7 @@ test("놀긍리턴은 첫작 즉시 초기화와 누적 목표 전략을 함께 
   );
   assert.match(resultSource, /line\("남은 작 놀긍 메소", eok\(returnChaosMeso\)\)/);
   assert.match(resultSource, /returnFirstResetChoices\(\)/);
-  assert.match(resultSource, /returnStrategyFlow\(\{/);
-  assert.match(resultSource, /progress: result\.progress/);
-  assert.match(resultSource, /resetName: reset\?\.name/);
-  assert.match(resultSource, /initialAction: result\.strategy\.initialAction/);
-  assert.match(resultSource, /firstExpected: result\.expected\.first/);
+  assert.match(resultSource, /returnStrategyFlow\(result, picked, resetOrder\(/);
   assert.match(resultSource, /result\.expected\.unprotectedChaosScrolls/);
   assert.match(resultSource, /line\("현재 상태", currentStateText\)/);
   assert.match(resultSource, /line\("남은 목표", remainingTargetText\)/);
@@ -1183,7 +1172,7 @@ test("놀긍리턴은 첫작 즉시 초기화와 누적 목표 전략을 함께 
     resultSource,
     /metric\("리턴 없이 적용한 놀긍", times\(unprotectedChaosScrolls\)\)/,
   );
-  assert.match(resultSource, /targetText/);
+  assert.doesNotMatch(resultSource, /targetText/);
   assert.doesNotMatch(resultSource, /cleanPrice/);
 });
 
@@ -1389,7 +1378,7 @@ test("놀긍리턴 상단 요약에서 1회 확률과 공마 최소 환산 박�
   assert.doesNotMatch(resultSource, /metric\("공·마 최소 환산"/);
 });
 
-test("놀긍리턴은 메소 지출을 강조하고 평균 목표와 중복 없는 지출 내역을 표시한다", async () => {
+test("놀긍리턴은 목표 요약을 반복하지 않고 비용과 사용량을 표시한다", async () => {
   const source = await readFile(
     new URL("../src/pages/scroll.js", import.meta.url),
     "utf8",
@@ -1416,7 +1405,7 @@ test("놀긍리턴은 메소 지출을 강조하고 평균 목표와 중복 없�
     /metric\("그중 놀긍 100%", sheets\(expectedChaos100\)\)/,
   );
   assert.match(resultSource, /metric\(\s*"평균 초기화 횟수"/);
-  assert.match(resultSource, /`스탯 평균 \$\{result\.goals\.averageStat/);
+  assert.doesNotMatch(resultSource, /averageTargetText/);
   assert.doesNotMatch(resultSource, /`\$\{picked\} 합 \$\{result\.goals\.averageStat/);
   assert.doesNotMatch(resultSource, /resultHero\("평균 메소 비용"/);
   assert.doesNotMatch(resultSource, /line\("평균 리턴"/);

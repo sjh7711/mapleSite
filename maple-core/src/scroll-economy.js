@@ -300,6 +300,7 @@ function createReturnSolver({
   const memo = new Map();
   const evaluationMemo = new Map();
   const transitionMemo = new Map();
+  let savesOwnedForLater = false;
   let statesEvaluated = 0;
   const stockStride = maximumChaos100Stock + 1;
   const largestPackedKey = ((20 * 121 + 120) * 481 + 480) *
@@ -602,8 +603,15 @@ function createReturnSolver({
     }
 
     const best = bestObjective(candidates);
-    memo.set(key, best);
-    return best;
+    // 비용과 보유분 소모량이 같은 경우, 같은 보호 방식에서 보유분부터 쓴다.
+    const preferred = best.kind?.endsWith("-purchased")
+      ? candidates.find((choice) =>
+          choice.kind === best.kind.replace("-purchased", "-owned") &&
+          compareObjectives(choice, best) === 0
+        ) ?? best
+      : best;
+    memo.set(key, preferred);
+    return preferred;
   }
 
   /* 탐색된 정책의 모든 기대 횟수를 두 번째 패스에서 계산한다. */
@@ -619,6 +627,10 @@ function createReturnSolver({
       throw new RangeError("선택된 놀긍리턴 정책을 평가할 수 없습니다.");
     }
 
+    // 탐색 후보가 아니라 실제 채택한 정책에서 보유분을 아끼는 경로만 기록한다.
+    if (chaos100Stock > 0 && value.kind.endsWith("-purchased")) {
+      savesOwnedForLater = true;
+    }
     const grouped = transitions(attackNeeded, statNeeded);
     let metrics;
     if (value.kind === "unprotected-purchased") {
@@ -749,6 +761,7 @@ function createReturnSolver({
     solve,
     evaluate,
     actionFor,
+    get savesOwnedForLater() { return savesOwnedForLater; },
     stats() {
       return {
         statesEvaluated,
@@ -1060,6 +1073,33 @@ function createFirstSolver({
   };
 }
 
+// 목표에 미달한 경우에만 다음 재고 상태로 진행한다. 같은 주문서가
+// 연속되는 구간은 합치고, 재고가 더 줄지 않는 구간은 성공까지 반복한다.
+function firstWorkGuide(solver, accepted, stock, resets) {
+  const attempts = [];
+  while (true) {
+    const { action } = solver.solve(stock, resets);
+    const owned = action.source === "owned-chaos-100";
+    if (attempts.at(-1)?.source !== action.source) {
+      attempts.push({ source: action.source, count: 0 });
+    }
+    const step = attempts.at(-1);
+    step.count++;
+    if (action.chance >= 1 - Number.EPSILON * 4) break;
+    if (!owned && !resets) {
+      step.count = null;
+      break;
+    }
+    if (owned) stock--;
+    if (resets) resets--;
+  }
+  return {
+    attack: Math.min(...accepted.map((outcome) => outcome.attack)),
+    stat: Math.min(...accepted.map((outcome) => outcome.stat)),
+    attempts,
+  };
+}
+
 /** 메소를 메이플포인트 가치로 환산한다. */
 export function mesoToMaplePoints(
   meso,
@@ -1145,6 +1185,7 @@ export function calculateChaosReturnEconomy({
   let firstPaidRates = [];
   let firstPaidRateMode = null;
   let legacyFirstPaidRate = null;
+  let firstGuide = null;
   if (firstWork) {
     firstPaidRates = normalizedFirstPaidRates(firstWork, prices);
     firstPaidRateMode = firstWork.chaosRates !== undefined ||
@@ -1189,6 +1230,9 @@ export function calculateChaosReturnEconomy({
       remainder,
     });
     const firstValue = first.solve(chaos100Stock, arkInnocentStock);
+    if (firstValue.feasible) {
+      firstGuide = firstWorkGuide(first, accepted, chaos100Stock, arkInnocentStock);
+    }
     result = firstValue.feasible
       ? metricsToPlan(
         first.evaluate(chaos100Stock, arkInnocentStock),
@@ -1303,6 +1347,8 @@ export function calculateChaosReturnEconomy({
     costs,
     strategy: {
       initialAction: result.action,
+      firstGuide,
+      savesOwnedForLater: remainder.savesOwnedForLater,
       returnPaidRate,
       // 단일 chaosRate 호출자에게는 기존 필드를 그대로 제공한다.
       // 자동 모드의 실제 첫 행동은 initialAction.rate를 본다.

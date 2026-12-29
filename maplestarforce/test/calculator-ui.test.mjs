@@ -3,12 +3,26 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import {
+  formatEok,
   formatMeso,
   formatMesoPreciseMan,
   renderWithFocus,
 } from "../src/shared/calculator-ui.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+
+test("주문서 비용은 억 단위 두 자리와 천 단위 구분을 유지하고 1조에서 올림한다", () => {
+  assert.equal(formatEok(1_335_463_000_000), "1조 3,354.63억");
+  assert.equal(formatEok(1_326_007_000_000), "1조 3,260.07억");
+  assert.equal(formatEok(999_999_499_999), "9,999.99억");
+  assert.equal(formatEok(999_999_500_000), "1조");
+  assert.equal(formatEok(1_999_999_500_000), "2조");
+  assert.equal(formatEok(1_000_001_000_000), "1조 0.01억");
+  assert.equal(formatEok(7_000_000), "0.07억");
+  assert.equal(formatEok(0), "0.00억");
+  assert.equal(formatEok(Infinity), "계산 불가");
+  assert.equal(formatMeso(-1_335_463_000_000), "-1조 3,354.63억 메소");
+});
 
 test("음수 시장 보정액도 절댓값 단위로 읽기 좋게 표시한다", () => {
   assert.equal(formatMeso(-100_000_000), "-1.00억 메소");
