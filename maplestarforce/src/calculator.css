@@ -1331,7 +1331,7 @@
 
 .page--pet .pet-result-unit .chip {
   min-height: 28px;
-  padding: 3px 8px;
+  padding: 3px 7px;
   font-size: 0.72rem;
 }
 
@@ -2597,7 +2597,7 @@
   display: none;
 }
 
-/* Highlight the active result without changing the card or table dimensions. */
+/* Highlight the active result in both themes. */
 .page--calculator {
   --estimate-bg: #2a313d;
   --estimate-border: #64748b;
@@ -2610,8 +2610,8 @@
   --estimate-value: #875800;
 }
 
-.page--calculator .reach-control[data-mode="average"] :is(.reach-comparison__highlight, .add-option-estimate),
-.page--calculator .reach-control[data-mode="chance"] :is(.reach-comparison__highlight.reach-comparison__selected, .add-option-estimate[aria-hidden="false"]),
+.page--calculator .reach-control[data-mode="average"] .reach-comparison__highlight,
+.page--calculator .reach-control[data-mode="chance"] .reach-comparison__highlight.reach-comparison__selected,
 .page--calculator .result-card .result-hero,
 .page--calculator .cf .cf-break-even {
   background-color: var(--estimate-bg);
@@ -4951,8 +4951,73 @@ html[data-equipment-tooltip-layout] {
   margin-top: 11px;
 }
 
+/* Use one outline for the cost summary or the entire active table column. */
+.page--calculator {
+  --estimate-radius: 11px;
+  --estimate-edge: color-mix(in srgb, var(--estimate-border) 55%, var(--estimate-bg));
+}
+
+:is(.page--scroll, .page--pet) .result-card .result-hero {
+  padding: 11px 12px 12px;
+  border: 1px solid var(--estimate-edge);
+  border-radius: var(--estimate-radius);
+  overflow-wrap: anywhere;
+}
+
+:is(.page--scroll, .page--pet) .result-hero__label {
+  word-break: keep-all;
+  text-wrap: balance;
+  letter-spacing: -0.025em;
+}
+
 .page--calculator .add-option-result-table .source-table {
   table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.page--calculator .reach-control[data-mode="average"] .add-option-estimate,
+.page--calculator .reach-control[data-mode="chance"] .add-option-estimate[aria-hidden="false"] {
+  --active-estimate-value: var(--estimate-value);
+  --estimate-layer: "";
+  position: relative;
+  isolation: isolate;
+  border-bottom-color: transparent;
+  padding-inline: 9px 10px;
+}
+
+.page--calculator .add-option-result-table .add-option-estimate::before {
+  content: var(--estimate-layer, none);
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -1px 5px;
+  background: var(--estimate-bg);
+  border-inline: 1px solid var(--estimate-edge);
+}
+
+.page--calculator .add-option-result-table tr:first-child .add-option-estimate::before {
+  border-top: 1px solid var(--estimate-edge);
+  border-start-start-radius: var(--estimate-radius);
+  border-start-end-radius: var(--estimate-radius);
+}
+
+.page--calculator .add-option-result-table tr:last-child .add-option-estimate::before {
+  border-bottom: 1px solid var(--estimate-edge);
+  border-end-start-radius: var(--estimate-radius);
+  border-end-end-radius: var(--estimate-radius);
+}
+
+.page--calculator .add-option-result-table tr + tr .add-option-estimate::after {
+  content: var(--estimate-layer, none);
+  position: absolute;
+  inset: 0 10px auto 15px;
+  border-top: 1px solid color-mix(in srgb, var(--estimate-edge) 75%, var(--estimate-bg));
+}
+
+.page--calculator .reach-control[data-mode="average"] .add-option-result-table thead th:nth-child(2),
+.page--calculator .reach-control[data-mode="chance"] .add-option-result-table thead th:last-child {
+  padding-right: 10px;
+  border-bottom-color: transparent;
 }
 
 .page--calculator .add-option-result-table thead th:first-child {
