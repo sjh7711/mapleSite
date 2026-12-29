@@ -208,7 +208,7 @@ export function resolveCombatCooldownReduction(
       ), 0)
     : stats["재사용 대기시간 감소 (초)"];
   // 공격대원 효과는 배치 프리셋을 바꿔도 유지된다.
-  const unionPercent = Array.isArray(unionRaiderData?.union_raider_stat)
+  const unionPercent = nonemptyArray(unionRaiderData?.union_raider_stat)
     ? unionRaiderData.union_raider_stat.reduce((sum, line) =>
       sum + percentFromEffect(
         line,
@@ -416,8 +416,15 @@ function cashEquipmentBonuses(cashEquipmentData) {
   return optionEntryBonuses(activeCashEquipmentItems(cashEquipmentData), "cash_item_option");
 }
 
+function usesWorldLinkPets(pet) {
+  return String(pet?.pet_activate_flag) === "2";
+}
+
 function lunaPetSkills(petEquipmentData) {
-  return (petEquipmentData?.petite_luna_pet_skill ?? []).filter((skill) => skill?.skill_effect);
+  const skills = usesWorldLinkPets(petEquipmentData)
+    ? petEquipmentData.world_link_petite_luna_pet_skill
+    : petEquipmentData?.petite_luna_pet_skill;
+  return (skills ?? []).filter((skill) => skill?.skill_effect);
 }
 
 function petSkillBonuses(petEquipmentData) {
@@ -434,17 +441,19 @@ function petSkillBonuses(petEquipmentData) {
 
 function activePetEquipmentItems(petEquipmentData) {
   const shared = String(petEquipmentData?.pet_activate_flag ?? "") === "1";
-  const prefix = shared ? "world_share_pet_" : "pet_";
+  const prefix = usesWorldLinkPets(petEquipmentData) ? "world_link_pet_" : shared ? "world_share_pet_" : "pet_";
   return [1, 2, 3]
     .map((slot) => petEquipmentData?.[`${prefix}${slot}_equipment`])
     .filter(Boolean);
 }
 
 function activePetPresetNumber(petEquipmentData) {
-  if (String(petEquipmentData?.pet_activate_flag ?? "") !== "1") return null;
+  const worldLink = usesWorldLinkPets(petEquipmentData);
+  if (!worldLink && String(petEquipmentData?.pet_activate_flag ?? "") !== "1") return null;
+  const prefix = worldLink ? "world_link_pet_" : "world_share_pet_";
   const presets = [1, 2, 3]
     .map((slot) => presetNumber(
-      petEquipmentData?.[`world_share_pet_${slot}_equipment_preset_no`],
+      petEquipmentData?.[`${prefix}${slot}_equipment_preset_no`],
     ))
     .filter(Boolean);
   return presets.length === 3 && new Set(presets).size === 1
@@ -452,9 +461,13 @@ function activePetPresetNumber(petEquipmentData) {
     : null;
 }
 
+function petPresets(pet) {
+  return (usesWorldLinkPets(pet) ? pet.world_link_pet_equipment_preset : pet?.world_share_pet_equipment_preset) ?? [];
+}
+
 function petPresetInventory(petEquipmentData) {
   return sortedUniquePresetNumbers(
-    (petEquipmentData?.world_share_pet_equipment_preset ?? []).map(
+    petPresets(petEquipmentData).map(
       (item) => item?.preset_no,
     ),
   );
@@ -462,7 +475,7 @@ function petPresetInventory(petEquipmentData) {
 
 function petEquipmentItemsForPreset(petEquipmentData, preset) {
   if (!preset) return activePetEquipmentItems(petEquipmentData);
-  return (petEquipmentData?.world_share_pet_equipment_preset ?? []).filter(
+  return petPresets(petEquipmentData).filter(
     (item) => presetNumber(item?.preset_no) === preset,
   );
 }
@@ -2214,7 +2227,10 @@ function otherStatBonuses(otherStatData) {
   const result = emptyBonuses();
   for (const entry of otherStatData?.other_stat ?? []) {
     for (const statInfo of entry.stat_info ?? []) {
-      const name = String(statInfo.stat_name ?? "").trim();
+      const rawName = String(statInfo.stat_name ?? "").trim();
+      // other-stat의 전투 비율은 응답에 따라 (+%) 접미사가 생략된다.
+      const name = /^(?:데미지|보스 몬스터(?: 공격 시)? 데미지|크리티컬 확률|크리티컬 데미지|버프 지속시간|(?:몬스터 )?방어율 무시)$/u.test(rawName)
+        ? rawName.replace(" 공격 시", "") + " (+%)" : rawName;
       const value = number(statInfo.stat_value);
       const percentMatch = name.match(/^(STR|DEX|INT|LUK)\s*\(\+%\)$/);
       if (percentMatch) {
@@ -2282,31 +2298,103 @@ function skillBonuses(skillData) {
   return parseTextBonuses(passiveSkillTexts(skillData));
 }
 
-// 공개 API에서 확인한 공용 패시브와 이벤트 스킬의 표시용 내역이다.
-// 실제 환산은 final_stat을 기준으로 하므로 이 값을 다시 더하지 않는다.
-export const CHARACTER_BASELINE_SKILL_SUMMARY_VERSION = 2;
+// 일부 습득 스킬은 실제로 적용되지만 API의 skill_effect가 빈 문자열이다.
+// https://maplestory.nexon.com/news/update/819 (시즌 5 월드 혜택 및 버닝)
+// 수치가 있는 응답을 항상 우선하며 월드명이나 레벨만으로 스킬을 만들지 않는다.
+const CHALLENGERS_TIERS = new Map([
+  ["챌린저스 비기너", [50, 30, 30, 30, 30, 50]],
+  ["챌린저스 브론즈", [50, 30, 30, 30, 30, 50]],
+  ["챌린저스 실버", [55, 40, 30, 30, 30, 60]],
+  ["챌린저스 골드", [60, 50, 30, 30, 30, 70]],
+  ["챌린저스 플래티넘", [70, 60, 40, 35, 30, 90]],
+  ["챌린저스 에메랄드", [80, 70, 50, 40, 60, 100]],
+  ["챌린저스", [80, 70, 60, 40, 60, 100]],
+]);
+const BURNING_SKILLS = ["하이퍼 버닝 MAX", "버닝 BEYOND MAX"];
 
-export function characterBaselineSkillSummary(skillData) {
+function worldEffect(name, world) {
+  if (BURNING_SKILLS.includes(name)) {
+    return "올스탯 30 증가\n공격력/마력 30 증가\n보스 몬스터 공격 시 데미지 20% 증가\n몬스터 방어율 무시 20% 증가\n최대 HP 1500 증가";
+  }
+  if (!String(world).startsWith("챌린저스") || !CHALLENGERS_TIERS.has(name)) return "";
+  const [attack, boss, critical, critDamage, duration, all] = CHALLENGERS_TIERS.get(name);
+  return [
+    `공격력/마력 ${attack} 증가`, `보스 몬스터 공격 시 데미지 ${boss}% 증가`,
+    `몬스터 방어율 무시 ${boss}% 증가`, `크리티컬 확률 ${critical}% 증가`,
+    `크리티컬 데미지 ${critDamage}% 증가`, `버프 지속시간 ${duration}% 증가`,
+    `올스탯 ${all} 증가`, `최대 HP ${all * 50} 증가`,
+  ].join("\n");
+}
+
+function otherStatEntries(data) {
+  return (data?.other_stat ?? []).filter((row) => nonemptyArray(row?.stat_info));
+}
+
+// 같은 스킬이 other-stat에도 내려오면 구조화된 출처가 우선한다.
+function baselineSkillData(skillData, world, otherStatData) {
+  const otherNames = new Set(otherStatEntries(otherStatData).map((entry) =>
+    String(entry.other_stat_type ?? "").replace(/^\[[^\]]+\]\s*/u, "").trim()));
+  const learned = new Set(allCharacterSkills(skillData).map((skill) => skill.skill_name));
+  const tier = [...CHALLENGERS_TIERS.keys()].reverse().find((name) => learned.has(name));
+  return (skillData ?? []).map((grade) => {
+    if (String(grade.character_skill_grade ?? "0") !== "0") return grade;
+    return { ...grade, character_skill: (grade.character_skill ?? []).flatMap((skill) => {
+      const name = String(skill?.skill_name ?? "").trim();
+      if (otherNames.has(name) || (CHALLENGERS_TIERS.has(name) && name !== tier) ||
+        (name === BURNING_SKILLS[0] && learned.has(BURNING_SKILLS[1]))) return [];
+      if (CHALLENGERS_TIERS.has(name) && world && !String(world).startsWith("챌린저스")) return [];
+      if (!/^(?:Unknown)?$/iu.test(String(skill?.skill_effect ?? "").trim())) return [skill];
+      // 공식 설명에 올려 둔 수치만 사용한다. 스킬명만으로 새 효과를 추정하지 않는다.
+      const effect = worldEffect(name, world);
+      return [effect ? { ...skill, skill_effect: effect, officialFallback: true } : skill];
+    }) };
+  });
+}
+
+export function unresolvedEventSkills(skillData, world, otherStatData) {
+  const beginner = baselineSkillData(skillData, world, otherStatData)
+    .filter((grade) => String(grade.character_skill_grade ?? "0") === "0");
+  const skills = allCharacterSkills(beginner);
+  const known = new Set(skills.filter((skill) => !/^(?:Unknown)?$/iu.test(String(skill.skill_effect ?? "").trim()))
+    .map((skill) => skill.skill_name));
+  return [...new Set(skills.flatMap(({skill_name: name, skill_description: desc}) =>
+    name && !known.has(name) && name !== "챌린저스 패스 : 특별 지원" &&
+      /이벤트|버닝|챌린저스|프로모션|시즌|파워업|월드 전용/u.test([name, desc].join(" ")) ? [name] : []))];
+}
+
+export const CHARACTER_BASELINE_SKILL_SUMMARY_VERSION = 3;
+
+export function characterBaselineSkillSummary(skillData, world, otherStatData) {
   const commonPassives = new Set([
     "스파이더 인 미러", "크레스트 오브 더 솔라",
     "에르다 퍼미에이션", "쓸만한 홀리 파운틴",
   ]);
-  const eventSkills = new Set(["훈련 일지", "아르고 호의 가호", "윈터 파워업"]);
-  return allCharacterSkills(skillData).flatMap((skill) => {
-    const name = String(skill?.skill_name ?? "").trim();
-    const event = eventSkills.has(name);
+  const grades = baselineSkillData(skillData, world, otherStatData);
+  const beginner = new Set(grades.filter((grade) => String(grade.character_skill_grade ?? "0") === "0")
+    .flatMap((grade) => grade.character_skill ?? []));
+  const unique = new Map();
+  for (const skill of allCharacterSkills(grades)) {
+    if (!unique.has(skill.skill_name) || number(unique.get(skill.skill_name).skill_level) < number(skill.skill_level)) {
+      unique.set(skill.skill_name, skill);
+    }
+  }
+  return [...unique.values()].flatMap((skill) => {
+    const name = String(skill.skill_name ?? "").trim();
+    const effect = String(skill.skill_effect ?? "");
+    const event = beginner.has(skill) && !commonPassives.has(name) && (CHALLENGERS_TIERS.has(name) || BURNING_SKILLS.includes(name) ||
+      /이벤트|버닝|챌린저스|프로모션|월드 전용/u.test([name, skill.skill_description].join(" ")) || (name.endsWith("파워업") && !name.startsWith("루나 ")) ||
+      /경험치|아케인포스|어센틱포스|몬스터파크|일반 몬스터|획득 심볼/u.test(effect));
     if (!event && !commonPassives.has(name)) return [];
-    const effect = String(skill?.skill_effect ?? "");
-    const texts = event ? [effect] : [...effect.matchAll(
-      /\[패시브 효과\s*:\s*([^\]]+)\]/gu,
-    )].map((match) => match[1]);
-    if (!texts.length || !texts.some((text) => text.trim())) return [];
+    const texts = event ? statWindowSkillTexts([{ character_skill: [skill] }], {}, {}, [], {})
+      : [...effect.matchAll(/\[패시브 효과\s*:\s*([^\]]+)\]/gu)].map((match) => match[1]);
+    if (!texts.length) return [];
     const bonuses = parseTextBonuses(texts);
     return [{
       name,
       level: number(skill.skill_level),
       kind: event ? "event" : "common-passive",
       includedInBaseline: true,
+      officialFallback: Boolean(skill.officialFallback),
       effects: {
         attack: bonuses.flatAttack,
         magic: bonuses.flatMagic,
@@ -2315,6 +2403,7 @@ export function characterBaselineSkillSummary(skillData) {
         bossDamage: bonuses.bossDamage,
         criticalRate: bonuses.criticalRate,
         criticalDamage: bonuses.criticalDamage,
+        buffDuration: bonuses.buffDuration,
         ignoreDefenseSources: bonuses.ignoreDefenseSources,
       },
     }];
@@ -2851,7 +2940,7 @@ export function calculateConditionalLinkCycleBonuses(
   return result;
 }
 
-export function calculateGuildNoblesseBonuses(guildData, combatDurationSeconds = 0) {
+export function calculateGuildNoblesseBonuses(guildData, combatDurationSeconds = 0, mode = "all") {
   const skills = guildData?.guild_noblesse_skill;
   const available = Array.isArray(skills);
   const result = {
@@ -2866,11 +2955,12 @@ export function calculateGuildNoblesseBonuses(guildData, combatDurationSeconds =
   for (const skill of skills) {
     const name = String(skill?.skill_name ?? "").trim();
     const effect = String(skill?.skill_effect ?? "");
-    if (!name) continue;
-    result.skills.push(name);
+    if (!name || (skill?.skill_level != null && number(skill.skill_level) <= 0)) continue;
     const duration = effect.match(/(\d+(?:\.\d+)?)\s*(분|초)\s*동안/u);
     const durationSeconds = number(duration?.[1]) * (duration?.[2] === "분" ? 60 : 1);
-    // Start with the guild buff active. It cannot be recast in the boss map.
+    // 2026-12-17 이후 노블레스는 상시 적용. 구 스냅샷의 시간제 효과만 별도 도핑이다.
+    if ((mode === "passive" && durationSeconds) || (mode === "timed" && !durationSeconds)) continue;
+    result.skills.push(name);
     const uptime = combatDurationSeconds > 0 && durationSeconds > 0
       ? Math.min(1, durationSeconds / combatDurationSeconds)
       : 1;
@@ -3298,7 +3388,38 @@ function matchingPresetNumber(current, available, valueForPreset, signature) {
   );
 }
 
+function artifactTexts(data) {
+  const effects = data?.union_artifact_effect;
+  return Array.isArray(effects)
+    ? effects.map((entry) => String(entry?.name ?? "").trim()).filter(Boolean)
+    : [];
+}
+
+function artifactPresetData(data, selected) {
+  if (!selected) return data;
+  const preset = data?.[`union_artifact_preset_${selected}`];
+  return artifactTexts(preset).length
+    ? { ...data, ...preset, use_preset_no: selected }
+    : data;
+}
+
+// 전투 기댓값이 동률일 때만 사냥 전용 옵션보다 부가 전투 효과를 우선한다.
+// 소환수 지속시간이나 파이널 어택을 전체 데미지로 환산하지 않는다.
+function artifactUtility(data, candidate) {
+  return artifactTexts(artifactPresetData(data, candidate))
+    .filter((text) => /^(?:소환수 지속시간|상태 이상 내성|파이널 어택류 스킬의 데미지)/u.test(text)).length;
+}
+
+function activeArtifactNumber(data, candidates) {
+  const direct = presetNumber(data?.use_preset_no);
+  if (candidates.includes(direct)) return direct;
+  return matchingPresetNumber(data, candidates,
+    (n) => data?.[`union_artifact_preset_${n}`],
+    (preset) => artifactTexts(preset).sort().join("\n"));
+}
+
 function presetInventory({
+  unionArtifactData,
   equipmentData,
   hyperStatData,
   unionRaiderData,
@@ -3330,7 +3451,9 @@ function presetInventory({
       nonemptyArray(abilityData?.[`ability_preset_${candidate}`]?.ability_info),
     ),
   );
-  return { equipment, hyper, union, link, ability };
+  const artifact = [1, 2, 3].filter((n) =>
+    artifactTexts(unionArtifactData?.[`union_artifact_preset_${n}`]).length > 0);
+  return { equipment, hyper, union, link, ability, ...(artifact.length && { artifact }) };
 }
 
 function activePresetInventory(data, available) {
@@ -3372,7 +3495,9 @@ function activePresetInventory(data, available) {
   const ability = available.ability.includes(directAbility)
     ? directAbility
     : null;
-  return { equipment, hyper, union, link, ability };
+  return { equipment, hyper, union, link, ability,
+    ...(available.artifact && { artifact: activeArtifactNumber(data.unionArtifactData, available.artifact) }),
+  };
 }
 
 function linkPresetData(linkSkillData, selected) {
@@ -3704,6 +3829,7 @@ function applyPresetSelection(data, selected, activeEquipmentPreset) {
       ? { ...data.hyperStatData, use_preset_no: String(selected.hyper) }
       : data.hyperStatData,
     unionRaiderData: unionPresetData(data.unionRaiderData, selected.union),
+    unionArtifactData: artifactPresetData(data.unionArtifactData, selected.artifact),
     linkSkillData: linkPresetData(data.linkSkillData, selected.link),
     abilityData: abilityPresetData(data.abilityData, selected.ability),
     setEffectResolution: setEffects,
@@ -3762,16 +3888,18 @@ function presetCombatScore(texts, mainStat, subStats, attackType, conditional = 
   );
 }
 
-function selectScoredPreset(candidates, activePreset, score) {
+function selectScoredPreset(candidates, activePreset, score, tieBreak) {
   if (!candidates.length) return activePreset;
   const ordered = [...candidates].sort((left, right) => {
     if (left === activePreset) return -1;
     if (right === activePreset) return 1;
     return left - right;
   });
-  return ordered.reduce((best, candidate) =>
-    score(candidate) > score(best) ? candidate : best,
-  );
+  return ordered.reduce((best, candidate) => {
+    const delta = score(candidate) - score(best);
+    return delta > 0 || (delta === 0 && tieBreak && tieBreak(candidate) > tieBreak(best))
+      ? candidate : best;
+  });
 }
 
 function selectBossLinkPreset(
@@ -3872,7 +4000,8 @@ function presetDependentVector(
       (entry) => entry.ability_value,
     ),
   );
-  const supplemental = mergeBonuses(title, sets, hyper, union, links, ability);
+  const artifact = parseTextBonuses(artifactTexts(snapshot.unionArtifactData));
+  const supplemental = mergeBonuses(title, sets, hyper, union, links, ability, artifact);
   const equipmentCombat = equipmentCombatTotals(
     equipment,
     attackType,
@@ -3883,6 +4012,7 @@ function presetDependentVector(
     titleCombatBonuses(equipment, attackType),
     hyperStatCombatBonuses(snapshot.hyperStatData ?? {}, attackType),
     unionStateCombatBonuses(snapshot.unionRaiderData ?? {}, attackType),
+    { ...artifact, flatAttack: relevantFlatAttack(artifact, attackType) },
     linkSkillCombatBonuses(snapshot.linkSkillData ?? {}, attackType),
     abilityCombatBonuses(snapshot.abilityData ?? {}, attackType),
     sets,
@@ -3900,7 +4030,7 @@ function presetDependentVector(
           stat,
           characterLevel,
           characterClass,
-        ) + number(supplemental.flat[stat]),
+        ) + number(stat === "HP" ? supplemental.flatHp : supplemental.flat[stat]),
       ]),
     ),
     percentStats: Object.fromEntries(
@@ -4133,8 +4263,9 @@ function selectJointBossPreset({
     characterClass,
     skillData,
   );
+  const components = Object.keys(available);
   const choices = Object.fromEntries(
-    PRESET_COMPONENTS.map((component) => [
+    components.map((component) => [
       component,
       orderedPresetCandidates(available[component], active[component]),
     ]),
@@ -4149,7 +4280,7 @@ function selectJointBossPreset({
     ),
   ]));
   const componentVectors = Object.fromEntries(
-    PRESET_COMPONENTS.map((component) => [
+    components.map((component) => [
       component,
       new Map(choices[component].map((candidate) => {
         const selected = { ...active, [component]: candidate };
@@ -4178,28 +4309,29 @@ function selectJointBossPreset({
       doping,
     ),
   ]));
-  const reuseByAbility = new Map(choices.ability.map((candidate) => [
-    candidate,
-    calculateCombatReuse({
-      characterClass,
-      skillData,
-      abilityData: abilityPresetData(data.abilityData, candidate),
-      unionArtifactData: data.unionArtifactData,
-    }).damageMultiplier,
-  ]));
+  // 어빌리티와 아티팩트의 재사용 확률을 합친 뒤 직업별 효과를 한 번만 계산한다.
+  const reuse = new Map();
+  function reuseMultiplier(trial, trialSnapshot) {
+    const key = `${trial.ability}/${trial.artifact}`;
+    if (!reuse.has(key)) reuse.set(key, calculateCombatReuse({
+      characterClass, skillData, abilityData: trialSnapshot.abilityData,
+      unionArtifactData: trialSnapshot.unionArtifactData, otherStatData: data.otherStatData,
+    }).damageMultiplier);
+    return reuse.get(key);
+  }
   const selected = { ...active };
   // 후보 수의 곱만큼 전수 탐색하지 않고 구성요소별 최적화를 두 번
   // 교대한다. 첫 순회에서 선택한 방무·보공 조합을 두 번째 순회가 다시
   // 평가하므로 상호작용을 보존하면서 엣지 런타임 계산량은 후보 수의 합에
   // 비례한다.
   for (let pass = 0; pass < 2; pass += 1) {
-    for (const component of PRESET_COMPONENTS) {
+    for (const component of components) {
       let best = null;
       for (const candidate of choices[component]) {
         const trial = { ...selected, [component]: candidate };
         const selectedVector = combinePresetVectors(
           activeVector,
-          PRESET_COMPONENTS.map((key) =>
+          components.map((key) =>
             componentVectors[key].get(trial[key])
           ),
         );
@@ -4207,6 +4339,7 @@ function selectJointBossPreset({
         const trialSnapshot = {
           abilityData: abilityPresetData(data.abilityData, trial.ability),
           unionRaiderData: unionPresetData(data.unionRaiderData, trial.union),
+          unionArtifactData: artifactPresetData(data.unionArtifactData, trial.artifact),
           linkSkillData: linkPresetData(data.linkSkillData, trial.link),
         };
         const passiveCombat = passiveCombatByAbility.get(trial.ability);
@@ -4244,8 +4377,11 @@ function selectJointBossPreset({
             : 0,
           criticalReinforceExtraRate,
           dopingTotals,
-        }) * reuseByAbility.get(trial.ability);
-        if (!best || score > best.score) best = { candidate, score };
+        }) * reuseMultiplier(trial, trialSnapshot);
+        const utility = component === "artifact" ? artifactUtility(data.unionArtifactData, candidate) : 0;
+        if (!best || score > best.score || (score === best.score && utility > best.utility)) {
+          best = { candidate, score, utility };
+        }
       }
       selected[component] = best?.candidate ?? selected[component];
     }
@@ -4260,7 +4396,7 @@ function normalizedPresetPolicy(presetPolicy) {
   }
   const manualSource = presetPolicy?.manual ?? presetPolicy ?? {};
   const manual = Object.fromEntries(
-    PRESET_COMPONENTS.map((component) => [
+    [...PRESET_COMPONENTS, "artifact"].map((component) => [
       component,
       presetNumber(
         manualSource[component] ?? manualSource[`${component}Preset`],
@@ -4278,13 +4414,14 @@ function normalizedPresetPolicy(presetPolicy) {
   return { mode, manual };
 }
 
-/** Resolves equipment, Hyper Stat, Union, Link Skill and Ability together. */
+/** Resolves equipment, Hyper Stat, Union, Artifact, Link Skill and Ability together. */
 export function resolveCharacterPresetSnapshot({
   equipmentData = {},
   setEffectData = {},
   hyperStatData = {},
   unionRaiderData = {},
   unionArtifactData,
+  otherStatData,
   linkSkillData = {},
   abilityData = {},
   skillData,
@@ -4305,11 +4442,13 @@ export function resolveCharacterPresetSnapshot({
     hyperStatData,
     unionRaiderData,
     unionArtifactData,
+    otherStatData,
     linkSkillData,
     abilityData,
   };
   const policy = normalizedPresetPolicy(presetPolicy);
   const available = presetInventory(data);
+  const components = Object.keys(available);
   const active = activePresetInventory(data, available);
   const warnings = [];
   let selected;
@@ -4318,19 +4457,24 @@ export function resolveCharacterPresetSnapshot({
   if (policy.mode === "active") {
     selected = { ...active };
     source = Object.fromEntries(
-      PRESET_COMPONENTS.map((component) => [component, "api-active"]),
+      components.map((component) => [component, "api-active"]),
     );
   } else if (policy.mode === "manual") {
-    for (const component of PRESET_COMPONENTS) {
+    if (policy.manual.artifact && !available.artifact) {
+      throw new RangeError("사용 가능한 아티팩트 프리셋이 없습니다.");
+    }
+    selected = { ...active };
+    for (const component of components) {
+      if (component === "artifact" && policy.manual.artifact == null) continue;
+      selected[component] = policy.manual[component];
       if (!available[component].includes(policy.manual[component])) {
         throw new RangeError(
           `${component} 프리셋 ${policy.manual[component]}번을 사용할 수 없습니다.`,
         );
       }
     }
-    selected = { ...policy.manual };
     source = Object.fromEntries(
-      PRESET_COMPONENTS.map((component) => [component, "manual"]),
+      components.map((component) => [component, policy.manual[component] ? "manual" : "api-active"]),
     );
   } else {
     const jointSelection = selectJointBossPreset({
@@ -4362,7 +4506,15 @@ export function resolveCharacterPresetSnapshot({
       const ability = selectBossAbilityPreset(
         abilityData, available.ability, active.ability, mainStat, subStats, attackType,
       );
+      const artifact = available.artifact && selectScoredPreset(
+        available.artifact, active.artifact, (candidate) => presetCombatScore(
+          artifactTexts(artifactPresetData(data.unionArtifactData, candidate))
+            .filter((text) => !/메소 획득량|아이템 드롭률|경험치 획득|획득 경험치/u.test(text)),
+          mainStat, subStats, attackType,
+        ), (candidate) => artifactUtility(data.unionArtifactData, candidate),
+      );
       const buffDuration = selectedBuffDurationPercent(0, undefined, {
+        unionArtifactData: artifactPresetData(data.unionArtifactData, artifact),
         abilityData: abilityPresetData(abilityData, ability),
         unionRaiderData: unionPresetData(unionRaiderData, union),
       });
@@ -4370,6 +4522,7 @@ export function resolveCharacterPresetSnapshot({
         equipment,
         hyper,
         union,
+        ...(available.artifact && { artifact }),
         link: selectBossLinkPreset(
           linkSkillData, available.link, active.link, mainStat, subStats, attackType,
           buffDuration, characterClass, maintainsBossSummon(skillData, characterClass),
@@ -4386,20 +4539,20 @@ export function resolveCharacterPresetSnapshot({
       };
     }
     source = Object.fromEntries(
-      PRESET_COMPONENTS.map((component) => [
+      components.map((component) => [
         component,
         jointSelection ? "auto-joint-damage" : "auto-score",
       ]),
     );
   }
 
-  for (const component of PRESET_COMPONENTS) {
+  for (const component of components) {
     if (selected[component] === null && active[component] !== null) {
       selected[component] = active[component];
       source[component] = "api-active-fallback";
     }
   }
-  const unresolvedActive = PRESET_COMPONENTS.filter(
+  const unresolvedActive = components.filter(
     (component) =>
       available[component].length > 0 && active[component] === null,
   );
@@ -4619,10 +4772,11 @@ function selectedStatusAilmentDamage(basePercent, active, selected) {
 
 /** 최종 스탯의 벞지에 선택 프리셋에서 바뀐 가변 출처만 반영한다. */
 export function selectedBuffDurationPercent(basePercent, active, selected) {
-  function presetBonus({ abilityData, unionRaiderData } = {}) {
+  function presetBonus({ abilityData, unionRaiderData, unionArtifactData } = {}) {
     const values = [
       ...(abilityData?.ability_info ?? []).map((ability) => ability.ability_value),
       ...(unionRaiderData?.union_state_stat ?? []),
+      ...artifactTexts(unionArtifactData),
     ];
     return values.reduce((sum, value) =>
       sum + percentFromEffect(
@@ -4737,7 +4891,7 @@ const PURGE_AREA_HYPER_DEFENSE = /^방어율 무시\s*(\d+(?:\.\d+)?)%\s*추가 
 function normalizeStatWindowText(value) {
   return value.trim()
     .replace(STAT_WINDOW_PERMANENT_LEAD, "")
-    .replace(/보스 공격 시 데미지/gu, "보스 몬스터 공격 시 데미지")
+    .replace(/보스 (?:공격 시|몬스터) 데미지/gu, "보스 몬스터 공격 시 데미지")
     .replace(/민첩성/g, "민첩")
     .replace(/지능/g, "지력");
 }
@@ -4839,10 +4993,28 @@ function statWindowSkillTexts(skillData, equipmentData, petEquipmentData, active
         !STAT_WINDOW_TRIGGER.test(clause.replace(/보스 몬스터 공격 시 데미지/g, "보공")));
     });
   });
-  // 소울 애로우는 인벤토리의 최상위 활 전용 화살 공격력을 적용한다.
-  // 공개 API에 화살이 없으므로 티타늄 화살 수치로 합산 후 API와 검증한다.
-  if (weaponType === "활" && unique.has("소울 애로우 : 활")) texts.push("공격력 9 증가");
   return texts;
+}
+
+// 소비창은 공개 API에 없으므로 해당 직업이 최고 공격력의 발사체를 보유한다고 가정한다.
+// 무기만 같아도 발사체 효과가 없는 직업(메카닉 등)이 있어 습득 스킬도 확인한다.
+const INVENTORY_PROJECTILES = new Map([
+  ["캡틴", { weapon: "건", skills: ["인피닛 불릿"], name: "자이언트 불릿", attack: 22 }],
+  ["나이트로드", { weapon: "아대", skills: ["스피릿 자벨린"], name: "플레임 표창", attack: 29 }],
+  ["나이트워커", { weapon: "아대", skills: ["스피릿 스로잉"], name: "플레임 표창", attack: 29 }],
+  ["보우마스터", { weapon: "활", skills: ["소울 애로우 : 활"], name: "활전용 티타늄 화살", attack: 9 }],
+  ["윈드브레이커", { weapon: "활", skills: ["실프스 에이드"], name: "활전용 티타늄 화살", attack: 9 }],
+  ["신궁", { weapon: "석궁", skills: ["소울 애로우 : 석궁"], name: "석궁전용 티타늄 화살", attack: 9 }],
+  ["와일드헌터", { weapon: "석궁", skills: ["소울 애로우", "소울 애로우 : 석궁"], name: "석궁전용 티타늄 화살", attack: 9 }],
+]);
+
+function inventoryProjectile(character, equipmentData, skillData) {
+  const item = INVENTORY_PROJECTILES.get(character.character_class);
+  if (!item || character.character_level < 130) return null;
+  const weapon = activeEquipment(equipmentData).find((row) => row.item_equipment_slot === "무기");
+  if (weapon?.item_equipment_part !== item.weapon ||
+      !item.skills.some((name) => learnedSkill(skillData, name))) return null;
+  return { name: item.name, attack: item.attack };
 }
 
 function guildPassiveBonuses(guildData) {
@@ -4891,12 +5063,14 @@ export function reconstructCharacterStats({
       set.total_set_count == null || number(entry.set_count) <= number(set.total_set_count)),
   }));
   const allocatedAp = finalStats(statData ?? {});
-  const skillTexts = statWindowSkillTexts(skillData, equipmentData, petEquipmentData, activeSkillNames, allocatedAp);
+  const skillTexts = statWindowSkillTexts(
+    baselineSkillData(skillData, character.world_name, otherStatData),
+    equipmentData, petEquipmentData, activeSkillNames, allocatedAp,
+  );
   const equippedLinks = linkSkills(linkSkillData);
-  // The first line of Nature's Friend is permanent. The following lines
-  // describe a separate effect triggered by killing normal monsters.
+  // 첫 줄의 상시 효과는 뒤따르는 발동 조건이나 재사용 대기시간과 분리한다.
   const linkTexts = equippedLinks.flatMap((skill) =>
-    skill.skill_name === "자연의 벗"
+    /^(?:자연의 벗|파이렛 블레스(?:\s*\([^)]+\))?)$/u.test(skill.skill_name)
       ? [String(skill.skill_effect ?? "").split(/\r?\n/u, 1)[0]] : linkCombatTexts(skill))
     .filter((text) => text &&
       !/\d+\s*초|공격하면|상태 이상|파티원|적에게|약점|재발동|재사용|공격할 때|소환 시|전투 상태/u.test(text));
@@ -4918,8 +5092,9 @@ export function reconstructCharacterStats({
     pet.skills,
     parseTextBonuses(skillTexts),
     guildPassiveBonuses(guildData),
+    calculateGuildNoblesseBonuses(guildData, 0, "passive"),
     parseTextBonuses(linkTexts),
-    parseTextBonuses((unionArtifactData?.union_artifact_effect ?? []).map(({ name }) => name)),
+    parseTextBonuses(artifactTexts(unionArtifactData)),
     parseTextBonuses((unionChampionData?.champion_badge_total_info ?? []).map(({ stat }) => stat)),
   );
   const combat = mergeBonuses(
@@ -4939,9 +5114,11 @@ export function reconstructCharacterStats({
   if (Number.isFinite(propensityData?.charisma_level)) {
     ignoreSources.push(Math.floor(propensityData.charisma_level / 10));
   }
+  const projectile = inventoryProjectile(character, equipmentData, skillData);
   const attack = {
     공격력: {
-      flat: weapon.flatAttack + combat.flatAttack + magicCircuitAttack(equipmentData, skillData, "attack"),
+      flat: weapon.flatAttack + combat.flatAttack + (projectile?.attack ?? 0) +
+        magicCircuitAttack(equipmentData, skillData, "attack"),
       percent: options.attackPercent + combat.attackPercent,
     },
     마력: {
@@ -4971,7 +5148,8 @@ export function reconstructCharacterStats({
   const hexa = hexaUnreflectedMainStat(hexaStatData, hexaScale);
   const attributes = {};
   if (STAT_NAMES.includes(mainStat) || xenonStats.length) {
-    const apPercent = parseTextBonuses(allCharacterSkills(skillData).map((skill) => skill.skill_effect)).apPercent;
+    // 파이렛 플래그의 AP 보너스는 이미 전투 주기에서 별도 계산한다.
+    const apPercent = skillBonuses(skillData).apPercent;
     for (const stat of STAT_NAMES) {
       if (!Object.hasOwn(allocatedAp, `AP 배분 ${stat}`)) continue;
       const base = Math.floor(allocatedAp[`AP 배분 ${stat}`] * (1 + apPercent / 100) + 1e-8) +
@@ -4985,7 +5163,7 @@ export function reconstructCharacterStats({
       computed[stat] = Math.floor(base * (1 + percent / 100) + 1e-8) + fixed;
     }
   }
-  return { computed, attack, attributes, maintainedCovenantDamage };
+  return { computed, attack, attributes, maintainedCovenantDamage, projectile };
 }
 
 function ensurePositive(value, label) {
@@ -5142,6 +5320,7 @@ export function calculateCharacterPotentialConversion({
       hyperStatData,
       unionRaiderData,
       unionArtifactData,
+      otherStatData,
       linkSkillData,
       abilityData,
       skillData,
@@ -5157,6 +5336,7 @@ export function calculateCharacterPotentialConversion({
   const selectedUnionRaiderData =
     resolvedPresets.selectedSnapshot.unionRaiderData;
   const selectedLinkSkillData = resolvedPresets.selectedSnapshot.linkSkillData;
+  const selectedArtifact = resolvedPresets.selectedSnapshot.unionArtifactData ?? unionArtifactData;
   const selectedAbilityData = resolvedPresets.selectedSnapshot.abilityData;
   const selectedSkillData = resolvedPresets.selectedSnapshot.skillData ?? skillData;
   const wildHunter = doping ? wildHunterUnionEffect(selectedUnionRaiderData) : null;
@@ -5235,14 +5415,15 @@ export function calculateCharacterPotentialConversion({
     characterClass: character.character_class,
     skillData: selectedSkillData,
     abilityData: selectedAbilityData,
-    unionArtifactData,
+    unionArtifactData: selectedArtifact,
+    otherStatData,
   });
   const bossItemEffects = doping ? calculateBossItemCombatEffects({
     symbolData,
     vMatrixData,
     characterClass: character.character_class,
   }) : [];
-  const guildNoblesse = calculateGuildNoblesseBonuses(guildData, combatDurationSeconds);
+  const guildNoblesse = calculateGuildNoblesseBonuses(guildData, combatDurationSeconds, "timed");
   const supplemental = mergeBonuses(
     title,
     otherStats,
@@ -5454,7 +5635,9 @@ export function calculateCharacterPotentialConversion({
   const setEffectChanged =
     JSON.stringify(resolvedPresets.activeSnapshot.setEffectData ?? {}) !==
     JSON.stringify(resolvedPresets.selectedSnapshot.setEffectData ?? {});
-  const presetChanged = PRESET_COMPONENTS.some(
+  const activeArtifactBonus = parseTextBonuses(artifactTexts(unionArtifactData));
+  const selectedArtifactBonus = parseTextBonuses(artifactTexts(selectedArtifact));
+  const presetChanged = Object.keys(resolvedPresets.selection.selected).some(
     (component) =>
       resolvedPresets.selection.selected[component] !== null &&
       resolvedPresets.selection.selected[component] !==
@@ -5483,6 +5666,7 @@ export function calculateCharacterPotentialConversion({
         title.flat[stat] - activeTitle.flat[stat] + sets.flat[stat] - activeSets.flat[stat]
       : 0;
     return activeBase + equipmentDelta +
+      selectedArtifactBonus.flat[stat] - activeArtifactBonus.flat[stat] +
       petEquipment.selected.flat[stat] - petEquipment.active.flat[stat] +
       links.flat[stat] - activeLinks.flat[stat] + unionAllocatedDelta(stat);
   }
@@ -5546,14 +5730,12 @@ export function calculateCharacterPotentialConversion({
     selectedHyperStatData,
     attackType,
   );
-  const activeUnionCombat = unionStateCombatBonuses(
-    unionRaiderData,
-    attackType,
-  );
-  const selectedUnionCombat = unionStateCombatBonuses(
-    selectedUnionRaiderData,
-    attackType,
-  );
+  function unionAndArtifactCombat(raider, artifact) {
+    return mergeBonuses(unionStateCombatBonuses(raider, attackType),
+      { ...artifact, flatAttack: relevantFlatAttack(artifact, attackType) });
+  }
+  const activeUnionCombat = unionAndArtifactCombat(unionRaiderData, activeArtifactBonus);
+  const selectedUnionCombat = unionAndArtifactCombat(selectedUnionRaiderData, selectedArtifactBonus);
   const activeLinkCombat = linkSkillCombatBonuses(linkSkillData, attackType);
   const selectedLinkCombat = linkSkillCombatBonuses(
     selectedLinkSkillData,
@@ -5692,18 +5874,7 @@ export function calculateCharacterPotentialConversion({
   );
 
   const baseDopingTotals = bossDopingTotals(doping, selectedSkillData, attackType, Boolean(selectedStatSources));
-  const guildBaseline = doping?.guildBaseline ?? {};
-  const guildDifference = doping
-    ? {
-        damage:
-          guildNoblesse.damage - number(guildBaseline.damage),
-        bossDamage:
-          guildNoblesse.bossDamage - number(guildBaseline.bossDamage),
-        criticalDamage:
-          guildNoblesse.criticalDamage -
-          number(guildBaseline.criticalDamage),
-      }
-    : { damage: 0, bossDamage: 0, criticalDamage: 0 };
+  const guildDifference = doping ? guildNoblesse : { damage: 0, bossDamage: 0, criticalDamage: 0 };
   const additiveDopingCriticalDamage = number(baseDopingTotals.criticalDamage) +
     guildDifference.criticalDamage;
   const dopingTotals = {
@@ -6324,6 +6495,7 @@ export function calculateCharacterPotentialConversion({
       selectedEquipmentPreset: resolvedPresets.selection.selected.equipment,
       selectedHyperStatPreset: resolvedPresets.selection.selected.hyper,
       selectedUnionPreset: resolvedPresets.selection.selected.union,
+      selectedArtifactPreset: resolvedPresets.selection.selected.artifact ?? null,
       selectedLinkPreset: resolvedPresets.selection.selected.link,
       selectedAbilityPreset: resolvedPresets.selection.selected.ability,
       presetSelection: resolvedPresets.selection,
@@ -6527,7 +6699,7 @@ export function calculateCharacterPotentialConversion({
       guildNoblesseSkills: guildNoblesse.available
         ? guildNoblesse.skills
         : [],
-      guildNoblesseAdjustment: guildDifference,
+      guildNoblesseAdjustment: { damage: guildDifference.damage, bossDamage: guildDifference.bossDamage, criticalDamage: guildDifference.criticalDamage },
       effectiveDopingTotals: doping ? dopingTotals : {},
       dopedDamageTotal,
       dopedIgnoreDefense: dopedIgnoreDefense * 100,

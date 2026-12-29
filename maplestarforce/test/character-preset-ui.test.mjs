@@ -198,3 +198,19 @@ test("확인하지 못한 프리셋 번호를 임의의 1번으로 바꾸지 않
   });
   assert.deepEqual(selection.available.union, [1, 3, 6, 10]);
 });
+
+test("아티팩트 번호를 확인한 경우에만 직접 선택 쿼리에 포함한다",()=>{
+  const selection=normalizePresetSelection({
+    mode:"manual",active:{artifact:1},selected:{artifact:2},available:{artifact:[1,2,4]},
+  });
+  assert.deepEqual(selection.available.artifact,[1,2]);
+  const url=new URL(buildCharacterConversionUrl("후닝",normalizePresetRequest(selection)),"https://preview.example");
+  assert.equal(url.searchParams.get("artifactPreset"),"2");
+});
+
+test("저장한 캐릭터는 원본 스냅샷 기준 10분이 지난 뒤 다시 조회한다",async()=>{
+  const {needsCharacterSnapshotRefresh}=await import("../src/shared/character-profile.js?preset-ui");
+  const saved={dataFreshness:{source:"snapshot-cache",fetchedAt:"2026-12-29T00:00:00Z"}};
+  assert.equal(needsCharacterSnapshotRefresh(saved,Date.parse("2026-12-29T00:09:59Z")),false);
+  assert.equal(needsCharacterSnapshotRefresh(saved,Date.parse("2026-12-29T00:10:00Z")),true);
+});

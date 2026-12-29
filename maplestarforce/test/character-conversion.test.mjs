@@ -438,7 +438,7 @@ test("환산 계약 버전으로 이전 단일 부스탯 캐시와 키를 분리
     versionedUrl.searchParams.get("conversionVersion"),
     characterConversionCacheVersion,
   );
-  assert.equal(characterConversionCacheVersion, "combat-profile-v110-level-potential");
+  assert.equal(characterConversionCacheVersion, "combat-profile-v112-projectile");
   const freshSnapshotKey = createSnapshotCacheKey(request, "테스트", "fresh");
   const staleSnapshotKey = createSnapshotCacheKey(request, "테스트", "stale");
   assert.equal(characterSnapshotCacheVersion, "character-snapshot-v4");
@@ -737,6 +737,10 @@ test("활성 API 버프와 별개로 공통 출처를 합산하고 보스 조건
     "크리티컬 확률": 120,
     "크리티컬 데미지": 121.6,
   }, "보우마스터", false, 31);
+  for (const profile of [bow.base, bow.fullBoss]) {
+    assert.deepEqual(profile.details.extraStats.filter((line) => line.includes("보유 가정")),
+      ["보유 가정 · 활전용 티타늄 화살 공격력 +9"]);
+  }
   assert.equal(bow.fullBoss.details.currentCriticalRate, 95);
   assert.equal(bow.fullBoss.details.dopedCriticalRate, 121);
   assert.equal(bow.fullBoss.details.selectedBossInput.stats["크리티컬 확률"], 121);
@@ -1933,7 +1937,7 @@ test("윈터 파워업과 중첩 이벤트를 표시하고 기본 보공을 중�
   const body = await response.json();
   assert.equal(response.status, 200, JSON.stringify(body));
   for (const { details } of [body.profiles.base, body.profiles.fullBoss]) {
-    assert.equal(details.baselineSkillSummaryVersion, 2);
+    assert.equal(details.baselineSkillSummaryVersion, 3);
     const entries = details.baselineSkills;
     const events = entries.filter(({ kind }) => kind === "event");
     assert.equal(events.length, Object.keys(expectedEvents).length);
@@ -1947,4 +1951,44 @@ test("윈터 파워업과 중첩 이벤트를 표시하고 기본 보공을 중�
   // 출처로 제공된 장비 보공 80과 이벤트 보공 80을 한 번씩 합산한다.
   assert.equal(body.profiles.base.details.currentBossDamage, 160);
   assert.equal(body.profiles.fullBoss.details.currentBossDamage, 160);
+});
+
+test("자동 보스에서만 아티팩트가 바뀌며 직접 선택과 기존 링크의 캐시가 분리된다", async () => {
+  const sample = (value) => ({union_artifact_effect:[{name:value, level:10}]});
+  const farm = sample("메소 획득량 12% 증가");
+  const boss = sample("보스 몬스터 공격 시 데미지 15% 증가");
+  const get = async (mode,artifact) => {
+    const url = new URL(apiRequest().url);
+    url.searchParams.set("presetMode", mode);
+    if (mode === "manual") {
+      for (const key of ["equipment","union","ability","hyper","link"]) url.searchParams.set(key+"Preset","2");
+      if (artifact) url.searchParams.set("artifactPreset",String(artifact));
+    }
+    const req = new Request(url);
+    const response = await handleCharacterConversion(createContext(req),{
+      cache:null, sleep:async()=>{}, fetchImpl:async(input)=>{
+        const path = new URL(input);
+        if(path.pathname.endsWith("/user/union-artifact")) return Response.json({
+          ...farm,use_preset_no:1,union_artifact_preset_1:farm,union_artifact_preset_2:boss,
+        });
+        if(path.pathname.endsWith("/character/skill") && path.searchParams.get("character_skill_grade")==="0")
+          return Response.json({character_skill:[{skill_name:"이벤트 달빛",skill_level:1,skill_effect:"데미지 3% 증가"}]});
+        return Response.json(presetNexonPayload(path));
+      },
+    });
+    if (artifact===4) {assert.equal(response.status,400);return;}
+    const body = await response.json();
+    assert.equal(response.status,200,JSON.stringify(body.error));
+    const {presetPolicy,characterName} = parseCharacterConversionQuery(req);
+    return {body,key:createCacheKey(req,characterName,presetPolicy).url};
+  };
+  const auto = await get("auto"), active = await get("active");
+  assert.equal(auto.body.presetSelection.selected.artifact,2);
+  assert.equal(active.body.presetSelection.selected.artifact,1);
+  const old = await get("manual"), one = await get("manual",1), two = await get("manual",2);
+  assert.equal(old.body.presetSelection.selected.artifact,1);
+  assert.notEqual(one.key,two.key);
+  assert.equal(two.body.profiles.fullBoss.details.currentBossDamage - one.body.profiles.fullBoss.details.currentBossDamage,15);
+  assert.equal(two.body.profiles.base.details.currentBossDamage,one.body.profiles.base.details.currentBossDamage);
+  await get("manual",4);
 });

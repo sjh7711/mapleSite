@@ -19,14 +19,17 @@ const DIRECT_CAST_OUTPUTS = {
 const OWN_COOLDOWN = /(?:^|\n|,\s*)재사용 대기시간\s*:?\s*(\d+(?:\.\d+)?)초/u;
 const REUSE_EXEMPT = /재사용 대기시간(?:\s*감소\s*(?:및|와|,))?\s*(?:초기화|미적용)(?:\s*(?:및|와|,)\s*(?:감소|초기화|미적용))?(?:의)?(?:\s*효과)?(?:를|가)?\s*(?:적용을?\s*)?(?:받지\s*않|적용되지\s*않|적용\s*불가|불가|적용\s*안\s*됨)|재사용 대기시간을 초기화할 수 없/u;
 
-export function combatReusePercent(abilityData, unionArtifactData) {
+export function combatReusePercent(abilityData, unionArtifactData, otherStatData) {
   const ability = (abilityData?.ability_info ?? []).reduce((sum, entry) => sum + Number(
     String(entry?.ability_value ?? "").match(/(\d+(?:\.\d+)?)%\s*확률로 재사용 대기시간이 미적용/u)?.[1] ?? 0,
   ), 0);
   const artifact = (unionArtifactData?.union_artifact_effect ?? []).reduce((sum, entry) => sum + Number(
     String(entry?.name ?? "").match(/재사용 대기시간 미적용 확률\s*(\d+(?:\.\d+)?)%\s*증가/u)?.[1] ?? 0,
   ), 0);
-  return ability + artifact;
+  const other = (otherStatData?.other_stat ?? []).flatMap((entry) => entry.stat_info ?? [])
+    .reduce((sum, stat) => /^재사용 대기시간 미적용(?: 확률)?(?: \(\+%\))?$/u.test(stat.stat_name)
+      ? sum + (Number(stat.stat_value) || 0) : sum, 0);
+  return ability + artifact + other;
 }
 
 function skillTooltip(skill) {
@@ -91,8 +94,8 @@ function leteEdictCycle(skillData) {
  * replays already include reuse, so each attack is rebased from its sampled
  * probability before applying the current character's expected cast count.
  */
-export function calculateCombatReuse({ characterClass, skillData, abilityData, unionArtifactData } = {}) {
-  const percent = combatReusePercent(abilityData, unionArtifactData);
+export function calculateCombatReuse({ characterClass, skillData, abilityData, unionArtifactData, otherStatData } = {}) {
+  const percent = combatReusePercent(abilityData, unionArtifactData, otherStatData);
   const eligible = reuseEligibleSkills(skillData, characterClass);
   const profile = classBattlePracticeDamageProfile(characterClass);
   const reference = battlePracticeReuseReferences[characterClass];
