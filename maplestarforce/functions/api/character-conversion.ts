@@ -46,6 +46,7 @@ const PRESET_QUERY_FIELDS = [
   "equipmentPreset",
   "hyperPreset",
   "unionPreset",
+  "artifactPreset",
   "linkPreset",
   "abilityPreset",
 ] as const;
@@ -53,6 +54,7 @@ const PRESET_QUERY_MAX = {
   equipmentPreset: 3,
   hyperPreset: 3,
   unionPreset: 10,
+  artifactPreset: 3,
   linkPreset: 3,
   abilityPreset: 3,
 } as const satisfies Record<(typeof PRESET_QUERY_FIELDS)[number], number>;
@@ -165,6 +167,7 @@ export function parseCharacterConversionQuery(
   }
   if (PRESET_QUERY_FIELDS.some((field) => {
     const value = presetValues[field];
+    if (field === "artifactPreset" && value === null) return false;
     if (value === null || !/^[1-9]\d*$/.test(value)) return true;
     return Number(value) > PRESET_QUERY_MAX[field];
   })) {
@@ -182,6 +185,7 @@ export function parseCharacterConversionQuery(
         equipment: Number(presetValues.equipmentPreset),
         hyper: Number(presetValues.hyperPreset),
         union: Number(presetValues.unionPreset),
+        ...(presetValues.artifactPreset && { artifact: Number(presetValues.artifactPreset) }),
         link: Number(presetValues.linkPreset),
         ability: Number(presetValues.abilityPreset),
       },
@@ -206,10 +210,11 @@ export function createCacheKey(
       ["equipmentPreset", "equipment"],
       ["hyperPreset", "hyper"],
       ["unionPreset", "union"],
+      ["artifactPreset", "artifact"],
       ["linkPreset", "link"],
       ["abilityPreset", "ability"],
     ] as const) {
-      url.searchParams.set(field, String(presetPolicy.manual[component]));
+      if (presetPolicy.manual[component] != null) url.searchParams.set(field, String(presetPolicy.manual[component]));
     }
   }
   url.searchParams.set("conversionVersion", CHARACTER_CONVERSION_CACHE_VERSION);

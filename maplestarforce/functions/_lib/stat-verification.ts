@@ -113,7 +113,8 @@ export function verifyCharacterStats(
   });
 
   const pet = snapshot.petEquipmentData;
-  const petPrefix = String(pet?.pet_activate_flag) === "1" ? "world_share_pet_" : "pet_";
+  const petPrefix = String(pet?.pet_activate_flag) === "2" ? "world_link_pet_"
+    : String(pet?.pet_activate_flag) === "1" ? "world_share_pet_" : "pet_";
   const registeredPetSkills = [...new Set([1, 2, 3].flatMap((number) => {
     const slot = pet?.[`${petPrefix}${number}_auto_skill`] as JsonObject | undefined;
     return [slot?.skill_1, slot?.skill_2]

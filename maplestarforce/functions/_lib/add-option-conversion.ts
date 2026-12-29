@@ -274,6 +274,7 @@ function snapshotCombatTotals(
     text(titleData(snapshot.equipmentData)?.title_description),
     ...hyperEntries.map((entry) => text(entry.stat_increase)),
     ...unionTexts,
+    ...objects(snapshot.unionArtifactData?.union_artifact_effect).map((row) => text(row.name)),
     ...linkSkillTexts(snapshot.linkSkillData),
     ...objects(snapshot.abilityData.ability_info).map((entry) =>
       text(entry.ability_value),
@@ -655,6 +656,7 @@ function calculateXenon(
     skillData: snapshot.skillData,
     abilityData: snapshot.abilityData,
     unionArtifactData: snapshot.unionArtifactData,
+    otherStatData: snapshot.otherStatData,
   });
   const activeSkillCycle = calculateActiveSkillCycleBonuses(
     snapshot.skillData,
@@ -686,19 +688,8 @@ function calculateXenon(
     combatDuration,
     { skillData: snapshot.skillData, cooldownReduction },
   );
-  const guildNoblesse = calculateGuildNoblesseBonuses(snapshot.guildData, combatDuration);
-  const guildBaseline = object(doping?.guildBaseline) ?? {};
-  const guildDifference = input.doping
-    ? {
-        damage:
-          number(guildNoblesse.damage) - number(guildBaseline.damage),
-        bossDamage:
-          number(guildNoblesse.bossDamage) - number(guildBaseline.bossDamage),
-        criticalDamage:
-          number(guildNoblesse.criticalDamage) -
-          number(guildBaseline.criticalDamage),
-      }
-    : { damage: 0, bossDamage: 0, criticalDamage: 0 };
+  const guildNoblesse = calculateGuildNoblesseBonuses(snapshot.guildData, combatDuration, "timed");
+  const guildDifference = input.doping ? guildNoblesse : { damage: 0, bossDamage: 0, criticalDamage: 0 };
   const genericAllStat = number(totals.mainStat);
   const flatStats = object(totals.flatStats);
   const adjustmentFlatStats = object(adjustment.flatStats);
@@ -1071,6 +1062,7 @@ function calculateXenon(
       activeUnionPreset: activeUnion.preset,
       selectedHyperStatPreset: hyper.preset,
       selectedUnionPreset: union.preset,
+      selectedArtifactPreset: snapshot.unionArtifactData?.use_preset_no ?? null,
       externalComponents: {
         selectedPetPreset: selectedPet.selectedPreset ?? null,
         activePetPreset: activePet.activePreset ?? null,

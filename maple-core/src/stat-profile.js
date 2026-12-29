@@ -3,7 +3,7 @@
  * Node, Discord, DOM에 의존하지 않아 브라우저와 Worker에서도 그대로 쓴다.
  */
 
-export const CHARACTER_CONVERSION_CACHE_VERSION = "combat-profile-v110-level-potential";
+export const CHARACTER_CONVERSION_CACHE_VERSION = "combat-profile-v111-artifact-passives";
 
 // 넥슨 유니온 챔피언 가이드의 전투 능력치 5레벨 기준.
 // https://maplestory.nexon.com/Guide/N23GameInformation/Articles/409
@@ -44,7 +44,7 @@ const sayramCoverage = 1;
 const collectorCoverage = bossElixirDamageCoverage(COLLECTOR_ELIXIR.duration);
 
 export const FULL_BOSS_DOPING = {
-  label: "풀도핑 (고급 무기 제련·이벤트 버프 포함)",
+  label: "풀도핑 (고급 무기 제련 포함)",
   championBlessingLevel: CHAMPION_BLESSING_LEVEL_5.level,
   sayramCriticalDamage: 16,
   sayramCriticalRate: 20,
@@ -63,11 +63,10 @@ export const FULL_BOSS_DOPING = {
     "콜렉터의 영약",
     "영웅의 메아리 계열 (공·마 +4%)",
     "고급 무기 제련",
-    "이벤트 버프",
     "쓸만한 샤프 아이즈",
   ],
   totals: {
-    // 기존 공·마 325와 보공 75 중 세이람 효과를 분리하고 영약별 피해 비중을 적용한다.
+    // 세이람 효과를 분리하고 영약별 피해 비중을 적용한다.
     // 쓸만한 어드밴스드 블레스의 공·마는 기본 합산에 있어 사용 구간에서 교체한다.
     attackMagic: 275 + CHAMPION_BLESSING_LEVEL_5.attackMagic +
       SAYRAM_ELIXIR.attackMagic * sayramCoverage + COLLECTOR_ELIXIR.attackMagic * collectorCoverage,
@@ -76,13 +75,10 @@ export const FULL_BOSS_DOPING = {
     subStat: 75 + CHAMPION_BLESSING_LEVEL_5.allStat + COLLECTOR_ELIXIR.allStat * collectorCoverage,
     hp: CHAMPION_BLESSING_LEVEL_5.hp + SAYRAM_ELIXIR.hp * sayramCoverage +
       COLLECTOR_ELIXIR.hp * collectorCoverage,
-    // 같은 프리셋의 무도핑·풀도핑 툴팁 차이. 길드 기준 수치는
-    // 아래 guildBaseline을 통해 캐릭터의 실제 노블레스 수치로 교체한다.
-    bossDamage: 65 + CHAMPION_BLESSING_LEVEL_5.bossDamage + SAYRAM_ELIXIR.bossDamage * sayramCoverage,
-    damage: 31,
-    // 노블레스 30%, 무기 제련 5%, 챔피언의 가호. 세이람/샤프는
-    // 중첩 제한이 있는 효과로 전투 조건에서 선택한다.
-    criticalDamage: 30 + 5 + CHAMPION_BLESSING_LEVEL_5.criticalDamage,
+    // 노블레스 3종 30%씩은 기본 능력치에서 실제 길드 레벨로 적용한다.
+    bossDamage: 35 + CHAMPION_BLESSING_LEVEL_5.bossDamage + SAYRAM_ELIXIR.bossDamage * sayramCoverage,
+    damage: 1,
+    criticalDamage: 5 + CHAMPION_BLESSING_LEVEL_5.criticalDamage,
     ignoreDefense: 15,
     ignoreDefenseSources: [15, CHAMPION_BLESSING_LEVEL_5.ignoreDefense],
     // 보스 효율은 짧은 극딜 한 번이 아니라 6분 전투로 비교한다.
@@ -90,12 +86,6 @@ export const FULL_BOSS_DOPING = {
     // 연무장 타임라인에서 측정한 극딜 구간 피해 비중으로 환산한다.
     combatDurationSeconds: 360,
     includeEquippedRing: true,
-  },
-  // 기존 공통 합계에 포함된 길드분을 빼고 조회된 노블레스 효과를 적용한다.
-  guildBaseline: {
-    bossDamage: 30,
-    damage: 30,
-    criticalDamage: 30,
   },
   classAdjustments: {
     // 크리티컬 리인포스의 크확 계산에는 외부 도핑을 제외한다.
@@ -254,5 +244,27 @@ export function inferPotentialStatProfile(characterClass) {
       ? { subStats: [subStat, "STR"] }
       : {}),
     attackType: mainStat === "INT" ? "magic" : "attack",
+  };
+}
+
+// 챌린저스 월드에는 유니온 챔피언이 없어 가호를 미리 적용하지 않는다.
+// https://maplestory.nexon.com/news/update/764
+export function fullBossDopingForWorld(world) {
+  if (!String(world).startsWith("챌린저스")) return FULL_BOSS_DOPING;
+  const blessing = CHAMPION_BLESSING_LEVEL_5;
+  const totals = FULL_BOSS_DOPING.totals;
+  return {
+    ...FULL_BOSS_DOPING,
+    championBlessingLevel: 0,
+    totals: {
+      ...totals,
+      attackMagic: totals.attackMagic - blessing.attackMagic,
+      mainStat: totals.mainStat - blessing.allStat,
+      subStat: totals.subStat - blessing.allStat,
+      hp: totals.hp - blessing.hp,
+      bossDamage: totals.bossDamage - blessing.bossDamage,
+      criticalDamage: totals.criticalDamage - blessing.criticalDamage,
+      ignoreDefenseSources: [totals.ignoreDefense],
+    },
   };
 }

@@ -68,6 +68,13 @@ const PRESET_FIELDS = [
     aliases: ["unionPreset", "union_preset"],
   },
   {
+    key: "artifact",
+    param: "artifactPreset",
+    label: "아티팩트",
+    max: 3,
+    aliases: ["artifactPreset", "artifact_preset"],
+  },
+  {
     key: "link",
     param: "linkPreset",
     label: "링크",
@@ -83,7 +90,7 @@ const PRESET_FIELDS = [
   },
 ];
 const DEFAULT_PRESET_MANUAL = Object.freeze(
-  Object.fromEntries(PRESET_FIELDS.map(({ key }) => [key, 1])),
+  Object.fromEntries(PRESET_FIELDS.filter((field) => field.key !== "artifact").map((field) => [field.key, 1])),
 );
 const listeners = new Set();
 
@@ -159,7 +166,8 @@ function presetNumber(source, field) {
 
 function normalizePresetMap(source, fallback = DEFAULT_PRESET_MANUAL) {
   return Object.fromEntries(
-    PRESET_FIELDS.map((field) => [
+    PRESET_FIELDS.filter((field) => field.key !== "artifact" ||
+      presetNumber(source, field) || presetNumber(fallback, field)).map((field) => [
       field.key,
       presetNumber(source, field) ?? presetNumber(fallback, field) ?? 1,
     ]),
@@ -168,7 +176,8 @@ function normalizePresetMap(source, fallback = DEFAULT_PRESET_MANUAL) {
 
 function normalizePresetSelectionMap(source, fallback) {
   return Object.fromEntries(
-    PRESET_FIELDS.map((field) => [
+    PRESET_FIELDS.filter((field) => field.key !== "artifact" ||
+      presetNumber(source, field) || presetNumber(fallback, field)).map((field) => [
       field.key,
       presetNumber(source, field) ?? presetNumber(fallback, field),
     ]),
@@ -261,7 +270,7 @@ export function buildCharacterConversionUrl(
   });
   if (normalized.mode === "manual") {
     for (const field of PRESET_FIELDS) {
-      params.set(field.param, String(normalized.manual[field.key]));
+      if (normalized.manual[field.key] != null) params.set(field.param, String(normalized.manual[field.key]));
     }
   }
   if (refresh) params.set("refresh", "1");
@@ -620,7 +629,7 @@ export function baselineSkillSummary(skill) {
   }
   if (Number(effects.allStat) > 0) parts.push(`올스탯 +${effects.allStat}`);
   for (const [key, label] of [["bossDamage", "보공"], ["damage", "데미지"],
-    ["criticalRate", "크확"], ["criticalDamage", "크뎀"]]) {
+    ["criticalRate", "크확"], ["criticalDamage", "크뎀"], ["buffDuration", "벞지"]]) {
     if (Number(effects[key]) > 0) parts.push(`${label} +${effects[key]}%`);
   }
   for (const value of effects.ignoreDefenseSources ?? []) {
@@ -775,7 +784,23 @@ function fullBossDopingDetails(profile, conventionalAddOption, collapsed = false
   const eventSkills = baselineSkills.filter((skill) => skill.kind === "event");
   if (eventSkills.length) {
     content.append(element("p", "profile-doping__class",
-      `현재 이벤트 스킬 · ${eventSkills.map(baselineSkillSummary).join(" · ")} (기본 능력치에 포함)`));
+      "이벤트 · 기본 능력치에 포함"));
+    for (const skill of eventSkills) {
+      content.append(element("p", "profile-doping__class",
+        `${baselineSkillSummary(skill)}${skill.officialFallback ? " · 공지 기준" : ""}`));
+    }
+  }
+  const passive = profile.details?.passiveGuild;
+  if (passive?.skills?.length) {
+    content.append(element("p", "profile-doping__class",
+      `길드 패시브 · ${baselineSkillSummary({ name: "노블레스", effects: passive })}`));
+  }
+  for (const text of profile.details?.extraStats ?? []) {
+    content.append(element("p", "profile-doping__class", text));
+  }
+  if (profile.details?.conditionalGenesis) {
+    content.append(element("p", "profile-doping__class",
+      "대적자의 힘은 해방 전 특정 보스에서만 적용되어 공통 계산에서 제외했습니다."));
   }
   const alwaysOnSummary = classAlwaysOnCombatSummary(profile);
   if (alwaysOnSummary) {
@@ -1077,6 +1102,11 @@ async function searchCharacter(
   }
 }
 
+export function needsCharacterSnapshotRefresh(value, now = Date.now()) {
+  const freshness = normalizeDataFreshness(value?.dataFreshness);
+  return Boolean(freshness && now - Date.parse(freshness.fetchedAt) >= 10 * 60 * 1000);
+}
+
 function scheduleEquipmentTooltipRefresh(characterName) {
   if (isSharedResult()) return;
   const summary = saved?.equipmentSummary;
@@ -1085,7 +1115,7 @@ function scheduleEquipmentTooltipRefresh(characterName) {
   const needsCashEquipment = needsCashEquipmentDisplayRefresh(profile);
   const needsSkills = needsBaselineSkillRefresh(profile);
   const needsConversion = needsCharacterConversionRefresh(saved);
-  if (!needsTooltip && !needsCashEquipment && !needsSkills && !needsConversion) return;
+  if (!needsTooltip && !needsCashEquipment && !needsSkills && !needsConversion && !needsCharacterSnapshotRefresh(saved)) return;
   const attemptKey = [
     characterName,
     summary?.version ?? "legacy",
@@ -1105,7 +1135,7 @@ function scheduleEquipmentTooltipRefresh(characterName) {
         !needsEquipmentTooltipRefresh(saved?.equipmentSummary) &&
         !needsCashEquipmentDisplayRefresh(saved?.profiles?.fullBoss) &&
         !needsBaselineSkillRefresh(saved?.profiles?.fullBoss) &&
-        !needsCharacterConversionRefresh(saved)
+        !needsCharacterConversionRefresh(saved) && !needsCharacterSnapshotRefresh(saved)
       )
     ) {
       return;
@@ -1200,7 +1230,7 @@ function presetModeButton(
   button.setAttribute("aria-pressed", String(mode === currentMode));
   button.disabled = pending || (mode === "manual" && !manualAvailable);
   if (mode === "manual" && !manualAvailable) {
-    button.title = "다섯 종류의 프리셋을 모두 확인할 수 있을 때 직접 선택할 수 있습니다.";
+    button.title = "캐릭터의 프리셋 정보를 모두 확인할 수 있을 때 직접 선택할 수 있습니다.";
   }
   button.addEventListener("click", () => {
     if (pending || mode === currentMode) return;
@@ -1249,11 +1279,13 @@ function presetSelectionControls(activeName, selection, conventionalAddOption) {
   if (!selection) return null;
   const request = pendingPresetRequest ?? presetRequest;
   const currentMode = manualPresetDraft ? "manual" : request.mode;
-  const manualAvailable = PRESET_FIELDS.every(
+  const fields = PRESET_FIELDS.filter((field) =>
+    field.key !== "artifact" || selection.available?.artifact?.length);
+  const manualAvailable = fields.every(
     (field) => (selection.available?.[field.key] ?? []).length > 0,
   );
   const manual = Object.fromEntries(
-    PRESET_FIELDS.map((field) => {
+    fields.map((field) => {
       const available = selection.available?.[field.key] ?? [];
       const requested = presetNumber(
         manualPresetDraft ?? request.manual,
@@ -1304,10 +1336,11 @@ function presetSelectionControls(activeName, selection, conventionalAddOption) {
       manualAvailable,
     ),
   );
-  const selectedText = PRESET_FIELDS
+  const selectedText = fields
     .map((field) => `${field.label} ${selected[field.key] ?? "-"}`)
     .join(" · ");
-  const summary = element("span", "profile-preset-controls__summary", selectedText);
+  const summary = element("span", "profile-preset-controls__summary",
+    selectedText.replace(/ (?=\d+|-)/gu, "\u00a0"));
   summary.title = selectedText;
   const basis = element(
     "span",
@@ -1325,7 +1358,7 @@ function presetSelectionControls(activeName, selection, conventionalAddOption) {
 
   if (currentMode === "manual") {
     const manualControls = element("div", "profile-preset-manual");
-    for (const field of PRESET_FIELDS) {
+    for (const field of fields) {
       const label = element("label", "profile-preset-manual__field");
       const caption = element("span", "profile-preset-manual__label", field.label);
       const select = searchableSelect(
@@ -1346,7 +1379,7 @@ function presetSelectionControls(activeName, selection, conventionalAddOption) {
     apply.type = "button";
     apply.disabled = pending || (
       request.mode === "manual" &&
-      PRESET_FIELDS.every(({ key }) => request.manual[key] === manual[key])
+      fields.every(({ key }) => request.manual[key] === manual[key])
     );
     apply.addEventListener("click", () => {
       if (apply.disabled) return;

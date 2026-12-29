@@ -3,7 +3,9 @@ import {
   activeCashEquipmentItems,
   bossCriticalEffects,
   calculateCharacterPotentialConversion,
+  calculateGuildNoblesseBonuses,
   characterBaselineSkillSummary,
+  unresolvedEventSkills,
   bossCombatOrderSkills,
   resolveCharacterPresetSnapshot,
   type PresetPolicy,
@@ -13,7 +15,7 @@ import {
 
 export type CharacterPresetPolicy = PresetPolicy;
 import {
-  FULL_BOSS_DOPING,
+  fullBossDopingForWorld,
   inferPotentialStatProfile,
 } from "maple-core/stat-profile";
 import {
@@ -1054,7 +1056,18 @@ export function buildCharacterConversionFromData(
   data: CharacterPotentialData,
   presetPolicy: PresetPolicy = { mode: "auto" },
 ): CharacterConversionSuccess {
-  const { character, snapshot } = data;
+  const { character } = data;
+  const world = String(character.world_name ?? "");
+  const fullBossDoping = fullBossDopingForWorld(world);
+  const other = data.snapshot.otherStatData;
+  const entries = Array.isArray(other?.other_stat) ? other.other_stat as JsonObject[] : [];
+  // 대적자의 힘은 해방 전 특정 보스에만 적용된다. 일반 보스 기준과 분리한다.
+  const always = entries.filter((row) => {
+    const name = String(row?.other_stat_type ?? "");
+    return !name.includes("대적자의 힘") && (!name.includes("챌린저스") || world.startsWith("챌린저스"));
+  });
+  const snapshot = { ...data.snapshot, otherStatData: { ...other, other_stat: always } };
+  data = { character, snapshot };
   const className = requiredString(character, "character_class", "직업");
   const inferredProfile = inferPotentialStatProfile(className);
   if (!inferredProfile.supported) {
@@ -1104,7 +1117,7 @@ export function buildCharacterConversionFromData(
       presetPolicy,
       includeBossCriticalBuffs: Boolean(rankingSources),
       includeExternalBossCriticalRate,
-      doping: FULL_BOSS_DOPING,
+      doping: fullBossDoping,
     });
   let resolvedPresets: ReturnType<typeof resolveCharacterPresetSnapshot>;
   try {
@@ -1152,8 +1165,8 @@ export function buildCharacterConversionFromData(
       Array.isArray(grade?.character_skill) && grade.character_skill.some((value) =>
         objectField(value)?.skill_name === "컴뱃 오더스" && Number(objectField(value)?.skill_level) > 0));
     const normal = sourceAt(nativeOrders ? 2 : 1);
-    const collector = sourceAt(Number(FULL_BOSS_DOPING.collectorSkillLevels));
-    const coverage = Number(FULL_BOSS_DOPING.collectorCoverage);
+    const collector = sourceAt(Number(fullBossDoping.collectorSkillLevels));
+    const coverage = Number(fullBossDoping.collectorCoverage);
     if (normal.sources === collector.sources) return normal;
     const blend = (before: number, after: number) => before + coverage * (after - before);
     const average = <T extends Record<string, number>>(before: T, after: T): T =>
@@ -1203,7 +1216,7 @@ export function buildCharacterConversionFromData(
       const doped = fullBossInput({ ...snapshot, ...preset.selectedSnapshot }, sources);
       const result = calculateCharacterPotentialConversion({
         ...calculationInput,
-        doping: FULL_BOSS_DOPING,
+        doping: fullBossDoping,
         includeLoadedDice: Boolean(doped.sources),
         presetPolicy,
         resolvedPresetSnapshot: { ...preset, selectedSnapshot: doped.snapshot },
@@ -1311,7 +1324,7 @@ export function buildCharacterConversionFromData(
         activeSnapshot: activePresetSnapshot,
         presetSelection: resolvedPresets.selection,
         statModel: model,
-        doping: FULL_BOSS_DOPING,
+        doping: fullBossDoping,
         includeLoadedDice: Boolean(doped.sources),
         selectedStatSources: doped.sources,
       });
@@ -1360,18 +1373,33 @@ export function buildCharacterConversionFromData(
     };
   }
 
-  const baselineSkills = characterBaselineSkillSummary(snapshot.skillData);
+  const baselineSkills = characterBaselineSkillSummary(snapshot.skillData, world, snapshot.otherStatData);
+  const passiveGuild = calculateGuildNoblesseBonuses(snapshot.guildData, 0, "passive");
+  const extraStats = always.flatMap((row) => {
+    if (!Array.isArray(row.stat_info) || !row.other_stat_type) return [];
+    const stats = row.stat_info.flatMap((stat) => {
+      const name = String(stat?.stat_name ?? "");
+      const value = Number(stat?.stat_value);
+      if (!name || !Number.isFinite(value) || !value) return [];
+      const percent = /\(\+%\)|데미지|방어율 무시|크리티컬|버프 지속시간|재사용 대기시간 미적용/u.test(name);
+      return [`${name.replace(" (+%)", "")} ${value > 0 ? "+" : ""}${value}${percent ? "%" : ""}`];
+    });
+    return stats.length ? [`${row.other_stat_type} · ${stats.join(", ")}`] : [];
+  });
   for (const profile of [profiles.base, profiles.fullBoss]) {
     profile.details = {
       ...profile.details,
       baselineSkills,
+      passiveGuild,
+      extraStats,
+      conditionalGenesis: entries.some((row) => String(row?.other_stat_type ?? "").includes("대적자의 힘")),
       baselineSkillSummaryVersion: CHARACTER_BASELINE_SKILL_SUMMARY_VERSION,
     };
   }
   if (model !== "demon-avenger") {
     profiles.fullBoss.details = {
       ...profiles.fullBoss.details,
-      championBlessingLevel: FULL_BOSS_DOPING.championBlessingLevel,
+      championBlessingLevel: fullBossDoping.championBlessingLevel,
     };
   }
   const bossInput = selectedStatSources && model !== "demon-avenger"
@@ -1412,12 +1440,16 @@ export function buildCharacterConversionFromData(
       ? character.character_image.trim()
       : null;
   const warnings: string[] = [...resolvedPresets.selection.warnings];
+  const missingEvents = unresolvedEventSkills(snapshot.skillData, world, snapshot.otherStatData);
+  if (missingEvents.length) {
+    warnings.push(`효과 수치가 공개되지 않아 반영을 확인할 수 없는 이벤트 스킬이 있습니다. ${missingEvents.join(", ")}`);
+  }
   if (
     optionalString(character.character_guild_name) &&
     profiles.fullBoss.details?.guildNoblesseResolved === false
   ) {
     warnings.push(
-      "현재 길드의 노블레스 스킬을 확인하지 못해 노블레스 효과를 제외했습니다.",
+      "현재 길드의 노블레스 패시브를 확인하지 못했습니다.",
     );
   }
   const rawEffectiveBossCriticalRate =

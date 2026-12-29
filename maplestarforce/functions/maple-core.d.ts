@@ -16,6 +16,7 @@ declare module "maple-core/stat-profile" {
 
   export const CHARACTER_CONVERSION_CACHE_VERSION: string;
   export const FULL_BOSS_DOPING: Record<string, unknown>;
+  export function fullBossDopingForWorld(world: string): typeof FULL_BOSS_DOPING;
   export function inferPotentialStatProfile(
     characterClass: string,
   ): SupportedStatProfile | UnsupportedStatProfile;
@@ -82,13 +83,21 @@ declare module "maple-core/stat-efficiency" {
   export function equipmentSoulOptionLines(item: Record<string, unknown>): string[];
   export function itemStatValue(item: Record<string, unknown>, key: string): number;
   export function activeCashEquipmentItems(data: Record<string, unknown>): unknown[];
+  export function unresolvedEventSkills(
+    skillData: Array<Record<string, unknown>>,
+    world?: string,
+    otherStatData?: Record<string, unknown>,
+  ): string[];
   export function characterBaselineSkillSummary(
     skillData: Array<Record<string, unknown>>,
+    world?: string,
+    otherStatData?: Record<string, unknown>,
   ): Array<{
     name: string;
     level: number;
     kind: "event" | "common-passive";
     includedInBaseline: boolean;
+    officialFallback: boolean;
     effects: {
       attack: number;
       magic: number;
@@ -127,6 +136,7 @@ declare module "maple-core/stat-efficiency" {
     equipment: number;
     hyper: number;
     union: number;
+    artifact?: number;
     link: number;
     ability: number;
   };
@@ -294,7 +304,9 @@ declare module "maple-core/stat-efficiency" {
   ): number;
 
   export function calculateGuildNoblesseBonuses(
-    guildData: Record<string, unknown>,
+    guildData: Record<string, unknown> | null,
+    combatDurationSeconds?: number,
+    mode?: "timed" | "passive" | "all",
   ): {
     available: boolean;
     damage: number;
