@@ -765,3 +765,63 @@ test("확률표가 없는 장신구에는 미리보기나 적용할 목표를 �
   assert.deepEqual(potentialPresetPreviewLabels(preset), []);
   assert.deepEqual(materializePresetTargetSets(preset), []);
 });
+
+test("무기·보조·엠블렘의 각 이탈 커트라인과 실제 3줄 판정이 일치한다", async () => {
+  for (const [part, band] of [[1, 120], [1, 201], [2, 120], [3, 120], [4, 120], [5, 120]]) {
+    const tables = await potentialTables(part, band);
+    for (const attackType of ["attack", "magic"]) {
+      const scores = tables.map(line => line.map(o => {
+        const m = parsePotentialOption(o.name);
+        const a = attackType === "attack" ? m.attackPercent : m.magicPercent;
+        const b = m.bossDamage || m.ignoreDefense;
+        return { o, ied: +!!m.ignoreDefense, half: a ? 2 * (a - (band === 201 ? 10 : 9)) / 3
+          : b ? (b - (band === 201 ? 35 : 30)) / 5 : -99 };
+      }));
+      for (const includeIgnoreDefense of [false, true]) {
+        let prior = Infinity;
+        for (const minExtra of [0.5, 1, 1.5, 2]) {
+          const preset = getRegularOptimalPreset({ system: "regular", part, grade: "legendary", tables,
+            minExtra, attackType, includeIgnoreDefense });
+          assert.ok(!preset.includesPpyogong);
+          assert.ok(materializePresetTargetSets(preset).length > 0);
+          assert.ok(preset.previewRows.every(row => row.lines.length === 3));
+          const p = calculatePresetProbability(tables, preset, part, band === 201 ? 250 : 200);
+          assert.ok(p > 0 && p <= prior);
+          prior = p;
+          for (const a of scores[0]) for (const b of scores[1]) for (const c of scores[2]) {
+            const expected = a.ied + b.ied + c.ied <= Number(includeIgnoreDefense) &&
+              a.half + b.half + c.half >= 2 + 2 * minExtra;
+            const actual = outcomeMatchesPreset([a.o, b.o, c.o], preset, attackType);
+            if (expected !== actual) assert.fail(JSON.stringify({ part, band, minExtra, a, b, c, expected, actual }));
+          }
+        }
+      }
+    }
+  }
+});
+
+test("개별 장신구 혼합 세트 확률은 스탯 합과 같고 순수 스탯 모드에서는 올스탯이 빠진다", async () => {
+  for (const part of [13, 15, 16, 17, 18, 19, 20]) {
+    for (const band of [15, 16, 18, 19].includes(part) ? [120, 201] : [120]) {
+      const tables = await potentialTables(part, band);
+      const base = { system: "regular", part, grade: "legendary", tables, includeDropMeso: false };
+      const probability = preset => calculatePresetProbability(tables, preset, part, band === 201 ? 250 : 200);
+      for (const minExtra of [0, 1, 2]) {
+        const value = (band === 201 ? 33 : 30) + minExtra * 3;
+        for (const accessoryStat of ["STR", "DEX", "INT", "LUK"]) {
+          const params = { ...base, minExtra, accessoryStat };
+          const mixed = getRegularOptimalPreset(params);
+          const pure = getRegularOptimalPreset({ ...params, includeAllStat: false });
+          const type = accessoryStat.toLowerCase() + "-percent";
+          const reference = probability({ targetSets: [[{ type, value }]] });
+          assert.equal(pure.targetSets.length, 1);
+          assert.equal(pure.targetSets[0][0].value, value);
+          assert.equal(mixed.targetSets.length, [4, 2, 1][minExtra]);
+          assert.ok(Math.abs(probability(mixed) - reference) < 1e-15);
+          const strict = probability(pure);
+          assert.ok(strict > 0 && (minExtra === 2 ? strict === reference : strict < reference));
+        }
+      }
+    }
+  }
+});

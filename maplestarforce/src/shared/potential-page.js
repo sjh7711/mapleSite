@@ -200,6 +200,11 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     presetIncludePpyogong: false,
     presetIncludeNearOptimal: false,
     presetIncludeDropMeso: true,
+    presetWeaponExtra: 0,
+    presetEmblemExtra: 0,
+    presetAccessoryExtra: 0,
+    presetAccessoryStat: "all",
+    presetIncludeAllStat: true,
     statEquivalentSortDirection: "asc",
     successConditionsOpen: false,
     targetChancePercent: DEFAULT_TARGET_CHANCE_PERCENT,
@@ -586,6 +591,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       availableTargetTypes = next
         ? orderPotentialTargetTypes(
             getAvailablePotentialTargetTypes(next, {
+              includePureStats: getRegularPresetPart({ system, part: state.part, grade: state.grade })?.kind === "accessory",
               part: Number(state.part),
               system,
             }),
@@ -947,6 +953,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
     const presetPart = getRegularPresetPart({ system, part, grade });
     if (activeResetMethod().fixedFirstLine || !presetPart) return null;
     const attackType = profile?.attackType ?? state.attackType;
+    const extraField = { weapon: "presetWeaponExtra", emblem: "presetEmblemExtra", accessory: "presetAccessoryExtra" }[presetPart.kind];
     const prepare = (options) => {
       const preset = tableState === "ready"
         ? getRegularOptimalPreset({
@@ -955,6 +962,9 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
             includePpyogong: Boolean(options.presetIncludePpyogong),
             includeNearOptimal: Boolean(options.presetIncludeNearOptimal),
             includeDropMeso: options.presetIncludeDropMeso !== false,
+            minExtra: options[extraField],
+            accessoryStat: options.presetAccessoryStat,
+            includeAllStat: options.presetIncludeAllStat !== false,
           })
         : null;
       const targetSets = materializePresetTargetSets(preset, {
@@ -963,7 +973,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
         availableTypes: availableTargetTypes,
       });
       const valid = Boolean(preset && targetSets.length === preset.targetSets.length);
-      return { preset, targetSets, valid, isApplied: valid && targetSetsEqual(state.targetSets, targetSets) };
+      return { preset, extraField, targetSets, valid, isApplied: valid && targetSetsEqual(state.targetSets, targetSets) };
     };
     const apply = (targetSets, options) => update(() => {
       Object.assign(state, options);
@@ -971,8 +981,6 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       normalizeTargetSets();
     });
     const initial = prepare(state);
-    const replacesTargets = state.targetSets.some(({ targets }) =>
-      targets.some((target) => target.type || target.value !== ""));
     const actions = element("div", "target-preset-actions");
     const button = element("button", "button option-preset-apply");
     button.type = "button";
@@ -988,7 +996,7 @@ function mountPotentialSystem({ system, onSystemChange, switchedSettings }) {
       button.title = tableState === "loading" ? tableMessage : "선택한 공식 확률표에서 정옵션을 만들 수 없습니다.";
     } else {
       button.addEventListener("click", () => {
-        openPotentialPresetDialog(button, { initial, prepare, apply, replacesTargets });
+        openPotentialPresetDialog(button, { initial, prepare, apply });
       });
     }
     return actions;

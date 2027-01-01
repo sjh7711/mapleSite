@@ -61,7 +61,7 @@ export function potentialPresetPreviewLabels(preset) {
 }
 
 // 옵션을 바꾸는 동안에는 미리보기만 갱신하고 적용할 때 한 번에 저장한다.
-export function openPotentialPresetDialog(opener, { initial, prepare, apply, replacesTargets }) {
+export function openPotentialPresetDialog(opener, { initial, prepare, apply }) {
   const dialog = element("dialog", "potential-preset-dialog");
   const panel = element("div", "potential-preset-panel");
   const header = element("div", "potential-preset-head");
@@ -87,65 +87,141 @@ export function openPotentialPresetDialog(opener, { initial, prepare, apply, rep
   submit.setAttribute("aria-live", "polite");
   footer.append(cancel, submit);
 
-  const draft = {};
+  const { preset: start, extraField } = initial;
+  const accessory = start.kind === "accessory";
+  const draft = { [extraField]: start.minExtra };
+  if (accessory) {
+    draft.presetAccessoryStat = start.accessoryStat;
+    draft.presetIncludeAllStat = start.includesAllStat;
+    draft.presetIncludeNearOptimal = start.includesNearOptimal;
+    if (start.canIncludeDropMeso) draft.presetIncludeDropMeso = start.includesDropMeso;
+  } else {
+    if (start.canIncludePpyogong) draft.presetIncludePpyogong = start.includesPpyogong;
+    if (start.canIncludeIgnoreDefense) draft.presetIncludeIgnoreDefense = start.includesIgnoreDefense;
+  }
+  const group = label => {
+    const row = element("div", "potential-preset-segments");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", label);
+    return row;
+  };
+  const stats = group("목표 스탯");
+  const levels = group("최소 이탈");
+  const status = element("strong");
+  status.setAttribute("aria-live", "polite");
+  const heading = element("div", "potential-preset-level");
+  heading.append(element("span", "", accessory ? "최소 이탈 · 주스탯 합 기준" : "최소 이탈"), status);
   let preview = initial;
-  const refresh = () => {
-    const { preset, valid, isApplied } = preview;
-    const labels = potentialPresetPreviewLabels(preset);
-    list.replaceChildren(...labels.map((label) => element("li", "", label)));
-    list.scrollTop = 0;
-    submit.disabled = !valid || isApplied;
-    submit.textContent = valid
-      ? `${preset.includesNearOptimal ? "정옵션 -3%" : "정옵션"} ${preset.targetSets.length}세트 ${isApplied ? "적용됨" : "적용"}`
-      : "적용할 수 없습니다";
-  };
-  const option = (label, key, field, checked, help, { disabled = false, revealType } = {}) => {
-    draft[field] = checked;
-    const toggle = toggleChip(label, checked, () => {
-      draft[field] = !draft[field];
-      toggle.setAttribute("aria-pressed", String(draft[field]));
-      preview = prepare(draft);
-      refresh();
-      if (revealType && draft[field]) {
-        const first = preview.preset?.targetSets.findIndex((targets) =>
-          targets.some(({ type }) => type === revealType));
-        list.scrollTop = list.children[first]?.offsetTop ?? 0;
+  let choseDropMeso = false;
+  function change(field, value) {
+    if (field === "presetIncludeDropMeso") choseDropMeso = true;
+    draft[field] = value;
+    if (field === extraField && value > 0) {
+      if (accessory) draft.presetIncludeNearOptimal = false;
+      if (start.canIncludePpyogong) draft.presetIncludePpyogong = false;
+    }
+    // 개별 스탯의 목표를 고르면 드메는 별도 선택할 때만 포함한다.
+    const narrowed = (field === "presetAccessoryStat" && value !== "all") || (field === extraField && value > 0);
+    if (narrowed && !choseDropMeso && draft.presetIncludeDropMeso) {
+      draft.presetIncludeDropMeso = false;
+    }
+    preview = prepare(draft);
+    draft[extraField] = preview.preset.minExtra;
+    refresh();
+  }
+  const switches = [];
+  function option(label, key, field, tooltip, onlyBase = false) {
+    const button = toggleChip(label, draft[field], () => {
+      change(field, !draft[field]);
+      const reveal = field === "presetIncludeDropMeso" ? "drop"
+        : field === "presetIncludeIgnoreDefense" ? "ignore-defense" : null;
+      if (reveal && draft[field]) {
+        const i = preview.preset.targetSets.findIndex(set => set.some(t => t.type === reveal));
+        list.scrollTop = list.children[i]?.offsetTop ?? 0;
       }
-    }, disabled, { key });
-    toggle.title = help;
-    choices.append(toggle);
-  };
-  const { preset } = initial;
-  if (preset.kind === "accessory") {
-    option("-3% 포함", "preset-include-near-optimal", "presetIncludeNearOptimal",
-      preset.includesNearOptimal, "장신구 STR·DEX·INT·LUK 목표에 정옵션 -3%까지 포함합니다. Lv.250은 30%, Lv.200은 27% 이상입니다.");
-    // 숨긴 옵션은 초안에서도 제외해 기존 장신구의 드메 선택을 보존한다.
-    if (preset.canIncludeDropMeso) {
-      option("드메 포함", "preset-include-drop-meso", "presetIncludeDropMeso",
-        preset.includesDropMeso, "아이템 드롭률, 메소 획득량, 드롭·메획 혼합 목표를 정옵션 세트에 포함합니다.",
-        { revealType: "drop" });
+    }, false, { key });
+    switches.push({ button, field, onlyBase, tooltip });
+    choices.append(button);
+  }
+  if (accessory) {
+    option("올스탯 포함", "preset-include-all-stat", "presetIncludeAllStat", "올스탯 옵션도 조합에 포함합니다.");
+    option("-3% 포함", "preset-include-near-optimal", "presetIncludeNearOptimal", "장신구 STR·DEX·INT·LUK 목표에 정옵션 -3%까지 포함합니다. Lv.250은 30%, Lv.200은 27% 이상입니다.", true);
+    if (start.canIncludeDropMeso) {
+      option("드메 포함", "preset-include-drop-meso", "presetIncludeDropMeso", "스탯 목표와 별도로 드랍·메획 두 줄도 포함합니다.");
+    }
+    for (const stat of ["all", "STR", "DEX", "INT", "LUK"]) {
+      const button = toggleChip(stat === "all" ? "전체" : stat, false, () => change("presetAccessoryStat", stat));
+      button.dataset.stat = stat;
+      stats.append(button);
     }
   } else {
-    if (preset.canIncludePpyogong) {
-      option("뾰공 포함", "preset-include-ppyogong", "presetIncludePpyogong", preset.includesPpyogong,
-        "첫 줄의 낮은 보공 수치가 들어간 세트를 포함합니다.");
+    if (start.canIncludePpyogong) {
+      option("뾰공 포함", "preset-include-ppyogong", "presetIncludePpyogong", "첫 줄의 낮은 보공 수치가 들어간 정옵 세트를 포함합니다.", true);
     }
-    option("방무 1줄 포함", "preset-include-ignore-defense", "presetIncludeIgnoreDefense",
-      preset.includesIgnoreDefense, preset.canIncludeIgnoreDefense
-        ? "방무는 최대 한 줄만 정옵션에 포함합니다."
-        : "선택한 공식 확률표에서는 방무 옵션을 사용할 수 없습니다.",
-      { disabled: !preset.canIncludeIgnoreDefense, revealType: "ignore-defense" });
+    if (start.canIncludeIgnoreDefense) {
+      option("방무 1줄 포함", "preset-include-ignore-defense", "presetIncludeIgnoreDefense", "방무 한 줄을 포함한 조합도 추가합니다.");
+    }
+  }
+  function refresh() {
+    const { preset, valid, isApplied } = preview;
+    const { minExtra, extraSteps, thresholds } = preset;
+    for (const { button, field, onlyBase, tooltip } of switches) {
+      button.setAttribute("aria-pressed", String(draft[field]));
+      button.disabled = onlyBase && minExtra > 0;
+      button.title = button.disabled ? "정옵에서만 선택할 수 있습니다." : tooltip;
+    }
+    for (const button of stats.children) {
+      button.setAttribute("aria-pressed", String(button.dataset.stat === preset.accessoryStat));
+    }
+    if (levels.childElementCount !== extraSteps.length) {
+      levels.replaceChildren(...extraSteps.map(value => {
+        const label = value === 0 ? "정옵" : `${value}줄`;
+        const button = toggleChip(accessory ? label + "급" : label, false, () => change(extraField, value));
+        button.dataset.extra = String(value);
+        if (accessory) button.append(element("small", "", `${thresholds[value]}%`));
+        return button;
+      }));
+    }
+    for (const button of levels.children) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.extra) === minExtra));
+    }
+    status.textContent = accessory ? `${preset.values.stat}% 이상`
+      : minExtra === 0 ? "정옵 이상" : minExtra === 2 ? "2줄 이탈 · 올이탈" : `${minExtra}줄 이탈 이상`;
+    list.replaceChildren(...potentialPresetPreviewLabels(preset).map((label, i) => {
+      const row = preset.previewRows[i];
+      const item = element("li");
+      const summary = element(row?.lines ? "summary" : "div", "potential-preset-row");
+      summary.append(element("span", "", row?.group ?? "드메"), element("b", "", label.replaceAll("순수 ", "")));
+      if (row?.lines) {
+        const details = element("details");
+        const example = element("div", "potential-preset-example");
+        example.setAttribute("aria-label", "세 줄 예시");
+        for (const line of row.lines) example.append(element("span", line.extra ? "is-extra" : "", line.label));
+        details.append(summary, example);
+        if (accessory && row.group === "혼합") {
+          const n = row.lines.filter(line => line.extra).length;
+          details.append(element("p", "potential-preset-sum", `주스탯 합 ${row.sum}% · 실제 ${n}줄 이탈`));
+        }
+        details.addEventListener("toggle", () => {
+          if (details.open) list.scrollTop += Math.max(0, item.offsetTop + item.offsetHeight - list.scrollTop - list.clientHeight);
+        });
+        item.append(details);
+      } else item.append(summary);
+      return item;
+    }));
+    list.scrollTop = 0;
+    submit.disabled = !valid || isApplied;
+    submit.textContent = valid ? `${preset.targetSets.length}세트 ${isApplied ? "적용됨" : "적용"}` : "적용할 수 없습니다";
   }
   submit.addEventListener("click", () => {
     if (!preview.valid || preview.isApplied) return;
     dialog.close();
     apply(preview.targetSets, draft);
   });
-  panel.append(header, choices, list);
-  if (replacesTargets) {
-    panel.append(element("p", "potential-preset-notice", "적용하면 현재 목표 옵션을 모두 교체합니다."));
-  }
-  panel.append(footer);
+  panel.append(header);
+  if (choices.childElementCount) panel.append(choices);
+  if (accessory) panel.append(stats);
+  panel.append(heading, levels, list, footer);
   dialog.append(panel);
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) dialog.close();
@@ -154,7 +230,7 @@ export function openPotentialPresetDialog(opener, { initial, prepare, apply, rep
   refresh();
   opener.after(dialog);
   dialog.showModal();
-  choices.querySelector("button:enabled")?.focus({ preventScroll: true });
+  (choices.querySelector("button:enabled") ?? levels.querySelector("button"))?.focus({ preventScroll: true });
 }
 
 export function potentialOptionSet({ label, targets, onRemove }) {
