@@ -1,5 +1,5 @@
 import { element } from "./calculator-ui.js";
-import { switchButton, toggleChip } from "./ui.js";
+import { chip, switchButton, toggleChip } from "./ui.js";
 import { formatPotentialTargetSummary } from "./potential-target-ui.js";
 
 // 잠재능력과 소울의 공통 UI. 계산 규칙과 입력 상태는 각 페이지가 관리한다.
@@ -131,7 +131,7 @@ export function openPotentialPresetDialog(opener, { initial, prepare, apply }) {
   }
   const switches = [];
   function option(label, key, field, tooltip, onlyBase = false) {
-    const button = toggleChip(label, draft[field], () => {
+    const toggle = toggleChip(label, draft[field], () => {
       change(field, !draft[field]);
       const reveal = field === "presetIncludeDropMeso" ? "drop"
         : field === "presetIncludeIgnoreDefense" ? "ignore-defense" : null;
@@ -140,8 +140,8 @@ export function openPotentialPresetDialog(opener, { initial, prepare, apply }) {
         list.scrollTop = list.children[i]?.offsetTop ?? 0;
       }
     }, false, { key });
-    switches.push({ button, field, onlyBase, tooltip });
-    choices.append(button);
+    switches.push({ toggle, field, onlyBase, tooltip });
+    choices.append(toggle);
   }
   if (accessory) {
     option("올스탯 포함", "preset-include-all-stat", "presetIncludeAllStat", "올스탯 옵션도 조합에 포함합니다.");
@@ -150,7 +150,7 @@ export function openPotentialPresetDialog(opener, { initial, prepare, apply }) {
       option("드메 포함", "preset-include-drop-meso", "presetIncludeDropMeso", "스탯 목표와 별도로 드랍·메획 두 줄도 포함합니다.");
     }
     for (const stat of ["all", "STR", "DEX", "INT", "LUK"]) {
-      const button = toggleChip(stat === "all" ? "전체" : stat, false, () => change("presetAccessoryStat", stat));
+      const button = chip(stat === "all" ? "전체" : stat, false, () => change("presetAccessoryStat", stat));
       button.dataset.stat = stat;
       stats.append(button);
     }
@@ -165,10 +165,10 @@ export function openPotentialPresetDialog(opener, { initial, prepare, apply }) {
   function refresh() {
     const { preset, valid, isApplied } = preview;
     const { minExtra, extraSteps, thresholds } = preset;
-    for (const { button, field, onlyBase, tooltip } of switches) {
-      button.setAttribute("aria-pressed", String(draft[field]));
-      button.disabled = onlyBase && minExtra > 0;
-      button.title = button.disabled ? "정옵에서만 선택할 수 있습니다." : tooltip;
+    for (const { toggle, field, onlyBase, tooltip } of switches) {
+      toggle.setAttribute("aria-pressed", String(draft[field]));
+      toggle.disabled = onlyBase && minExtra > 0;
+      toggle.title = toggle.disabled ? "정옵에서만 선택할 수 있습니다." : tooltip;
     }
     for (const button of stats.children) {
       button.setAttribute("aria-pressed", String(button.dataset.stat === preset.accessoryStat));
@@ -176,7 +176,7 @@ export function openPotentialPresetDialog(opener, { initial, prepare, apply }) {
     if (levels.childElementCount !== extraSteps.length) {
       levels.replaceChildren(...extraSteps.map(value => {
         const label = value === 0 ? "정옵" : `${value}줄`;
-        const button = toggleChip(accessory ? label + "급" : label, false, () => change(extraField, value));
+        const button = chip(accessory ? label + "급" : label, false, () => change(extraField, value));
         button.dataset.extra = String(value);
         if (accessory) button.append(element("small", "", `${thresholds[value]}%`));
         return button;

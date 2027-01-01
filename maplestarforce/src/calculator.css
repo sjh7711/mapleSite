@@ -2196,9 +2196,6 @@
   padding: 6px 1px;
   font-size: .82rem;
 }
-.page--calculator .potential-preset-segments .chip::before {
-  display: none;
-}
 .potential-preset-segments small {
   font-weight: 500;
 }
