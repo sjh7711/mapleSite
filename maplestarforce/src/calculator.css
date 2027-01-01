@@ -2111,7 +2111,7 @@
 }
 
 .potential-preset-dialog {
-  width: min(400px, 100% - 24px);
+  width: min(410px, 100% - 24px);
   max-width: none;
   max-height: calc(100dvh - 32px);
   margin: auto;
@@ -2130,8 +2130,8 @@
 
 .potential-preset-panel {
   display: grid;
-  gap: 14px;
-  padding: clamp(14px, 4vw, 20px);
+  gap: 12px;
+  padding: clamp(12px, 4vw, 17px);
 }
 
 .potential-preset-head {
@@ -2168,54 +2168,126 @@
   font-size: 0.86rem;
 }
 
+.potential-preset-segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.potential-preset-level {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 3px 0 -4px;
+  font-size: .81rem;
+  font-weight: 700;
+}
+.potential-preset-level strong,
+.potential-preset-preview details[open] summary span {
+  color: var(--accent);
+}
+.page--calculator .potential-preset-segments .chip {
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 35px;
+  padding: 6px 1px;
+  font-size: .82rem;
+}
+.potential-preset-segments small {
+  font-weight: 500;
+}
 .potential-preset-preview {
   position: relative;
   margin: 0;
-  padding: 0 12px 0 36px;
-  max-height: min(244px, 40dvh);
+  padding: 0 11px;
+  list-style: none;
+  max-height: min(300px, 40dvh);
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--surface-input, var(--bg));
-  font-size: 0.84rem;
+  font-size: .83rem;
   font-variant-numeric: tabular-nums;
   word-break: keep-all;
 }
-
-.potential-preset-preview li {
-  padding: 9px 0 9px 3px;
-}
-
-/* 드메를 켜고 꺼도 스위치와 적용 버튼의 위치를 유지한다. */
-.potential-preset-preview[data-kind="accessory"] {
-  display: flex;
-  flex-direction: column;
-  height: min(280px, 44dvh);
-  max-height: none;
-}
-
-.potential-preset-preview[data-kind="accessory"] li {
-  flex: 1 0 auto;
-  align-content: center;
-  padding-block: 5px;
-  text-wrap: balance;
-}
-
-.potential-preset-preview li::marker {
-  color: var(--muted);
-  font-size: 0.76rem;
-}
-
 .potential-preset-preview li + li {
   border-top: 1px solid var(--line);
 }
-
-.potential-preset-notice {
-  margin: 0;
+.potential-preset-row {
+  display: grid;
+  grid-template-columns: 3.65em minmax(0, 1fr) 12px;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding-block: 7px;
+  list-style: none;
+}
+.potential-preset-row span {
   color: var(--muted);
-  font-size: 0.8rem;
-  word-break: keep-all;
+  font-size: .76rem;
+}
+summary.potential-preset-row {
+  color: var(--text);
+  cursor: pointer;
+}
+.potential-preset-preview details[open] > summary {
+  margin-bottom: 0;
+}
+summary.potential-preset-row::-webkit-details-marker {
+  display: none;
+}
+summary.potential-preset-row::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+details[open] > summary.potential-preset-row::after {
+  content: "";
+  transform: rotate(225deg);
+}
+.potential-preset-example {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.potential-preset-example span {
+  text-align: center;
+  padding: 6px 1px;
+  font-size: .76rem;
+  font-weight: 700;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.potential-preset-example .is-extra {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.potential-preset-sum {
+  text-align: right;
+  margin: 0 0 10px;
+  font-size: .75rem;
+  color: var(--muted);
+}
+@media (max-width: 380px) {
+  .page--calculator .potential-preset-choices .chip,
+  .page--calculator .potential-preset-segments .chip,
+  .potential-preset-example span {
+    font-size: .74rem;
+    padding-inline: 0;
+  }
+  .potential-preset-level {
+    font-size: .75rem;
+  }
 }
 
 .potential-preset-footer {

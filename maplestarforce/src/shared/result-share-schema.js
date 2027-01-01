@@ -11,7 +11,7 @@ const SCHEMAS = Object.freeze({
   bulk: fields(`startStar targetStar`),
   items: fields(`slots slot`),
   item: fields(`presetId itemLevel startStar targetStar displayName displayIcon quantity spare replacementEok optimize destroyPrevention restore`),
-  potential: fields(`part itemLevel grade resetMethod primeTargetSets mainStat subStat attackType characterLevel enemyDefense calculationMode rankProgressByGrade rankTargetGrade miracle showEquivalence presetIncludeIgnoreDefense presetIncludePpyogong presetIncludeNearOptimal presetIncludeDropMeso statEquivalentSortDirection successConditionsOpen targetChancePercent targetChanceDefaultRevision emptyTargetsRevision targetSets primeTargetMode`),
+  potential: fields(`part itemLevel grade resetMethod primeTargetSets mainStat subStat attackType characterLevel enemyDefense calculationMode rankProgressByGrade rankTargetGrade miracle showEquivalence presetIncludeIgnoreDefense presetIncludePpyogong presetIncludeNearOptimal presetIncludeDropMeso statEquivalentSortDirection successConditionsOpen targetChancePercent targetChanceDefaultRevision emptyTargetsRevision targetSets primeTargetMode presetWeaponExtra presetEmblemExtra presetAccessoryExtra presetAccessoryStat presetIncludeAllStat`),
   combined: fields(`part itemLevel regularGrade additionalGrade mainStat subStat attackType characterLevel enemyDefense showEquivalence targets targetChancePercent`),
   equipment: fields(`part itemLevel`),
   targetSet: fields(`targets`),

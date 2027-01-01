@@ -581,6 +581,10 @@ export const POTENTIAL_PAGE_TARGETS = {
   "dex-percent": { label: "DEX%", unit: "%" },
   "int-percent": { label: "INT%", unit: "%" },
   "luk-percent": { label: "LUK%", unit: "%" },
+  "str-only-percent": { label: "순수 STR%", unit: "%" },
+  "dex-only-percent": { label: "순수 DEX%", unit: "%" },
+  "int-only-percent": { label: "순수 INT%", unit: "%" },
+  "luk-only-percent": { label: "순수 LUK%", unit: "%" },
   "hp-percent": { label: "HP%", unit: "%" },
   "all-stat-percent": { label: "올스탯%", unit: "%" },
   "str-flat": { label: "STR", unit: "" },
@@ -1102,6 +1106,8 @@ const STAT_PERCENT_TARGETS = [
 const STAT_PERCENT_TARGET_INDEX = Object.fromEntries(
   STAT_PERCENT_TARGETS.map((type, index) => [type, index]),
 );
+const PURE_STAT_TARGETS = STAT_PERCENT_TARGETS.map(type => type.replace("-percent", "-only-percent"));
+const PURE_STAT_INDEX = Object.fromEntries(PURE_STAT_TARGETS.map((type, index) => [type, index]));
 const FLAT_STAT_TARGETS = ["str-flat", "dex-flat", "int-flat", "luk-flat"];
 const FLAT_STAT_TARGET_INDEX = Object.fromEntries(
   FLAT_STAT_TARGETS.map((type, index) => [type, index]),
@@ -1143,7 +1149,7 @@ function isKnownPotentialTarget(targetType) {
 /** 선택한 공식 확률표와 부위에 실제로 필요한 웹 계산 목표만 돌려준다. */
 export function getAvailablePotentialTargetTypes(
   tables,
-  { part, system = "regular" } = {},
+  { part, system = "regular", includePureStats = false } = {},
 ) {
   if (!Array.isArray(tables)) return [];
   const available = new Set();
@@ -1169,6 +1175,7 @@ export function getAvailablePotentialTargetTypes(
       // STR% 목표처럼 말할 때 올스탯%도 해당 스탯에 포함해 세는 관례를 따른다.
       if (value > 0 || hasAllStatPercent) {
         available.add(STAT_PERCENT_TARGETS[index]);
+        if (includePureStats && value > 0) available.add(PURE_STAT_TARGETS[index]);
       }
     });
     metrics.flatStat.forEach((value, index) => {
@@ -1273,8 +1280,8 @@ export function convertPotentialTargetToEquivalents({
     if (Number.isFinite(attackCoefficient) && attackCoefficient > 0) {
       mainStatPercent = value * attackCoefficient;
     }
-  } else if (targetType in STAT_PERCENT_TARGET_INDEX) {
-    const targetStat = MAIN_STATS[STAT_PERCENT_TARGET_INDEX[targetType]];
+  } else if (targetType in STAT_PERCENT_TARGET_INDEX || targetType in PURE_STAT_INDEX) {
+    const targetStat = MAIN_STATS[STAT_PERCENT_TARGET_INDEX[targetType] ?? PURE_STAT_INDEX[targetType]];
     if (mainStat === targetStat) {
       mainStatPercent = value;
     } else if (resolvedSubStats.includes(targetStat)) {
@@ -1668,6 +1675,7 @@ function getTargetScore({
   statEquivalence,
   enemyDefense,
 }) {
+  if (targetType in PURE_STAT_INDEX) return state.statPercent[PURE_STAT_INDEX[targetType]];
   if (targetType in STAT_PERCENT_TARGET_INDEX) {
     return (
       state.statPercent[STAT_PERCENT_TARGET_INDEX[targetType]] +
@@ -2538,7 +2546,7 @@ export function calculatePrimePotentialGoalComparison({
   });
   const firstCooldown = parsePotentialOption(fixedFirstOption).cooldown;
   const scoredTypes = new Set([
-    ...STAT_PERCENT_TARGETS, ...FLAT_STAT_TARGETS, ...PER_NINE_STAT_TARGETS,
+    ...STAT_PERCENT_TARGETS, ...PURE_STAT_TARGETS, ...FLAT_STAT_TARGETS, ...PER_NINE_STAT_TARGETS,
     "stat-percent", "all-stat-percent", "all-stat-flat", "attack-power-flat",
     "magic-power-flat", "critical-damage", "stat-equivalent",
   ]);
